@@ -22,6 +22,20 @@ it('uses snapshot revision IDs and renders a safe link for the pinned canvas', a
   expect(result.content).toContain('planningtool://open/DOC-5@v1');
 });
 
+it('embeds the pinned canvas PNG in HTML and falls back to a link if rendering fails', async () => {
+  const canvas = { id: 40, document_id: 5, version_no: 1, content: 'pinned scene' } as Revision;
+  const revision = vi.fn(async (id: number) => id === 40 ? canvas : pinned('Pinned content'));
+  const canvasPng = vi.fn<(_: Revision) => Promise<Blob | null>>()
+    .mockResolvedValueOnce(new Blob(['png'], { type: 'image/png' }))
+    .mockRejectedValueOnce(new Error('render failed'));
+  const readers = { revision, attachment: async () => null, canvasPng };
+  const result = await composeBuildExport(snapshot, 'html', readers);
+  expect(revision.mock.calls).toEqual([[14], [40]]);
+  expect(canvasPng).toHaveBeenCalledWith(canvas);
+  expect(result.content).toContain('src="data:image/png;base64,cG5n"');
+  expect((await composeBuildExport(snapshot, 'md', readers)).content).toContain('planningtool://open/DOC-5@v1');
+});
+
 it('embeds allowed attachments in sanitized HTML and reports missing ones', async () => {
   const content = `![Diagram](att:${att})\n\n<script>bad()</script>\n\n[Report](att:6ebfa2fe-7313-4512-a13a-64436eed67df)`;
   const attachment = vi.fn(async (_rev: number, id: string) => id === att ? new Blob(['png'], { type: 'image/png' }) : null);

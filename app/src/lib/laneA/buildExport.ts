@@ -10,6 +10,7 @@ export interface ExportSnapshot { build: Build; items: ExportItem[] }
 export interface ExportReaders {
   revision: (id: number) => Promise<Revision | null>;
   attachment: (rev: number, id: string) => Promise<Blob | null>;
+  canvasPng?: (revision: Revision) => Promise<Blob | null>;
 }
 export class ExportTooLarge extends Error {
   constructor() { super('내보내기 파일은 50MiB까지 저장할 수 있습니다.'); }
@@ -63,7 +64,8 @@ export async function composeBuildExport(snapshot: ExportSnapshot, format: 'md' 
       parts.push(markdownText(item.scope_note));
     }
     if (!item.pinned_revision_id) continue;
-    if (item.document_kind === 'canvas') {
+    const canvas = item.document_kind === 'canvas';
+    if (canvas && (!includeAttachments || !readers.canvasPng)) {
       const label = `캔버스 DOC-${item.document_id} v${item.pinned_version_no} (앱에서 열기)`;
       element(section, 'a', label).setAttribute('href', canvasLink(item));
       parts.push(`[${label}](${canvasLink(item)})`);
@@ -78,6 +80,25 @@ export async function composeBuildExport(snapshot: ExportSnapshot, format: 'md' 
     }
     contentBytes += bytes(revision.content);
     if (contentBytes > EXPORT_LIMIT) throw new ExportTooLarge();
+    if (canvas) {
+      const label = `캔버스 DOC-${item.document_id} v${item.pinned_version_no}`;
+      const blob = await readers.canvasPng?.(revision).catch(() => null);
+      if (blob?.type === 'image/png' && blob.size > 0) {
+        if (contentBytes + embeddedBytes + Math.ceil(blob.size / 3) * 4 > EXPORT_LIMIT) throw new ExportTooLarge();
+        const url = await fileData(blob);
+        embeddedBytes += url.length;
+        const img = doc.createElement('img');
+        img.alt = label;
+        img.src = url;
+        section.append(img);
+        parts.push(`![${label}](${url})`);
+      } else {
+        const linkLabel = `${label} (앱에서 열기)`;
+        element(section, 'a', linkLabel).setAttribute('href', canvasLink(item));
+        parts.push(`[${linkLabel}](${canvasLink(item)})`);
+      }
+      continue;
+    }
     const attachmentUses = [...revision.content.matchAll(ATTACHMENT)];
     const attachmentUrls = new Map<string, string | null>();
     for (const match of attachmentUses) {

@@ -15,8 +15,9 @@ select tests.put('c3', tests.val_as(tests.u('ed'), format($$select public.create
 select tests.put('i1', tests.val_as(tests.u('ed'), format($$select public.create_item(%s, %s, '항목1', 'dev', 'feature', '', null)$$, tests.id('b1'), tests.id('c1'))));
 select tests.put('i2', tests.val_as(tests.u('ed'), format($$select public.create_item(%s, %s, '항목2', 'dev', 'feature', '', null)$$, tests.id('b1'), tests.id('c1'))));
 
-select tests.put('d1', tests.val_as(tests.u('ed'), $$select public.create_document(null, 'dev', '문서1', '')$$));
-select tests.put('d2', tests.val_as(tests.u('ed'), $$select public.create_document(null, 'dev', '문서2', '')$$));
+select tests.put('parent', tests.val_as(tests.u('ed'), $$select public.create_document(null, 'dev', '정렬 테스트 상위 문서', '')$$));
+select tests.put('d1', tests.val_as(tests.u('ed'), format($$select public.create_document(%s, 'dev', '문서1', '')$$, tests.id('parent'))));
+select tests.put('d2', tests.val_as(tests.u('ed'), format($$select public.create_document(%s, 'dev', '문서2', '')$$, tests.id('parent'))));
 
 -- 권한 검사
 select is(tests.try_as(tests.u('vw'), format($$select public.reorder_categories(%s, array[%s,%s,%s])$$, tests.id('b1'), tests.id('c3'), tests.id('c1'), tests.id('c2'))), 'PT403', '뷰어 카테고리 정렬 거부');
@@ -41,9 +42,9 @@ select is(
   '항목 sort_order 반영 확인'
 );
 
-select is(tests.try_as(tests.u('ed'), format($$select public.reorder_documents(null, array[%s,%s])$$, tests.id('d2'), tests.id('d1'))), 'ok', '문서 정렬 성공');
+select is(tests.try_as(tests.u('ed'), format($$select public.reorder_documents(%s, array[%s,%s])$$, tests.id('parent'), tests.id('d2'), tests.id('d1'))), 'ok', '문서 정렬 성공');
 select is(
-  array(select id from public.documents where parent_id is null and deleted_at is null order by sort_order),
+  array(select id from public.documents where parent_id = tests.id('parent')::bigint and deleted_at is null order by sort_order),
   array[tests.id('d2')::bigint, tests.id('d1')::bigint],
   '문서 sort_order 반영 확인'
 );

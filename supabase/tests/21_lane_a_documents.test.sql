@@ -4,6 +4,8 @@ select tests.put('dev', tests.create_user('dev')::text);
 select tests.put('nodisc', tests.create_user('other')::text);
 update public.profiles set discipline = 'dev' where id = tests.u('dev');
 update public.profiles set discipline = null where id = tests.u('nodisc');
+select tests.put('dev_total', (select count(*)::text from public.profiles
+  where discipline = 'dev' and status = 'active' and not is_ai and not must_change_password));
 
 select tests.put('target', tests.val_as(tests.u('editor'), $$select public.create_document(null,'dev','Target','')$$));
 select tests.put('r1', (select head_rev_id::text from public.documents where id = tests.id('target')::bigint));
@@ -30,7 +32,7 @@ select is(tests.try_as(tests.u('nodisc'), format($$select public.ack_item(%s,%s)
 select is(tests.val_as(tests.u('dev'), format($$select public.get_ack_state(%s,%s)->>'confirmed'$$, tests.id('item'), tests.id('r1'))),
   '1', '분자에서 다른 직군과 직군 없는 멤버를 제외한다');
 select is(tests.val_as(tests.u('dev'), format($$select public.get_ack_state(%s,%s)->>'total'$$, tests.id('item'), tests.id('r1'))),
-  '1', '분모는 항목 담당 직군의 활성 멤버만 센다');
+  tests.id('dev_total'), '분모는 기존 개발 DB 계정을 포함하여 항목 담당 직군의 활성 멤버만 센다');
 select is(tests.try_as(tests.u('dev'), format($$select public.ack_document(%s)$$, tests.id('r1'))), 'ok', '문서와 항목 열람을 별도로 기록한다');
 select tests.val_as(tests.u('editor'), format($$select public.save_document(%s,1,'Target','New',null)$$, tests.id('target')));
 select tests.val_as(tests.u('editor'), format($$select public.publish_document(%s,2,'New published')$$, tests.id('target')));

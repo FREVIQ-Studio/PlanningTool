@@ -90,6 +90,9 @@ select is(tests.try_as(tests.u('ed'), format($$select public.unlink_issue_spec(%
 -- 감시, 이슈 댓글 훅, 통계, 관리자 일괄 담당자 변경
 select is(tests.try_as(tests.u('vw1'), format($$select public.watch_issue(%s, true)$$, tests.id('s1'))), 'ok', '이슈 감시 등록');
 select is(tests.try_as(tests.u('vw1'), format($$select public.add_comment('issue', %s, '이슈 댓글', 'comment', null, null)$$, tests.id('s1'))), 'ok', '이슈 대상 댓글 허용');
+select ok(exists(select 1 from public.change_log where entity_type = 'comment' and action = 'comment'
+  and actor_id = tests.u('vw1') and data->'audience' @> jsonb_build_array(tests.u('ed'))
+  and not data->'audience' @> jsonb_build_array(tests.u('vw1'))), '이슈 댓글은 작성자를 제외하고 보고자에게 알림을 보낸다');
 select ok((tests.val_as(tests.u('ed'), format($$select public.get_issue_stats(%s)->>'total'$$, tests.id('b2'))))::int >= 3, 'get_issue_stats 정상 집계');
 
 -- 담당자 비활성 후 관리자 일괄 교체

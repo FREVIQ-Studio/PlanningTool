@@ -1398,3 +1398,9 @@ get_issue_stats(p_build_id bigint) returns jsonb
 - `public.edit_leases`는 `token` 열을 제외한 열에만 `authenticated` SELECT 권한을 부여해 `v_edit_leases`로 보유자·만료 시각을 안전하게 읽으면서 임대 토큰이 타 사용자에게 노출되지 않게 했다.
 - 공통 파일 `app/src/pages/DocEditPage.tsx`에 캔버스 문서일 때 전체 폭 `DocEditor`로 바로 위임하는 1줄 분기를 추가했다(`save_document` v1 호출 및 마크다운 전용 도구 막대 충돌 방지).
 - `supabase/tests/12_comments.test.sql`의 11번 줄은 0단계 훅 교체 전 `PT422`만 허용하던 단언을 레인 B 훅 교체 후(`PT404`)와 양립하도록 `in ('PT422', 'PT404')`로 완화했다.
+
+### 17.6 통합 검증에서 조정한 점
+
+- Markdown과 HTML/PDF 내보내기는 빌드 스냅샷에 저장된 리비전 ID로 캔버스를 불러와 PNG를 삽입한다. 렌더링 실패와 첨부 없는 내보내기에는 해당 확정본 링크를 남긴다.
+- 이슈 댓글이 작성자를 제외하고 이슈 보고자에게 알림을 만드는 것을 레인 통합 pgTAP과 개발 PostgREST에서 확인했다.
+- 개발 PostgREST의 안전 갱신 정책을 충족하도록 301 마이그레이션에서 첨부 등록과 고아 정리의 사용량 캐시 갱신을 `id = 1` 행으로 제한했다. 실제 Storage 업로드·다운로드·등록 및 설치판 화면을 확인했다. [0.2.0 설치판 화면](screenshots/v2/release/)

@@ -31,6 +31,10 @@ export function BuildToolbarExtras({ build }: { build: Build }) {
         try {
           const result = await composeBuildExport(snapshot, format, {
             revision: (id) => select((s) => s.from('doc_revisions').select('*').eq('id', id).maybeSingle()),
+            canvasPng: async (revision) => {
+              const { renderPinnedCanvas } = await import('../canvas/buildExport');
+              return renderPinnedCanvas(revision.content, uid);
+            },
             attachment: async (rev, id) => {
               const reference = await select<{ attachment_id: string } | null>((s) => s.from('revision_attachments')
                 .select('attachment_id').eq('revision_id', rev).eq('attachment_id', id).maybeSingle());

@@ -6,7 +6,14 @@
 
 - 앱: Windows 설치형 (Tauri 2 + React). 웹 호스팅 없음.
 - 서버: Supabase Free (Postgres + Auth + Storage). 모든 규칙은 DB(RLS·RPC·트리거)가 보장한다.
-- 설계: [`docs/DESIGN.md`](docs/DESIGN.md) · 화면: [`docs/screenshots/`](docs/screenshots/)
+- 설계: [1차](docs/DESIGN.md) · [2차](docs/DESIGN-v2.md) · [화면](docs/screenshots/)
+
+## 0.2.0에서 추가된 기능
+
+- 홈 대시보드에서 빌드 진행, 이슈, 알림, 미확인 기획서를 확인할 수 있습니다.
+- 이슈 보드에서 담당자와 상태를 관리하고, 관련 기획서와 댓글을 연결할 수 있습니다. 카테고리, 항목, 기획서는 드래그로 정렬합니다.
+- 기획서는 Markdown 또는 캔버스로 작성합니다. 캔버스에는 도형·이미지·댓글 핀을 붙일 수 있고, 빌드 내보내기에는 고정 캔버스가 PNG로 포함됩니다.
+- 댓글, 멘션, 문서 역참조, 열람 확인을 지원합니다. 승인된 AI 초안 작성자는 브리지로 Markdown 초안을 저장하고, 사람이 검토한 뒤 확정합니다.
 
 ---
 
@@ -54,9 +61,8 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 
 ### 2.2 Supabase 대시보드에서 한 번 해 둘 설정
 
-1. **Authentication > Sign In / Providers > Email > "Confirm email" 끄기.** 이 앱은 이메일 인증 없이 가입 → 관리자 승인 방식이다. 켜져 있으면 가입할 때 확인 메일을 보내려다 실패한다.
-   (개발 프로젝트는 2026-12-09 확인 시 **켜져 있음** — 꺼 주세요.)
-2. **Authentication > Sign In / Providers > Email > 최소 비밀번호 길이 8 이상** 권장.
+1. **Authentication > Sign In / Providers > Email > "Confirm email" 끄기.** 이 앱은 이메일 인증 없이 가입한 뒤 관리자가 승인하는 방식이다.
+2. **Authentication > Sign In / Providers > Email > 최소 비밀번호 길이 10**으로 설정한다.
 3. **Edge Function 배포** (관리자 화면의 "비밀번호 재설정" 버튼에 필요):
    ```powershell
    npx supabase login                       # 브라우저에서 Supabase 계정으로 로그인 (액세스 토큰 발급)
@@ -110,19 +116,23 @@ npm run build
 1. `.env*` 비밀 키 검사 → 2. 앱 빌드 → 3. Tauri 릴리스 빌드 → 4. **설치 파일·번들 비밀 키 검사**.
 결과: `src-tauri\target\release\bundle\nsis\PlanningTool_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
 
-배포:
-1. `package.json`과 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`의 `version`을 올린다.
-2. 설치 파일을 팀 공유 드라이브 `<공유 드라이브>\PlanningTool\releases\`에 **버전이 붙은 이름 그대로** 올린다. 이전 버전도 지우지 않는다.
-3. 팀원이 업데이트한 것을 확인한 뒤, 앱 > 운영에서 **최소 앱 버전**을 올린다 (낮은 버전 앱은 읽기만 가능해진다).
+### 배포 및 캔버스 활성화
+
+1. `package.json`·`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`·`Cargo.lock`, `app/src/lib/native.ts`의 앱 버전을 맞춘 뒤 `npm run build`로 설치 파일을 만든다.
+2. 팀원에게 [비공개 GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 버전이 붙은 설치 파일을 받도록 안내한다. 기존 사용자는 앱을 종료하고 새 설치 파일을 실행한다.
+3. 관리자 계정으로 `update_app_meta_v2`에 `{"min_app_version":"0.2.0","latest_app_version":"0.2.0"}`을 보낸다. 구버전이 업데이트 안내를 표시하고 읽기 전용으로 전환되는 것을 확인한다.
+4. 이어서 `update_app_meta_v2`에 `{"features":{"canvas":true}}`를 별도로 보내고 기존 문서와 새 캔버스 저장을 확인한다.
+
+되돌릴 때는 `{"features":{"canvas":false}}`를 먼저 적용해 캔버스의 생성과 편집 저장을 끈다. 이미 저장된 캔버스는 계속 읽을 수 있다. 구버전의 쓰기를 다시 열어야 한다면 기존 캔버스를 구버전이 JSON으로 표시한다는 점을 확인한 뒤, 별도 요청으로 `min_app_version`을 이전 값으로 되돌린다.
 
 ### SmartScreen 경고
 
 코드 서명 인증서가 없어 처음 실행할 때 Windows가 **"Windows의 PC 보호"(알 수 없는 게시자)** 경고를 띄운다.
-**추가 정보 → 실행**을 누르면 설치된다. 공유 드라이브의 파일만 실행하라고 팀원에게 안내한다.
+저장소 접근 권한으로 로그인한 뒤 공식 릴리스에서 받은 설치 파일인지 확인하고 **추가 정보 → 실행**을 선택한다.
 
 ### 팀원 사용 흐름
 
-1. 공유 드라이브의 설치 파일 실행 → 설치.
+1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `PlanningTool_0.2.0_x64-setup.exe`를 받고 실행한다.
 2. 앱에서 **가입**: 이메일·이름·직군·비밀번호·**가입 코드**(관리자에게 받음).
 3. "승인 대기" 화면 → 관리자가 사용자 관리에서 본인 확인 후 승인 → [다시 확인].
 4. 비밀번호를 잊으면 관리자에게 요청 → 관리자가 재설정하고 임시 비밀번호를 직접 전달 → 첫 로그인 때 새 비밀번호로 변경.
@@ -173,7 +183,7 @@ try {
 
 ### AI 편집 브리지
 
-AI 계정은 일반 가입 흐름에서 신청한 뒤 관리자가 **AI 초안 작성자**로 승인하고 활성 작성자나 관리자를 위임자로 지정합니다. Windows에서 CLI 로그인과 Claude Code·Codex MCP 등록, 로컬 계약 검증은 [AI 브리지 안내](tools/ai-bridge/README.md)를 참고하세요.
+AI 계정은 일반 가입 흐름에서 신청한 뒤 관리자가 **AI 초안 작성자**로 승인하고 활성 작성자나 관리자를 위임자로 지정합니다. Windows에서 저장소를 체크아웃하고 `npm ci`를 실행한 뒤 `node tools/ai-bridge/cli.mjs login --url <프로젝트 URL> --key <공개 키>`로 로그인합니다. `claude mcp add` 또는 `codex mcp add`로 `tools/ai-bridge/mcp.mjs`의 절대 경로를 등록합니다. [AI 브리지 등록 명령과 사용법](tools/ai-bridge/README.md)
 
 ## 7. 문제 해결
 
@@ -181,6 +191,6 @@ AI 계정은 일반 가입 흐름에서 신청한 뒤 관리자가 **AI 초안 �
 | --- | --- |
 | 가입 시 "확인 메일" 관련 오류 | 2.2절 1번 Confirm email 끄기 |
 | 비밀번호 재설정 버튼 오류 | 2.2절 3번 Edge Function 배포 |
-| "새 버전이 필요합니다" | 공유 드라이브의 최신 설치 파일로 덮어 설치 |
+| "새 버전이 필요합니다" | [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)의 최신 설치 파일로 업데이트 |
 | "서버에 연결할 수 없습니다" | 네트워크 확인, 대시보드에서 프로젝트가 일시 정지됐는지 확인(Restore) |
 | `npm run db:push`가 접속 실패 | `SUPABASE_DB_URL`이 Session pooler(5432) URI인지, 비밀번호가 맞는지 |

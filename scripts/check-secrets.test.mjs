@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findSecrets } from './lib/secrets.mjs';
+import { findBridgeSecrets, findSecrets } from './lib/secrets.mjs';
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (payload) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${b64(payload)}.c2lnbmF0dXJlc2lnbmF0dXJl`;
@@ -16,4 +16,11 @@ describe('findSecrets', () => {
     expect(findSecrets(jwt({ iss: 'supabase', role: 'anon' }))).toEqual([]);
     expect(findSecrets('https://abcd.supabase.co')).toEqual([]);
   });
+});
+
+it('브리지 소스의 관리자 자격 증명 참조와 레거시 JWT를 값 없이 보고한다', () => {
+  expect(findBridgeSecrets('service_role SUPABASE_DB_URL sb_secret_')).toEqual([0, 13, 29].map((index) =>
+    ({ index, kind: 'AI 브리지 관리자 자격 증명' })));
+  expect(findBridgeSecrets(jwt({ role: 'service_role' }))).toEqual([{ index: 0, kind: 'service_role JWT' }]);
+  expect(findBridgeSecrets('https://project.example.test sb_publishable_fixture')).toEqual([]);
 });

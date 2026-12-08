@@ -1,2 +1,4 @@
 import type { RouteObject } from 'react-router';
-export const laneARoutes: RouteObject[] = [];
+import { NotificationsPage } from '../components/laneA/Notifications';
+
+export const laneARoutes: RouteObject[] = [{ path: 'notifications', element: <NotificationsPage /> }];

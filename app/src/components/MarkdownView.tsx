@@ -15,7 +15,7 @@ export const embedRenderers: Array<{
 }> = [];
 
 // 첨부는 사용자 세션으로 직접 내려받는다 (서명 URL 없음). 받은 파일은 첨부 id로 캐시 (DESIGN 7.3)
-async function loadAttachment(userId: string, attId: string): Promise<Blob | null> {
+export async function loadAttachment(userId: string, attId: string): Promise<Blob | null> {
   if (!userId) return null;
   const generation = attachmentCache.generation(userId);
   const cached = await attachmentCache.get(userId, attId);

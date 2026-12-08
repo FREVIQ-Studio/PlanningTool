@@ -1,0 +1,62 @@
+import { useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { useAuth } from '../../auth/AuthProvider';
+import { rpc } from '../../lib/api';
+import { fmtDateTime } from '../../lib/format';
+import type { Notification } from '../../lib/queries/laneA';
+import { ErrorBox, Loading, useRun } from '../ui';
+import { Badge, Button, Card, EmptyState } from '../ui/index';
+
+export function NotificationFeed({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+  const { profile, offline, canParticipate } = useAuth();
+  const client = useQueryClient();
+  const run = useRun();
+  const [marking, setMarking] = useState(false);
+  const pageSize = compact ? 8 : 25;
+  const inbox = useInfiniteQuery({
+    queryKey: ['notifications', profile?.id, pageSize], initialPageParam: null as number | null, enabled: !offline,
+    queryFn: ({ pageParam }) => rpc<Notification[]>('get_notifications', { p_before: pageParam, p_limit: pageSize }),
+    getNextPageParam: (last) => last.length === pageSize ? last.at(-1)?.id : undefined,
+  });
+  const rows = inbox.data?.pages.flat() ?? [];
+  const mark = async () => {
+    if (!rows[0] || marking) return;
+    setMarking(true);
+    try {
+      await run(() => rpc('mark_notifications_seen', { p_last_id: rows[0].id }));
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['notifications'] }),
+        client.invalidateQueries({ queryKey: ['sync-state', profile?.id] }),
+      ]);
+    } finally { setMarking(false); }
+  };
+
+  return <Card className={compact ? 'a-notifications a-notifications-compact' : 'a-notifications'}>
+    <header className="row gap wrap">
+      <h2>알림</h2>
+      {canParticipate && rows.some((row) => !row.seen) &&
+        <Button disabled={marking} onClick={() => void mark()}>모두 읽음</Button>}
+    </header>
+    {offline ? <EmptyState>연결되면 알림을 볼 수 있습니다.</EmptyState> : <>
+      {inbox.isPending && <Loading />}
+      {inbox.error && <ErrorBox error={inbox.error} />}
+      {inbox.isSuccess && !rows.length && <EmptyState>새로 표시할 알림이 없습니다.</EmptyState>}
+      <ol className="a-notification-list">
+        {rows.map((row) => <li key={row.id} data-unread={!row.seen}>
+          <Link to={row.path} onClick={onNavigate}>
+            <strong>{row.summary}</strong> {row.by_ai && <Badge tone="info">AI</Badge>}
+            {!row.seen && <Badge tone="info">안 읽음</Badge>}
+            <small>{fmtDateTime(row.at)}{row.actor_name && ` · ${row.actor_name}`}</small>
+          </Link>
+        </li>)}
+      </ol>
+      {compact ? <Link to="/notifications" onClick={onNavigate}>전체 알림 보기</Link> :
+        inbox.hasNextPage && <Button disabled={inbox.isFetchingNextPage} onClick={() => void inbox.fetchNextPage()}>더 보기</Button>}
+    </>}
+  </Card>;
+}
+
+export function NotificationsPage() {
+  return <div className="page"><h1>알림함</h1><NotificationFeed /></div>;
+}

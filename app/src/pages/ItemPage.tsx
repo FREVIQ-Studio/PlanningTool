@@ -12,6 +12,10 @@ import { BuildStatusBadge, DisciplineBadge, ErrorBox, ItemStatusBadge, Loading, 
 import { RevisionBody } from '../components/RevisionBody';
 import { ItemExtrasB } from '../components/ItemExtrasB';
 import { ChangeList } from './HistoryPage';
+import { Acknowledgment } from '../components/laneA/Acknowledgment';
+import { CommentThreads } from '../components/laneA/CommentThreads';
+import { ItemExternalLink } from '../components/laneA/ItemExternalLink';
+import { Button, PillTabs } from '../components/ui/index';
 
 export function ItemPage() {
   const { id, ver } = useParams();
@@ -22,7 +26,7 @@ export function ItemPage() {
   const item = useItem(itemId);
   const builds = useBuilds();
   const cats = useCategories();
-  const { canEdit, isAdmin } = useAuth();
+  const { canEdit, isAdmin, profile } = useAuth();
   const i = item.data;
   const pinned = useRevision(i?.pinned_revision_id);
   const sources = useQuery({
@@ -111,7 +115,7 @@ export function ItemPage() {
   };
 
   return (
-    <div className="page">
+    <div className="page a-item-page">
       <div className="crumbs">
         {i.build_id ? <><Link to={`/builds/${i.build_id}`}>Build {i.build_name}</Link> › {i.category_id ? <Link to={`/builds/${i.build_id}/categories/${i.category_id}`}>{i.category_name}</Link> : '카테고리 없음'}</> : <Link to="/unassigned">미배정</Link>}
         {' › '}{i.title}
@@ -199,10 +203,14 @@ export function ItemPage() {
       </div>
       <ItemExtrasB item={i} />
 
-      <div className="tabs">
-        <button className={tab === 'doc' ? 'on' : ''} onClick={() => setTab('doc')}>기획서 (고정 버전)</button>
-        <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>이 항목 이력</button>
-      </div>
+      {profile && <div className="a-item-extras">
+        {!sharedVer && showRev && i.pinned_revision_id && <Acknowledgment itemId={i.id} revisionId={i.pinned_revision_id} />}
+        <ItemExternalLink itemId={i.id} writable={writable && i.status !== 'carried_over'} />
+      </div>}
+      <PillTabs label="항목 보기">
+        <Button aria-pressed={tab === 'doc'} onClick={() => setTab('doc')}>기획서 (고정 버전)</Button>
+        <Button aria-pressed={tab === 'history'} onClick={() => setTab('history')}>이 항목 이력</Button>
+      </PillTabs>
       {tab === 'doc' && (showRev ? <RevisionBody title={showRev.title} content={showRev.content} />
         : sharedVer && (sources.isLoading || shared.isLoading) || !sharedVer && pinned.isLoading ? <Loading />
         : sharedVer && shared.isError ? <ErrorBox error={`공유된 버전(DOC-${sharedDocId} v${sharedVer})을 찾을 수 없습니다.`} />
@@ -210,6 +218,7 @@ export function ItemPage() {
         : sharedVer && candidates.length > 1 ? <div className="empty">출처 기획서를 선택하세요.</div>
         : <div className="empty">{sharedVer ? '공유 당시 연결을 찾을 수 없습니다.' : '표시할 고정 버전이 없습니다.'}</div>)}
       {tab === 'history' && <ChangeList rows={log.data ?? []} />}
+      {profile && <CommentThreads key={i.id} target="item" id={i.id} owner={i.created_by} />}
 
       {linking && <LinkDocDialog itemId={i.id} onClose={() => setLinking(false)} />}
       {pinPick && i.document_id && <PinPickDialog itemId={i.id} docId={i.document_id} current={i.pinned_revision_id} onClose={() => setPinPick(false)} />}

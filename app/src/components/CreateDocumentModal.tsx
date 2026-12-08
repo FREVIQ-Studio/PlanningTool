@@ -7,9 +7,10 @@ import { rpc } from '../lib/api';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { useRun } from './ui';
-import { Button, Dialog, Segmented } from './ui/index';
+import { Button, Dialog } from './ui/index';
+import { templateOptions as bundledTemplates } from '../templates';
 
-export const templateOptions: CreateDocOption[] = [];
+export const templateOptions: CreateDocOption[] = [...bundledTemplates];
 export const kindOptions: CreateDocOption[] = [];
 const blank: CreateDocOption = { id: 'empty', label: '빈 기획서', kind: 'markdown', initialContent: () => '' };
 
@@ -39,15 +40,14 @@ export function CreateDocumentModal({ parent, onClose }: { parent: DocumentRow |
   };
   return <Dialog title={parent ? `“${parent.title}” 아래 새 기획서` : '새 기획서'}
     onClose={onClose} footer={<><Button onClick={onClose}>취소</Button><Button variant="primary" disabled={!title.trim() || saving} onClick={submit}>만들기</Button></>}>
-    {choices.length > 1 && <Segmented label="기획서 종류" options={choices.map((choice) => ({ value: choice.id, label: choice.label }))}
-      value={option.id} onChange={(id) => {
-        const next = choices.find((choice) => choice.id === id);
-        if (!next) return;
+    {choices.length > 1 && <div className="a-template-options" role="group" aria-label="기획서 종류">
+      {choices.map((next) => <Button key={next.id} aria-pressed={option.id === next.id} onClick={() => {
         setOption(next);
         if (!title.trim() || title === option.initialTitle) setTitle(next.initialTitle ?? '');
-      }} />}
+      }}>{next.label}</Button>)}
+    </div>}
     {choices.length === 1 && <p className="row gap"><FileText size={17} /> 마크다운</p>}
-    <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="a-template-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className="field">제목<input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} /></label>
       <label className="field">직군<select value={discipline} onChange={(event) => setDiscipline(event.target.value as Discipline)}>
         {Object.entries(DISCIPLINE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

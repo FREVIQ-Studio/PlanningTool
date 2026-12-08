@@ -59,6 +59,9 @@ async function restore() {
     for (const [name, last] of Object.entries(dump.sequences)) {
       if (last !== null) await db.query('select setval($1, $2, true)', [`public.${quote(name)}`, last]);
     }
+    if (!dump.public?.doc_links) {
+      await db.query("do $$ begin if to_regprocedure('app.backfill_doc_links()') is not null then perform app.backfill_doc_links(); end if; end $$");
+    }
     await db.query('commit');
     console.log(`DB 복구 완료. 계정 ${dump.auth.users.length}명.`);
   } catch (error) {

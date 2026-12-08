@@ -155,7 +155,7 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
 
   return (
-    <div className="page">
+    <div className="page page-full">
       <div className="b-board-head">
         <div>
           <h1>{view === 'backlog' ? '백로그' : curBuildObj ? `Build ${curBuildObj.name} ${view === 'list' ? '이슈 목록' : '보드'}` : view === 'list' ? '이슈 목록' : '이슈 보드'}</h1>

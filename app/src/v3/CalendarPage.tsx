@@ -100,7 +100,7 @@ export function CalendarPage() {
     return next;
   });
 
-  return <div className="page v3-calendar">
+  return <div className="page page-full v3-calendar">
     <div className="page-head">
       <div><h1 className="row gap"><CalendarDays size={22} /> 캘린더</h1>
         <p className="muted small">기획서 마감, 빌드 기간, 이슈 마감과 팀 일정을 한눈에 봅니다. 빈 날짜를 누르면 일정을 추가합니다.</p></div>

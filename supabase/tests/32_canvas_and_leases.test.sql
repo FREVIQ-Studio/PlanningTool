@@ -9,6 +9,7 @@ select tests.put('ai', tests.create_user('ai_c', 'viewer', 'pending')::text);
 select tests.try_as(tests.u('admin'), format('select public.approve_user_v2(%L)', jsonb_build_object('user_id', tests.u('ai'), 'role', 'ai_drafter', 'delegate_of', tests.u('ed1'))));
 
 -- features.canvas 꺼진 상태에서 캔버스 생성 거부
+select is(tests.try_as(tests.u('admin'), $$select public.update_app_meta_v2('{"features":{"canvas":false}}'::jsonb)$$), 'ok', '테스트 트랜잭션에서 관리자 features.canvas 비활성화');
 select is(
   tests.try_as(tests.u('ed1'), $$select public.create_document_v2('{"kind":"canvas","discipline":"dev","title":"캔버스","content":"{\"pt_schema\":1,\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"pt_files\":{}}"}'::jsonb)$$),
   'PT422', 'features.canvas=false일 때 캔버스 생성 거부'

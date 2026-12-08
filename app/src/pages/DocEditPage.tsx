@@ -1,0 +1,241 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useBlocker, useNavigate, useParams } from 'react-router';
+import { diffLines } from 'diff';
+import { useAuth } from '../auth/AuthProvider';
+import { useDocument, useRefresh, useRevision } from '../lib/queries';
+import { ApiError, rpc } from '../lib/api';
+import { supabase } from '../lib/supabase';
+import { prepareUpload } from '../lib/image';
+import { fmtDateTime } from '../lib/format';
+import { ErrorBox, Loading, Modal, useReason, useToast } from '../components/ui';
+import { MarkdownView } from '../components/MarkdownView';
+
+type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
+
+export function DocEditPage() {
+  const { id } = useParams();
+  const docId = Number(id);
+  const doc = useDocument(docId);
+  const head = useRevision(doc.data?.head_rev_id);
+  const { session, canEdit } = useAuth();
+  const uid = session?.user.id ?? '';
+  const toast = useToast();
+  const reason = useReason();
+  const refresh = useRefresh();
+  const nav = useNavigate();
+
+  const [base, setBase] = useState<number | null>(null);
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [orig, setOrig] = useState({ title: '', content: '' });
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [preview, setPreview] = useState(true);
+  const [restoreOffer, setRestoreOffer] = useState<{ title: string; content: string } | null>(null);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
+  const dirty = title !== orig.title || content !== orig.content;
+
+  // 처음 열 때 최신 리비전을 기준으로 잡는다
+  useEffect(() => {
+    if (base !== null || !head.data || !doc.data) return;
+    setBase(head.data.rev_no);
+    setTitle(head.data.title);
+    setContent(head.data.content);
+    setOrig({ title: head.data.title, content: head.data.content });
+    try {
+      const saved = localStorage.getItem(`draft:${uid}:${docId}:${head.data.rev_no}`);
+      if (saved) {
+        const v = JSON.parse(saved);
+        if (v.content !== head.data.content || v.title !== head.data.title) setRestoreOffer(v);
+      }
+    } catch { /* 무시 */ }
+    // 다른 사람이 10분 안에 저장했으면 안내 (Presence 대신)
+    if (head.data.created_by !== uid && Date.now() - new Date(head.data.created_at).getTime() < 10 * 60 * 1000) {
+      toast(`${doc.data.updated_by_name ?? '다른 사람'}님이 방금(${fmtDateTime(head.data.created_at)}) 이 기획서를 수정했습니다.`, 'err');
+    }
+  }, [head.data, doc.data, base, uid, docId, toast]);
+
+  // 자동 임시 저장 (계정·문서·기준 리비전별)
+  useEffect(() => {
+    if (!draftKey || !dirty) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(draftKey, JSON.stringify({ title, content, at: Date.now() })); setStatus('이 PC에 임시 저장됨'); } catch { /* 무시 */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [title, content, draftKey, dirty]);
+
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saving && currentLocation.pathname !== nextLocation.pathname);
+
+  const save = useCallback(async (baseRev: number, opts?: { afterConflict?: boolean }) => {
+    setSaving(true);
+    try {
+      const r = await rpc<{ rev_no: number; unchanged: boolean }>('save_document', {
+        p_id: docId, p_base_rev_no: baseRev, p_title: title, p_content: content,
+        p_change_note: (opts?.afterConflict ? `[충돌 후 저장] ${note}` : note).trim() || null,
+      });
+      if (draftKey) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
+      setBase(r.rev_no);
+      setOrig({ title, content });
+      setNote('');
+      setConflict(null);
+      setStatus(r.unchanged ? '바뀐 내용이 없습니다' : `저장됨 (r${r.rev_no})`);
+      toast(r.unchanged ? '바뀐 내용이 없어 새 리비전을 만들지 않았습니다.' : `저장했습니다 (r${r.rev_no}). 빌드에 반영하려면 확정하세요.`);
+      refresh();
+      return r.rev_no;
+    } catch (e) {
+      const err = e as ApiError;
+      if (err.code === 'PT409' && err.detail) {
+        setConflict({ headRevNo: Number(err.detail.head_rev_no), savedBy: String(err.detail.saved_by ?? ''), savedAt: String(err.detail.saved_at ?? '') });
+      } else {
+        setStatus('저장 실패 — 내용은 이 PC에 남아 있습니다');
+        toast(err.message, 'err');
+      }
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }, [docId, title, content, note, draftKey, toast, refresh]);
+
+  const saveAndPublish = async () => {
+    let rev = base!;
+    if (dirty) { const r = await save(base!); if (r === null) return; rev = r; }
+    const r = await reason('확정', '저장된 최신 리비전을 새 확정 버전으로 만듭니다. 빌드에 이미 고정된 버전은 그대로입니다.', '확정 사유 (무엇이 바뀌었나)');
+    if (!r) return;
+    try {
+      const res = await rpc<{ version_no: number }>('publish_document', { p_id: docId, p_rev_no: rev, p_publish_note: r });
+      toast(`v${res.version_no}로 확정했습니다.`);
+      refresh();
+      nav(`/docs/${docId}`);
+    } catch (e) { toast((e as Error).message, 'err'); }
+  };
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (base !== null && !saving) save(base); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [base, saving, save]);
+
+  const insert = (text: string) => {
+    const el = ta.current;
+    if (!el) { setContent((c) => c + text); return; }
+    const s = el.selectionStart, e2 = el.selectionEnd;
+    const next = content.slice(0, s) + text + content.slice(e2);
+    setContent(next);
+    requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = s + text.length; });
+  };
+
+  const upload = async (file: File) => {
+    try {
+      setStatus(`업로드 중: ${file.name}`);
+      const { blob, ext, mime } = await prepareUpload(file);
+      const attId = crypto.randomUUID();
+      const path = `docs/${docId}/${attId}.${ext}`;
+      const { error } = await supabase.storage.from('attachments').upload(path, blob, { contentType: mime, upsert: false });
+      if (error) throw new Error(`업로드 실패: ${error.message}`);
+      const id2 = await rpc<string>('register_attachment', { p_document_id: docId, p_storage_path: path, p_original_name: file.name || `붙여넣기.${ext}` });
+      insert(mime === 'application/pdf' ? `[${file.name}](att:${id2})` : `![${file.name || '이미지'}](att:${id2})`);
+      setStatus('첨부를 넣었습니다');
+    } catch (e) {
+      setStatus('');
+      toast((e as Error).message, 'err');
+    }
+  };
+
+  if (!canEdit) return <div className="page"><ErrorBox error="편집 권한이 없습니다." /></div>;
+  if (doc.isLoading || head.isLoading || base === null) return <Loading />;
+  if (doc.error || !doc.data) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
+
+  return (
+    <div className="page editor-page">
+      <div className="crumbs"><Link to="/docs">기획서</Link> › <Link to={`/docs/${docId}`}>{doc.data.title}</Link> › 편집</div>
+      <div className="editor-head">
+        <input className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" maxLength={200} />
+        <div className="actions">
+          <span className="muted small">기준 r{base} · {status}{dirty && !status ? '저장 안 됨' : ''}</span>
+          <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>
+          <label className="btn">이미지·PDF 첨부<input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
+          <button className="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</button>
+          <button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</button>
+          <button onClick={() => nav(`/docs/${docId}`)}>닫기</button>
+        </div>
+      </div>
+      <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
+      {restoreOffer && (
+        <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
+          <button className="small-btn" onClick={() => { setTitle(restoreOffer.title); setContent(restoreOffer.content); setRestoreOffer(null); }}>불러오기</button>
+          <button className="small-btn" onClick={() => { try { localStorage.removeItem(`draft:${uid}:${docId}:${base}`); } catch { /* */ } setRestoreOffer(null); }}>버리기</button>
+        </div>
+      )}
+      <div className={`editor${preview ? ' split' : ''}`}>
+        <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
+          onPaste={(e) => { const f = [...e.clipboardData.files][0]; if (f) { e.preventDefault(); upload(f); } }}
+          onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); upload(f); } }}
+          placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다." />
+        {preview && <div className="preview"><MarkdownView source={content} /></div>}
+      </div>
+
+      {conflict && (
+        <ConflictDialog conflict={conflict} docId={docId} mine={{ title, content }}
+          onSaveMine={() => save(conflict.headRevNo, { afterConflict: true })}
+          onReload={async () => {
+            try { await navigator.clipboard.writeText(content); } catch { /* */ }
+            toast('내 내용을 클립보드에 복사했습니다. 최신본으로 다시 엽니다.');
+            if (draftKey) try { localStorage.removeItem(draftKey); } catch { /* */ }
+            setConflict(null); setBase(null); refresh();
+          }}
+          onClose={() => setConflict(null)} />
+      )}
+      {blocker.state === 'blocked' && (
+        <Modal title="저장하지 않은 변경" onClose={() => blocker.reset()} footer={<>
+          <button onClick={() => blocker.reset()}>계속 편집</button>
+          <button className="danger" onClick={() => blocker.proceed()}>나가기 (임시 저장 유지)</button></>}>
+          저장하지 않은 변경이 있습니다. 나가도 이 PC에 임시 저장된 내용은 다음에 편집할 때 불러올 수 있습니다.
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function ConflictDialog({ conflict, docId, mine, onSaveMine, onReload, onClose }: {
+  conflict: Conflict; docId: number; mine: { title: string; content: string };
+  onSaveMine: () => void; onReload: () => void; onClose: () => void;
+}) {
+  const [showDiff, setShowDiff] = useState(false);
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showDiff || latest !== null) return;
+    supabase.from('doc_revisions').select('content').eq('document_id', docId).eq('rev_no', conflict.headRevNo).single()
+      .then(({ data }) => setLatest(data?.content ?? ''));
+  }, [showDiff, latest, docId, conflict.headRevNo]);
+  return (
+    <Modal title="다른 사람이 먼저 저장했습니다" onClose={onClose} wide footer={<>
+      <button onClick={() => setShowDiff(!showDiff)}>{showDiff ? '비교 닫기' : '최신본과 내 변경 비교'}</button>
+      <button onClick={onReload}>내 내용 복사 후 최신본으로 다시 열기</button>
+      <button className="primary" onClick={onSaveMine}>내 내용으로 저장</button></>}>
+      <p><b>{conflict.savedBy}</b>님이 {fmtDateTime(conflict.savedAt)}에 먼저 저장했습니다 (리비전 {conflict.headRevNo}).</p>
+      <p className="small muted">"내 내용으로 저장"을 해도 상대 내용은 이전 리비전에 그대로 남습니다 (유실 없음). 이력에 "충돌 후 저장"으로 표시됩니다.</p>
+      {showDiff && (latest === null ? <Loading /> : <DiffView a={latest} b={mine.content} aLabel={`최신 r${conflict.headRevNo}`} bLabel="내 변경" />)}
+    </Modal>
+  );
+}
+
+export function DiffView({ a, b, aLabel, bLabel }: { a: string; b: string; aLabel: string; bLabel: string }) {
+  const parts = diffLines(a, b);
+  const changed = parts.some((p) => p.added || p.removed);
+  return (
+    <div className="diff">
+      <div className="diff-legend"><span className="del">− {aLabel}</span><span className="add">+ {bLabel}</span></div>
+      {!changed && <div className="muted">본문 차이가 없습니다.</div>}
+      <pre>{parts.map((p, k) => (
+        <span key={k} className={p.added ? 'add' : p.removed ? 'del' : 'same'}>
+          {p.value.split('\n').map((line, j, arr) => (j === arr.length - 1 && line === '' ? null : <span key={j} className="dl">{p.added ? '+ ' : p.removed ? '− ' : '  '}{line}{'\n'}</span>))}
+        </span>
+      ))}</pre>
+    </div>
+  );
+}

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+# 비밀 값: .env.example만 커밋한다
+.env
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+backups/
+*.log
+.DS_Store

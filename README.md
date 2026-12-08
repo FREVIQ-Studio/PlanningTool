@@ -1,0 +1,169 @@
+# 기획툴 (PlanningTool)
+
+팀 공용 기획툴. 빌드 버전(예: 0.0.3)마다 기능·리소스 항목을 배정하고, 항목에 기획서를 연결한다.
+
+**핵심 규칙: 기획서 원본은 하나다.** 빌드 항목에는 기획서의 **확정 버전(v1, v2 …)이 고정**되고, 원본을 고쳐 v2를 확정해도 v1을 고정한 지난 빌드는 그대로 v1을 보여 준다. 최신 확정본이 생기면 "최신 v2 있음"으로 표시되고, 작성자가 사유와 함께 갱신한다.
+
+- 앱: Windows 설치형 (Tauri 2 + React). 웹 호스팅 없음.
+- 서버: Supabase Free (Postgres + Auth + Storage). 모든 규칙은 DB(RLS·RPC·트리거)가 보장한다.
+- 설계: [`docs/DESIGN.md`](docs/DESIGN.md) · 화면: [`docs/screenshots/`](docs/screenshots/)
+
+---
+
+## 1. 폴더 구성
+
+| 경로 | 내용 |
+| --- | --- |
+| `app/` | React 앱 (화면) |
+| `src-tauri/` | 데스크톱 셸 (키링 세션 저장, 첨부 캐시, 딥링크, 단일 인스턴스) |
+| `supabase/migrations/` | DB 스키마·RLS·RPC·트리거·Storage 정책 (유일한 원천) |
+| `supabase/tests/` | pgTAP 테스트 |
+| `supabase/functions/admin-reset-password/` | 관리자 비밀번호 재설정 Edge Function |
+| `scripts/` | 마이그레이션 배포, DB 테스트, 시드, 백업·복구, 비밀 키 검사, 화면 캡처 |
+
+## 2. 개발 환경 준비
+
+필요: Node 22.18+, Rust(stable, `rustup`), WebView2(Windows 11 기본 포함). Docker는 필요 없다.
+
+```powershell
+npm install
+copy .env.example .env.local     # 아래 2.1 표를 보고 값을 채운다
+npm run db:push                  # 마이그레이션을 개발 프로젝트에 적용
+npm run seed:dev                 # 개발용 계정·예시 데이터 (처음 한 번)
+npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴파일로 몇 분 걸림)
+```
+
+브라우저로 화면만 빠르게 볼 때: `npm run web:dev` → http://127.0.0.1:1420 (세션은 localStorage에 저장되는 개발 모드).
+
+### 2.1 `.env.local` 값과 대시보드 위치
+
+`.env.local`은 커밋되지 않는다(.gitignore). 값을 메신저·보고서·이슈에 붙여 넣지 않는다.
+
+| 변수 | 어디서 | 비고 |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | 대시보드 > 프로젝트 > 상단 **Connect** (또는 Project Settings > Data API) 의 Project URL | 앱에 들어가는 공개 값 |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Project Settings > **API Keys** 의 Publishable key (`sb_publishable_…`) | 공개 값. **secret 키·service_role 키는 절대 넣지 않는다** (빌드 검사가 막는다) |
+| `SUPABASE_PROJECT_REF` | Project Settings > General > Project ID | |
+| `SUPABASE_DB_URL` | 상단 **Connect** > **Session pooler** URI. `[YOUR-PASSWORD]` 자리에 DB 비밀번호 | 비밀. 마이그레이션·테스트·백업용. 비밀번호를 잊었으면 Project Settings > Database > Reset database password |
+| `DEV_SEED_PASSWORD` | 직접 정함 (10자 이상) | 개발 시드 계정 공통 비밀번호 |
+| `DEV_SIGNUP_CODE` | 직접 정함 (6자 이상) | 개발 프로젝트의 팀 가입 코드 |
+| `BACKUP_USER_EMAIL` / `BACKUP_USER_PASSWORD` | 앱에서 가입 → 관리자가 **열람자**로 승인한 백업 전용 계정 | 운영 PC에서만 |
+| `BACKUP_PASSPHRASE` | 오너가 정함 (12자 이상) | 백업 암호화 비밀번호. 잃으면 복구 불가 |
+| `BACKUP_DIR` | 오너가 정한 보관 경로 | 기본 `./backups` |
+| `RESTORE_DB_URL`, `RESTORE_USER_EMAIL` / `RESTORE_USER_PASSWORD` | 복구할 때만 | 5.3절 |
+
+### 2.2 Supabase 대시보드에서 한 번 해 둘 설정
+
+1. **Authentication > Sign In / Providers > Email > "Confirm email" 끄기.** 이 앱은 이메일 인증 없이 가입 → 관리자 승인 방식이다. 켜져 있으면 가입할 때 확인 메일을 보내려다 실패한다.
+   (개발 프로젝트는 2026-12-09 확인 시 **켜져 있음** — 꺼 주세요.)
+2. **Authentication > Sign In / Providers > Email > 최소 비밀번호 길이 8 이상** 권장.
+3. **Edge Function 배포** (관리자 화면의 "비밀번호 재설정" 버튼에 필요):
+   ```powershell
+   npx supabase login                       # 브라우저에서 Supabase 계정으로 로그인 (액세스 토큰 발급)
+   npx supabase functions deploy admin-reset-password --project-ref <SUPABASE_PROJECT_REF>
+   ```
+   service 키는 Supabase가 함수 실행 환경에 자동으로 넣는다. 저장소·앱·PC에 service 키를 두지 않는다.
+
+### 2.3 첫 관리자 지정 (운영 프로젝트를 새로 만들 때)
+
+개발 프로젝트는 `npm run seed:dev`가 관리자를 만든다. 운영 프로젝트에서는:
+
+1. 앱에서 관리자가 될 사람이 가입한다 (가입 코드가 아직 없으면 코드 없이 가입된다).
+2. 대시보드 > **SQL Editor**에서 실행:
+   ```sql
+   select app.bootstrap_admin('관리자-이메일@회사.com');
+   ```
+   활성 관리자가 한 명도 없을 때만 동작한다 (그 뒤로는 거부).
+3. 앱 > 사용자 관리 > **가입 코드 변경**으로 팀 가입 코드를 정하고 팀원에게 알려 준다.
+
+### 2.4 개발 시드 계정 (`npm run seed:dev`)
+
+비밀번호는 모두 `.env.local`의 `DEV_SEED_PASSWORD`.
+
+| 이메일 | 이름 | 역할 |
+| --- | --- | --- |
+| admin@planningtool.test | 관리자 | 관리자 |
+| planner@planningtool.test | 김기획 | 작성자 (기획) |
+| dev@planningtool.test | 이개발 | 작성자 (개발) |
+| art@planningtool.test | 박아트 | 작성자 (3D 아트) |
+| viewer@planningtool.test | 최열람 | 열람자 |
+| pending@planningtool.test | 정대기 | 승인 대기 |
+
+예시 데이터: 빌드 0.0.1(완료, 캐릭터 이동 **v1 고정**) / 0.0.2(개발 중, 같은 기획서 **v2 고정**) / 0.0.3(예정, 이관 항목 1건), 미배정 항목, 확정 전 초안, 첨부 이미지 1건.
+
+## 3. 테스트
+
+| 명령 | 내용 |
+| --- | --- |
+| `npm run test:db` | pgTAP을 **원격 개발 DB**에서 실행. 파일마다 BEGIN…ROLLBACK이라 데이터가 남지 않는다 |
+| `npm run test:db:lite` | 같은 테스트를 PGlite(내장 Postgres)로 오프라인 실행. 접속 정보 불필요 |
+| `npm run test:concurrency` | 연결 2개 동시 쓰기 (직렬화·교착 없음). 커밋하지 않는다 |
+| `npm test` | 앱 단위 테스트 (마크다운 XSS 차단, 공유 코드, 비밀 키 탐지) |
+| `npm run check-secrets` | `.env*`의 VITE_ 값에 secret/service_role 키가 섞였는지 검사 |
+
+## 4. 설치 파일 만들기·배포
+
+```powershell
+npm run build
+```
+
+1. `.env*` 비밀 키 검사 → 2. 앱 빌드 → 3. Tauri 릴리스 빌드 → 4. **설치 파일·번들 비밀 키 검사**.
+결과: `src-tauri\target\release\bundle\nsis\PlanningTool_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
+
+배포:
+1. `package.json`과 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`의 `version`을 올린다.
+2. 설치 파일을 팀 공유 드라이브 `<공유 드라이브>\PlanningTool\releases\`에 **버전이 붙은 이름 그대로** 올린다. 이전 버전도 지우지 않는다.
+3. 팀원이 업데이트한 것을 확인한 뒤, 앱 > 운영에서 **최소 앱 버전**을 올린다 (낮은 버전 앱은 읽기만 가능해진다).
+
+### SmartScreen 경고
+
+코드 서명 인증서가 없어 처음 실행할 때 Windows가 **"Windows의 PC 보호"(알 수 없는 게시자)** 경고를 띄운다.
+**추가 정보 → 실행**을 누르면 설치된다. 공유 드라이브의 파일만 실행하라고 팀원에게 안내한다.
+
+### 팀원 사용 흐름
+
+1. 공유 드라이브의 설치 파일 실행 → 설치.
+2. 앱에서 **가입**: 이메일·이름·직군·비밀번호·**가입 코드**(관리자에게 받음).
+3. "승인 대기" 화면 → 관리자가 사용자 관리에서 본인 확인 후 승인 → [다시 확인].
+4. 비밀번호를 잊으면 관리자에게 요청 → 관리자가 재설정하고 임시 비밀번호를 직접 전달 → 첫 로그인 때 새 비밀번호로 변경.
+5. 메신저로 받은 공유 문구(예: `ITEM-45@v2 planningtool://open/ITEM-45@v2`)는 링크를 누르거나 앱에서 **Ctrl+K**에 붙여 넣으면 열린다.
+
+## 5. 운영: 백업·복구
+
+운영 PC: 오너 PC (오너가 운영). 백업 보관처: **`<오너가 정한 보관 경로>`**. 백업 암호 보관자: **오너**.
+
+### 5.1 정지 방지
+
+Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이 켜져 있으면 1분마다 `ping`을 보낸다. 장기 휴가 전에는 매일 백업(아래)이 접속을 만들어 준다.
+
+### 5.2 백업 (`npm run backup`)
+
+- 운영 PC 작업 스케줄러에 **매일 1회** 등록하고, **마이그레이션 배포(`npm run db:push`) 직전**에도 실행한다.
+- 결과: `<BACKUP_DIR>\<YYYYMMDD-HHmm>\db.json.enc`(암호화된 DB 전체 + 계정), `manifest.json`(건수·첨부 해시), `<BACKUP_DIR>\attachments\`(첨부 미러, 추가만 함).
+- 보관: 최근 30개 + 월별 12개. 끝나면 앱 운영 화면의 "마지막 백업" 시각이 갱신된다. 7일 넘게 없으면 홈에 경고.
+- 백업 사본은 사내 공유 폴더 `<공유 드라이브>\PlanningTool\backups\`에도 둔다 (이미 암호화돼 있음).
+
+### 5.3 복구 (새 프로젝트로)
+
+1. 새 Free 프로젝트 생성(서울 리전) → 2.2절 대시보드 설정.
+2. `.env.local`의 `SUPABASE_DB_URL`을 새 프로젝트로 바꾸고 `npm run db:push`.
+3. `RESTORE_DB_URL`에 새 프로젝트 접속 문자열을 넣고 `node scripts/restore-db.mjs <백업 폴더>` (빈 DB에만 복구, 한 트랜잭션).
+4. `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`를 새 프로젝트로 바꾸고 `RESTORE_USER_*`에 복구된 관리자 계정을 넣은 뒤 `node scripts/restore-storage.mjs <백업 폴더>`.
+5. Edge Function 배포, 새 URL·키로 설치 파일을 다시 빌드해 배포. 팀원은 기존 비밀번호로 로그인한다.
+
+## 6. 비밀 관리 규칙
+
+- 앱·설치 파일에 들어가는 값은 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` 둘뿐이다 (공개 값).
+- secret/service_role 키는 **어디에도 두지 않는다** (Edge Function은 Supabase가 주입한 값을 쓴다). `npm run build`가 빌드 전후로 검사한다.
+- DB 비밀번호(`SUPABASE_DB_URL`)와 백업 값은 운영 PC의 `.env.local` 또는 Windows 자격 증명 관리자에만 둔다.
+- 앱의 로그인 세션은 Windows 자격 증명 관리자에 저장된다 (항목 이름 `PlanningTool`). 로그아웃하면 지워지고, 그 사용자의 첨부 캐시도 지워진다.
+
+## 7. 문제 해결
+
+| 증상 | 확인 |
+| --- | --- |
+| 가입 시 "확인 메일" 관련 오류 | 2.2절 1번 Confirm email 끄기 |
+| 비밀번호 재설정 버튼 오류 | 2.2절 3번 Edge Function 배포 |
+| "새 버전이 필요합니다" | 공유 드라이브의 최신 설치 파일로 덮어 설치 |
+| "서버에 연결할 수 없습니다" | 네트워크 확인, 대시보드에서 프로젝트가 일시 정지됐는지 확인(Restore) |
+| `npm run db:push`가 접속 실패 | `SUPABASE_DB_URL`이 Session pooler(5432) URI인지, 비밀번호가 맞는지 |

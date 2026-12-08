@@ -194,6 +194,10 @@ select is(
     ,('public.delete_category_v2(bigint)')
     ,('public.delete_build_v2(bigint, text)')
     ,('public.delete_issue_v2(bigint, text)')
+    ,('public.save_doc_template(jsonb)')
+    ,('public.delete_doc_template(bigint)')
+    ,('public.reorder_doc_templates(bigint[])')
+    ,('public.save_discipline_settings(jsonb)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

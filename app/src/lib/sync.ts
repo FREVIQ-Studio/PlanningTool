@@ -12,7 +12,7 @@ const targets: Record<string, string[]> = {
   revision: ['documents', 'revisions', 'revision', 'items', 'unassigned'],
   attachment: ['attachments', 'usage'],
   profile: ['me', 'admin-users', 'admin-badges'],
-  settings: ['app_meta', 'admin-badges'],
+  settings: ['app_meta', 'admin-badges', 'doc-templates', 'discipline-settings'],
   comment: ['comments'],
   issue: ['issues', 'issue-stats', 'calendar'],
   lease: ['leases'],

@@ -23,6 +23,8 @@ export const BACKUP_TABLES = [
 
   // v0.3
   'public.calendar_events',
+  'public.doc_templates',
+  'public.discipline_settings',
   // end of section
 ];
 export const PUBLIC_TABLES = BACKUP_TABLES.filter((table) => table.startsWith('public.')).map((table) => table.slice(7));

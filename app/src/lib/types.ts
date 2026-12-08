@@ -312,3 +312,17 @@ export interface CalendarEntry {
 }
 export type DeleteTarget = 'document' | 'item' | 'build' | 'category' | 'issue';
 export type DeleteImpact = Record<string, number | string | string[] | null>;
+// v0.3 템플릿·직군 표시 (관리자 설정)
+export interface DocTemplate {
+  id: number;
+  name: string;
+  icon: string;
+  description: string;
+  kind: DocKind;
+  body: string;
+  default_discipline: Discipline | null;
+  sort_order: number;
+  hidden: boolean;
+  builtin_key: string | null;
+}
+export interface DisciplineSetting { code: Discipline | ProfileDiscipline; label: string; sort_order: number; hidden: boolean }

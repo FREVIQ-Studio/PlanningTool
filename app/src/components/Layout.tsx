@@ -18,6 +18,7 @@ import { laneANav, NotificationSlot, useTreeBadgeRenderer } from '../nav/laneA';
 import { boardTab, laneBNav } from '../nav/laneB';
 import { v3Nav } from '../nav/v3';
 import { UpdateNotice } from '../v3/UpdateNotice';
+import { useDisciplineSync } from '../v3/disciplines';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -99,6 +100,9 @@ export function Layout() {
     await signOut();
   };
 
+  // 관리자가 정한 직군 이름·순서를 기존 표(DISCIPLINE)에 반영한다 (v0.3)
+  useDisciplineSync(!!profile);
+
   return <div className="shell">
     <header className="shell-topbar">
       <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? '기획툴'}</span></NavLink>
@@ -117,7 +121,7 @@ export function Layout() {
         <NotificationSlot unread={sync?.unread_notifications ?? 0} />
         <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<Avatar name={profile?.display_name ?? ''} />}>
           <NavLink to="/me">내 정보</NavLink>
-          {isAdminRole && <><NavLink to="/admin/users">사용자 관리{pending ? ` (${pending})` : ''}</NavLink><NavLink to="/admin/ops">운영</NavLink></>}
+          {isAdminRole && <><NavLink to="/admin/users">사용자 관리{pending ? ` (${pending})` : ''}</NavLink><NavLink to="/admin/templates">템플릿·직군</NavLink><NavLink to="/admin/ops">운영</NavLink></>}
           <Button onClick={confirmSignOut}>로그아웃</Button>
         </Menu>
       </div>

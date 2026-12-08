@@ -217,3 +217,66 @@ export interface DashboardCardSpec { id: string; area: 'hero' | 'side-top' | 'si
 // 레인 A
 
 // 레인 B
+export interface IssueDetailRow extends IssueRow {
+  assignee_name: string | null;
+  assignee_status: UserStatus | null;
+  reporter_name: string | null;
+  build_name: string | null;
+  build_status: BuildStatus | null;
+  item_title: string | null;
+  item_document_id: number | null;
+  item_pinned_revision_id: number | null;
+  item_pinned_version_no: number | null;
+  watcher_count: number;
+  is_watching: boolean;
+  spec_link_count: number;
+}
+
+export interface IssueSpecLinkRow {
+  issue_id: number;
+  document_id: number;
+  revision_id: number;
+  created_at: string;
+  created_by: string;
+  document_title: string;
+  document_kind: DocKind;
+  document_deleted_at: string | null;
+  linked_version_no: number | null;
+  linked_rev_no: number;
+  linked_title: string;
+  latest_published_rev_id: number | null;
+  latest_version_no: number | null;
+  is_outdated: boolean;
+}
+
+export interface IssueStats {
+  total: number;
+  by_status: Record<IssueStatus, number>;
+  overdue: number;
+  my_open: number;
+  my_overdue: number;
+  unassigned_open: number;
+  disabled_assignee_open: number;
+  completion_pct: number;
+}
+
+export interface EditLeaseRow {
+  document_id: number;
+  generation: number;
+  user_id: string;
+  client_label: string;
+  acquired_at: string;
+  renewed_at: string;
+  expires_at: string;
+  is_active: boolean;
+  holder_name: string | null;
+}
+
+export interface MemberOption {
+  id: string;
+  display_name: string;
+  role: Role;
+  discipline: ProfileDiscipline | null;
+  status: UserStatus;
+  is_ai: boolean;
+}

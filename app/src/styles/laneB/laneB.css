@@ -1,0 +1,71 @@
+/* DESIGN-v2 16.8: 레인 B 전용 스타일 (b- 접두어, 16.1 토큰 사용) */
+
+/* ── 대시보드 카드 & 도넛 차트 ───────────────────────────── */
+.b-stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); margin: var(--sp-2) 0; }
+.b-donut-wrap { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; }
+.b-donut-svg { width: 148px; height: 148px; flex: 0 0 auto; }
+.b-donut-center { fill: var(--text); font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; }
+.b-donut-sub { fill: var(--muted); font-size: 11px; }
+.b-donut-legend { display: grid; gap: var(--sp-2); flex: 1 1 160px; font-size: 13px; }
+.b-donut-legend-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.b-donut-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+/* ── 칸반 보드 & 백로그 (DESIGN-v2 16.5) ─────────────────── */
+.b-board-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+.b-filter-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-4); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.b-filter-bar input, .b-filter-bar select { height: 34px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--text); padding: 0 var(--sp-2); font-size: 13px; }
+.b-board-grid { display: grid; grid-template-columns: repeat(5, minmax(230px, 1fr)); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-3); align-items: start; }
+.b-board-col { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--sp-3); min-height: 360px; display: flex; flex-direction: column; gap: var(--sp-2); transition: border-color .15s, background .15s; }
+.b-board-col.b-col-over { border-color: var(--accent); background: var(--accent-weak); }
+.b-col-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-1) var(--sp-1) var(--sp-2); font-weight: 700; font-size: 13px; color: var(--text); }
+.b-col-count { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 1px 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.b-issue-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); box-shadow: var(--shadow-card); cursor: pointer; display: flex; flex-direction: column; gap: var(--sp-2); transition: transform .12s, box-shadow .12s, border-color .12s; }
+.b-issue-card:hover { border-color: var(--accent); }
+.b-issue-card.b-dragging { box-shadow: var(--shadow-pop); opacity: 0.92; transform: rotate(1deg); }
+.b-issue-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: 12px; color: var(--muted); }
+.b-issue-title { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.4; word-break: keep-all; }
+.b-issue-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.b-issue-labels { display: flex; gap: 4px; flex-wrap: wrap; }
+.b-label-chip { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 1px 7px; font-size: 11px; color: var(--muted); }
+.b-prio-p0 { color: var(--danger); font-weight: 700; }
+.b-prio-p1 { color: var(--warn); font-weight: 700; }
+.b-prio-p2 { color: var(--info); font-weight: 600; }
+.b-prio-p3 { color: var(--muted); }
+.b-overdue { color: var(--danger); font-weight: 600; }
+.b-drag-handle { display: inline-flex; align-items: center; justify-content: center; cursor: grab; color: var(--muted); padding: 2px; border-radius: 4px; border: none; background: transparent; }
+.b-drag-handle:hover { color: var(--text); background: var(--surface-2); }
+.b-drag-handle:active { cursor: grabbing; }
+
+/* ── 이슈 상세 Drawer (DESIGN-v2 16.5) ─────────────────────── */
+.b-issue-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.b-issue-section { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.b-spec-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--surface-2); border-radius: var(--r-sm); margin-bottom: var(--sp-2); }
+.b-comment-item { padding: var(--sp-2) var(--sp-3); background: var(--surface-2); border-radius: var(--r-sm); margin-bottom: var(--sp-2); }
+.b-comment-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+
+/* ── 빌드 카드 & 기획서 카드 그리드 (16.5) ─────────────────── */
+.b-build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-4); }
+.b-build-card { display: flex; flex-direction: column; gap: var(--sp-2); }
+.b-build-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.b-doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-3); }
+.b-doc-card { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* ── 캔버스 편집기 / 뷰어 / 비교 / 썸네일 (DESIGN-v2 8장·16.5) ─ */
+.b-canvas-shell { display: flex; flex-direction: column; height: calc(100vh - 96px); min-height: 540px; gap: var(--sp-2); }
+.b-canvas-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-pill); box-shadow: var(--shadow-card); }
+.b-canvas-title { border: 1px solid transparent; background: transparent; font-size: 15px; font-weight: 700; color: var(--text); padding: 4px 10px; border-radius: var(--r-pill); min-width: 220px; }
+.b-canvas-title:focus { border-color: var(--accent); background: var(--surface-2); outline: none; }
+.b-canvas-stage { flex: 1 1 auto; position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); }
+.b-canvas-viewer-box { position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); min-height: 520px; height: 68vh; }
+.b-pin-dot { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface); box-shadow: var(--shadow-pop); cursor: pointer; transform: translate(-50%, -50%); z-index: 5; }
+.b-pin-dot.b-pin-resolved { background: var(--muted); opacity: 0.7; }
+.b-canvas-embed { display: inline-flex; flex-direction: column; gap: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); background: var(--surface-2); margin: var(--sp-2) 0; max-width: 100%; }
+.b-canvas-embed-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: 13px; }
+.b-canvas-embed-img { max-width: 100%; max-height: 420px; border-radius: var(--r-sm); border: 1px solid var(--line); background: #fff; object-fit: contain; }
+.b-diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.b-diff-added { background: var(--ok-bg); color: var(--ok); padding: 2px 6px; border-radius: var(--r-sm); }
+.b-diff-removed { background: var(--danger-bg); color: var(--danger); padding: 2px 6px; border-radius: var(--r-sm); }
+.b-diff-changed { background: var(--warn-bg); color: var(--warn); padding: 2px 6px; border-radius: var(--r-sm); }
+
+/* ── 아이템 이슈 진행률 슬롯 (ItemExtrasB) ─────────────────── */
+.b-item-issues { margin-top: var(--sp-4); }

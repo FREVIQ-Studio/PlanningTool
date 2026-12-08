@@ -16,7 +16,7 @@ select is(
 
 select is(
   array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig collate "C"),
-  array['app.can_read_own_profile()', 'app.is_member()', 'app.like_pattern(text)', 'app.my_role()', 'app.read_usage_level()', 'app.valid_attachment_path(text)'],
+  array['app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.my_role()', 'app.read_usage_level()', 'app.valid_attachment_path(text)'],
   'authenticated가 실행할 수 있는 app 함수는 RLS·검색·사용량 조회용'
 );
 
@@ -136,6 +136,22 @@ select is(
 
 
   -- 레인 A (이 앞에 쉼표와 시그니처를 추가)
+    , ('public.get_notifications(bigint, integer)')
+    , ('public.mark_notifications_seen(bigint)')
+    , ('public.get_doc_backlinks(bigint)')
+    , ('public.ack_item(bigint, bigint)')
+    , ('public.ack_document(bigint)')
+    , ('public.get_ack_state(bigint, bigint)')
+    , ('public.request_item_ack(bigint, bigint)')
+    , ('public.set_item_external_link(bigint, text, text)')
+    , ('public.get_build_export(bigint)')
+    , ('public.get_dashboard_series(bigint)')
+    , ('public.get_lane_a_counts(bigint)')
+    , ('public.list_ai_delegates_admin()')
+    , ('public.get_egress_estimate_admin()')
+    , ('public.get_orphans_admin()')
+    , ('public.claim_orphans_admin(uuid[], text[])')
+    , ('public.finish_orphans_admin(uuid[], text[])')
   -- end of section
 
 

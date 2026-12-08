@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findSecrets } from './lib/secrets.mjs';
+import { findBridgeSecrets, findSecrets } from './lib/secrets.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const mode = process.argv[2] ?? '--env';
@@ -43,11 +43,9 @@ if (mode === '--env') {
   if (existsSync(bridge)) {
     for (const name of readdirSync(bridge, { recursive: true })) {
       const file = join(bridge, name);
-      if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml)$/.test(name)) continue;
+      if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml|md|ps1)$/.test(name)) continue;
       checked++;
-      const hits = [...readFileSync(file, 'utf8').matchAll(/service_role|SUPABASE_DB_URL|sb_secret_/ig)]
-        .map((match) => ({ index: match.index, kind: 'AI 브리지 관리자 자격 증명' }));
-      report(file, hits);
+      report(file, findBridgeSecrets(readFileSync(file, 'utf8')));
     }
   }
 } else if (mode === '--bundle') {

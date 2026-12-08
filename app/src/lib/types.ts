@@ -66,6 +66,7 @@ export interface BuildItem {
   carried_from_item_id: number | null;
   sort_order: number;
   created_at: string;
+  created_by?: string;
   updated_at: string;
   build_name: string | null;
   build_status: BuildStatus | null;
@@ -155,6 +156,7 @@ export interface ChangeLogRow {
   summary: string;
   reason: string | null;
   data?: Record<string, unknown> | null;
+  by_ai?: boolean;
 }
 
 export interface HomeData {

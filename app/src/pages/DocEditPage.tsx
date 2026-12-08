@@ -13,7 +13,9 @@ import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
 import { ErrorBox, Loading, Modal, useToast } from '../components/ui';
 import { MarkdownView } from '../components/MarkdownView';
 import { DocEditor } from '../components/DocEditor';
+import { AiRevisionNotice } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
+import { Button } from '../components/ui/index';
 
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
@@ -165,7 +167,7 @@ function DocumentEdit() {
   if (gate === 'loading' || !doc.data || base === null) return <Loading />;
 
   return (
-    <div className="page editor-page">
+    <div className="page editor-page a-editor">
       <div className="crumbs"><Link to="/docs">기획서</Link> › <Link to={`/docs/${docId}`}>{doc.data.title}</Link> › 편집</div>
       <div className="editor-head">
         <input className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" maxLength={200} />
@@ -173,11 +175,13 @@ function DocumentEdit() {
           <span className="muted small">기준 r{base} · {status}{dirty && !status ? '저장 안 됨' : ''}</span>
           <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>
           <label className="btn">이미지·PDF 첨부<input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
-          <button className="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</button>
-          <button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</button>
-          <button onClick={() => nav(`/docs/${docId}`)}>닫기</button>
+          <Button variant="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
+          <Button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</Button>
+          <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>
         </div>
       </div>
+      {head.data?.ai_delegator && head.data.rev_no === base && <AiRevisionNotice doc={doc.data} revision={head.data}
+        tab={head.data.version_no === null ? 'draft' : 'published'} />}
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
@@ -185,7 +189,7 @@ function DocumentEdit() {
           <button className="small-btn" onClick={() => { try { localStorage.removeItem(`draft:${uid}:${docId}:${base}`); } catch { /* */ } setRestoreOffer(null); }}>버리기</button>
         </div>
       )}
-      <DocEditor doc={doc.data} markdown={<div className={`editor${preview ? ' split' : ''}`}>
+      <DocEditor doc={doc.data} markdown={<div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
         <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
           onPaste={(e) => {
             const pasteAsText = plainPaste.current;

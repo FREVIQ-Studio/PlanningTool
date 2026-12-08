@@ -1,9 +1,31 @@
+import { useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import type { DiffSlotProps } from '../lib/types';
+import { diffTables, parseMarkdownTables } from '../lib/tables';
+import { Badge, Card, DataTable, EmptyState, Segmented } from '../components/ui/index';
+import '../styles/laneA/collaboration.css';
 
 export function MarkdownDiff({ from, to }: DiffSlotProps) {
   const label = (rev: DiffSlotProps['from']) => 'r' + rev.rev_no + (rev.version_no ? ' (v' + rev.version_no + ')' : '');
-  return <DiffView a={from.content} b={to.content} aLabel={label(from)} bLabel={label(to)} />;
+  const [mode, setMode] = useState<'text' | 'tables'>('text');
+  const tables = useMemo(() => diffTables(parseMarkdownTables(from.content), parseMarkdownTables(to.content)),
+    [from.content, to.content]);
+  return <div className="a-stack">
+    <Segmented label="비교 보기" options={[{ value: 'text', label: '본문' }, { value: 'tables', label: '표' }]} value={mode} onChange={setMode} />
+    {mode === 'text' ? <DiffView a={from.content} b={to.content} aLabel={label(from)} bLabel={label(to)} /> :
+      tables.length === 0 ? <EmptyState>비교할 표가 없습니다.</EmptyState> : tables.map((table) => <Card key={table.name}>
+        <h2>{table.name} <Badge tone={table.status === 'removed' ? 'danger' : table.status === 'changed' ? 'warn' : 'neutral'}>
+          {{ changed: '변경', added: '추가', removed: '삭제', same: '같음' }[table.status]}
+        </Badge></h2>
+        {table.duplicateKeys.length > 0 && <p className="a-draft-notice">첫 열이 중복된 행은 순서대로 비교합니다. {table.duplicateKeys.join(', ')}</p>}
+        <DataTable columns={table.header} caption={`${label(from)} → ${label(to)}`}>
+          {table.rows.map((row) => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cell.changed ? 'a-table-change' : ''}>
+            {cell.changed && cell.before !== null && <del>{cell.before}</del>}
+            {cell.changed && cell.after !== null ? <ins>{cell.after}</ins> : !cell.changed && cell.before}
+          </td>)}</tr>)}
+        </DataTable>
+      </Card>)}
+  </div>;
 }
 
 export function DiffView({ a, b, aLabel, bLabel }: { a: string; b: string; aLabel: string; bLabel: string }) {

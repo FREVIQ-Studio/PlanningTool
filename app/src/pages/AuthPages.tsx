@@ -5,6 +5,7 @@ import { rpc } from '../lib/api';
 import { useAuth } from '../auth/AuthProvider';
 import { PASSWORD_MIN, PROFILE_DISCIPLINE } from '../lib/format';
 import logo from '../assets/logo.svg';
+import { Button, Card } from '../components/ui/index';
 
 function authMessage(msg: string): string {
   if (/Invalid login credentials/i.test(msg)) return '이메일 또는 비밀번호가 맞지 않습니다.';
@@ -20,12 +21,11 @@ function authMessage(msg: string): string {
 
 function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="center-page">
-      <div className="card narrow auth-card">
-        <div className="auth-brand"><img src={logo} alt="" /><span>기획툴</span></div>
-        <h2>{title}</h2>
-        {children}
-      </div>
+    <div className="center-page a-auth">
+      <Card className="a-auth-card">
+        <div className="a-auth-brand"><img src={logo} alt="기획툴" /></div>
+        <div className="a-auth-fields"><h1>{title}</h1>{children}</div>
+      </Card>
     </div>
   );
 }
@@ -48,7 +48,7 @@ export function LoginPage() {
         <label className="field"><span>이메일</span><input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label className="field"><span>비밀번호</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} required /></label>
         {err && <div className="error-box">{err}</div>}
-        <button className="primary block" disabled={busy}>{busy ? '로그인 중…' : '로그인'}</button>
+        <Button type="submit" variant="primary" className="block" disabled={busy}>{busy ? '로그인 중…' : '로그인'}</Button>
       </form>
       <p className="muted small">비밀번호를 잊었으면 관리자에게 재설정을 요청하세요.</p>
       <p className="small">처음이세요? <Link to="/signup">가입하기</Link></p>
@@ -93,7 +93,7 @@ export function SignupPage() {
         {/* 가입 코드가 설정되지 않은 새 프로젝트(첫 관리자 가입)에서는 비워 둔다. 설정돼 있으면 서버가 검사한다 (DESIGN-v2 B7) */}
         <label className="field"><span>가입 코드</span><input name="signup_code" value={f.code} onChange={set('code')} placeholder="관리자에게 받은 팀 가입 코드 (첫 관리자는 비워 둠)" /></label>
         {err && <div className="error-box">{err}</div>}
-        <button className="primary block" disabled={busy}>{busy ? '가입 중…' : '가입 신청'}</button>
+        <Button type="submit" variant="primary" className="block" disabled={busy}>{busy ? '가입 중…' : '가입 신청'}</Button>
       </form>
       <p className="muted small">가입 후 관리자가 승인해야 사용할 수 있습니다.</p>
       <p className="small"><Link to="/login">로그인으로</Link></p>
@@ -147,7 +147,7 @@ export function ChangePasswordPage({ forced }: { forced?: boolean }) {
         <label className="field"><span>새 비밀번호 ({PASSWORD_MIN}자 이상)</span><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></label>
         <label className="field"><span>새 비밀번호 확인</span><input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></label>
         {err && <div className="error-box">{err}</div>}
-        <button className="primary block" disabled={busy}>변경</button>
+        <Button type="submit" variant="primary" className="block" disabled={busy}>변경</Button>
       </form>
       {forced && <p className="small"><button className="link" onClick={signOut}>로그아웃</button></p>}
     </AuthCard>

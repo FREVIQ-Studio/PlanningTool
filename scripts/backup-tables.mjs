@@ -10,6 +10,7 @@ export const BACKUP_TABLES = [
 
 
   // 레인 A
+  'public.doc_links', 'public.acks',
   // end of section
 
 

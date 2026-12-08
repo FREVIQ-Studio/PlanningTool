@@ -24,3 +24,9 @@ export function findSecrets(text) {
   }
   return hits;
 }
+
+export function findBridgeSecrets(text) {
+  const hits = [...text.matchAll(/service_role|SUPABASE_DB_URL|sb_secret_/ig)]
+    .map((match) => ({ index: match.index, kind: 'AI 브리지 관리자 자격 증명' }));
+  return [...hits, ...findSecrets(text).filter((hit) => !hits.some((match) => match.index === hit.index))];
+}

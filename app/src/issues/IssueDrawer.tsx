@@ -17,9 +17,11 @@ import { rpc } from '../lib/api';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
 import type { IssueStatus } from '../lib/types';
-import { ErrorBox, Loading, useReason, useRun, useToast } from '../components/ui';
+import { ErrorBox, Loading, useRun, useToast } from '../components/ui';
 import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
 import { MarkdownView } from '../components/MarkdownView';
+import { useConfirmDelete } from '../v3/deleteFlow';
+import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -30,7 +32,7 @@ const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
 };
 
 export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: () => void }) {
-  const { profile, canEdit, canParticipate } = useAuth();
+  const { profile, canEdit, canParticipate, isAdmin } = useAuth();
   const issueQ = useIssue(issueId);
   const specsQ = useIssueSpecLinks(issueId);
   const commentsQ = useIssueComments(issueId);
@@ -39,8 +41,9 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const items = useAllItems();
   const docs = useDocuments();
   const members = useMembers();
+  const mentionable = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
   const run = useRun();
-  const reason = useReason();
+  const confirmDelete = useConfirmDelete();
   const toast = useToast();
   const invalidate = useInvalidateLaneB();
 
@@ -53,6 +56,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const [editingDesc, setEditingDesc] = useState(false);
   const [tab, setTab] = useState<'comments' | 'history'>('comments');
   const [commentBody, setCommentBody] = useState('');
+  const [mentionPicks, setMentionPicks] = useState<Record<string, string>>({});
   const [linkDocId, setLinkDocId] = useState('');
 
   useEffect(() => {
@@ -71,7 +75,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const isOwner = profile?.id === issue.assignee_id || profile?.id === issue.reporter_id;
   const canEditFields = !frozen && canParticipate && (canEdit || isOwner);
   const canMove = !frozen && canParticipate && (canEdit || isOwner || issue.assignee_id === null);
-  const canDelete = !frozen && canParticipate && (canEdit || (profile?.id === issue.reporter_id && issue.status === 'todo'));
+  const canDelete = isAdmin || (!frozen && canParticipate && (canEdit || (profile?.id === issue.reporter_id && issue.status === 'todo')));
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
   const writableBuilds = (builds.data ?? []).filter((b) => b.status === 'planned' || b.status === 'active');
   const buildItems = (items.data ?? []).filter((i) => issue.build_id && i.build_id === issue.build_id);
@@ -107,10 +111,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   };
 
   const remove = async () => {
-    const r = await reason(`ISSUE-${issue.id} 삭제`, '이슈를 삭제합니다(소프트 삭제).', '삭제 사유');
-    if (!r) return;
-    const res = await run(() => rpc('delete_issue', { p_id: issue.id, p_expected_version: issue.version, p_reason: r }), '삭제했습니다.');
-    if (res !== undefined) { invalidate(issue.id); onClose(); }
+    if (await confirmDelete('issue', issue.id, `ISSUE-${issue.id} ${issue.title}`)) { invalidate(issue.id); onClose(); }
   };
 
   const linkSpec = async () => {
@@ -124,9 +125,9 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const addComment = async () => {
     if (!commentBody.trim()) return;
     const res = await run(() => rpc('add_comment', {
-      p_target_type: 'issue', p_target_id: issue.id, p_body: commentBody.trim(), p_kind: 'comment', p_parent_id: null, p_anchor: null,
+      p_target_type: 'issue', p_target_id: issue.id, p_body: encodeMentions(commentBody.trim(), mentionable, mentionPicks), p_kind: 'comment', p_parent_id: null, p_anchor: null,
     }), '댓글을 달았습니다.');
-    if (res !== undefined) { setCommentBody(''); invalidate(issue.id); }
+    if (res !== undefined) { setCommentBody(''); setMentionPicks({}); invalidate(issue.id); }
   };
 
   const nextStatuses = VALID_NEXT[issue.status].filter((s) => {
@@ -327,13 +328,16 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
                   <strong>{c.profiles?.display_name ?? '팀원'}</strong>
                   <span>{fmtDateTime(c.created_at)}</span>
                 </div>
-                <div>{c.body}</div>
+                <div><MentionText body={c.body} /></div>
               </div>
             ))}
             {canParticipate && (
               <div className="row gap" style={{ marginTop: 8 }}>
-                <input style={{ flex: 1 }} value={commentBody} onChange={(e) => setCommentBody(e.target.value)} placeholder="댓글 입력…"
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void addComment(); } }} />
+                <div style={{ flex: 1 }}>
+                  <MentionInput multiline={false} label="댓글" value={commentBody} onChange={setCommentBody} members={mentionable}
+                    picked={mentionPicks} onPick={setMentionPicks} placeholder="댓글 입력… (@이름으로 멘션)" maxLength={4000}
+                    onSubmit={() => void addComment()} />
+                </div>
                 <Button variant="primary" disabled={!commentBody.trim()} onClick={addComment}>등록</Button>
               </div>
             )}

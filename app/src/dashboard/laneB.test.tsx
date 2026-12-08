@@ -38,7 +38,7 @@ describe('dashboard/laneB', () => {
     );
 
     expect(screen.getByRole('button', { name: '새 이슈' })).toBeTruthy();
-    expect(screen.getByText('내 할 일')).toBeTruthy();
+    expect(screen.getByText('내 이슈')).toBeTruthy();
     expect(screen.getByText(/비활성 담당자 이슈 1건/)).toBeTruthy();
     expect(screen.getByRole('img', { name: /이슈 상태 분포/ })).toBeTruthy();
     expect(screen.getByText('40%')).toBeTruthy();

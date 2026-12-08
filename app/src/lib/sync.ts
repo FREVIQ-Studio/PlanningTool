@@ -5,17 +5,18 @@ import { clearOfflineUser, isAccessError, isNetworkError, offlineState, setOffli
 import type { SyncState } from './types';
 
 const targets: Record<string, string[]> = {
-  build: ['builds', 'items', 'unassigned'],
+  build: ['builds', 'items', 'unassigned', 'calendar'],
   category: ['categories', 'items'],
   item: ['items', 'unassigned', 'item-doc-history'],
-  document: ['documents', 'items', 'unassigned', 'item-doc-history'],
+  document: ['documents', 'items', 'unassigned', 'item-doc-history', 'calendar'],
   revision: ['documents', 'revisions', 'revision', 'items', 'unassigned'],
   attachment: ['attachments', 'usage'],
   profile: ['me', 'admin-users', 'admin-badges'],
   settings: ['app_meta', 'admin-badges'],
   comment: ['comments'],
-  issue: ['issues', 'issue-stats'],
+  issue: ['issues', 'issue-stats', 'calendar'],
   lease: ['leases'],
+  calendar: ['calendar'],
 };
 
 export function changedQueryRoots(types: SyncState['changed_types']) {

@@ -13,6 +13,8 @@ import { AiRevisionNotice, DocExtras } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
 import { Badge, Button, PillTabs } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
+import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
+import { useConfirmDelete } from '../v3/deleteFlow';
 
 export function DocPage() {
   const { id } = useParams();
@@ -59,6 +61,8 @@ function DocumentDetail() {
   const refresh = useRefresh();
   const toast = useToast();
   const nav = useNavigate();
+  const editPlan = useEditDocPlan();
+  const confirmDelete = useConfirmDelete();
 
   if (doc.isLoading) return <Loading />;
   if (doc.error || !d) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
@@ -87,10 +91,7 @@ function DocumentDetail() {
   };
   const move = async (dir: 'up' | 'down') => { await run(() => rpc('move_document', { p_id: d.id, p_direction: dir })); refresh(); };
   const del = async () => {
-    const r = await reason(`"${d.title}" 삭제`, '빌드 항목에 연결된 기획서나 하위 기획서가 있으면 삭제할 수 없습니다. 삭제해도 관리자가 복원할 수 있습니다.', '삭제 사유');
-    if (!r) return;
-    const ok = await run(() => rpc('delete_document', { p_id: d.id, p_reason: r }), '삭제했습니다.');
-    if (ok !== undefined) { refresh(); nav('/docs'); }
+    if (await confirmDelete('document', d.id, d.title, <p className="small muted">삭제해도 관리자가 복원할 수 있습니다.</p>)) { refresh(); nav('/docs'); }
   };
   const restore = async () => {
     const r = await reason('기획서 복원');
@@ -112,7 +113,7 @@ function DocumentDetail() {
       <div className="page-head">
         <div>
           <h1>{d.title}</h1>
-          <div className="row gap wrap"><span className="muted">DOC-{d.id}</span><DisciplineBadge d={d.discipline} /><PublishBadge s={d.publish_state} /><VersionBadge v={d.latest_version_no} draft /></div>
+          <div className="row gap wrap"><span className="muted">DOC-{d.id}</span><DisciplineBadge d={d.discipline} /><PublishBadge s={d.publish_state} /><VersionBadge v={d.latest_version_no} draft /><DocPlanBadges doc={d} /></div>
         </div>
         <div className="actions">
           <button onClick={copyCode}>코드 복사</button>
@@ -120,6 +121,7 @@ function DocumentDetail() {
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}
           {canEdit && hasDraft && !target && !version && !d.deleted_at && <button onClick={() => pickTab('draft')} title="확정은 초안을 본 뒤에 할 수 있습니다">초안 보고 확정…</button>}
           <Link className="btn" to={`/docs/${d.id}/revisions`}>리비전</Link>
+          {canEdit && !d.deleted_at && <button onClick={() => void editPlan(d)}>담당·마감</button>}
           {canEdit && !d.deleted_at && <button onClick={editMeta}>문서 정보</button>}
           {canEdit && !d.deleted_at && <><button onClick={() => move('up')} title="위로">↑</button><button onClick={() => move('down')} title="아래로">↓</button></>}
           {canDelete && !d.deleted_at && <button className="danger" onClick={del}>삭제</button>}

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Archive, BookOpen, ChevronLeft, ChevronRight, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
+import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -16,6 +16,8 @@ import { useAsk, useToast } from './ui';
 import { Avatar, Button, IconButton, Menu, PillTabs, ThemeToggle } from './ui/index';
 import { laneANav, NotificationSlot, useTreeBadgeRenderer } from '../nav/laneA';
 import { boardTab, laneBNav } from '../nav/laneB';
+import { v3Nav } from '../nav/v3';
+import { UpdateNotice } from '../v3/UpdateNotice';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -23,6 +25,7 @@ const areas = [
   { to: '/builds', label: '빌드', Icon: Layers3, short: '빌드' },
   { to: '/docs', label: '기획서', Icon: BookOpen, short: '문서' },
   { to: boardTab.to, label: '보드', Icon: FolderKanban, short: '보드', disabled: !boardTab.enabled },
+  { to: '/calendar', label: '캘린더', Icon: CalendarDays, short: '일정' },
   { to: '/history', label: '이력', Icon: Clock3, short: '이력' },
 ];
 
@@ -63,7 +66,7 @@ export function Layout() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPalette(true);
-      } else if (event.ctrlKey && /^[1-5]$/.test(event.key)) {
+      } else if (event.ctrlKey && /^[1-6]$/.test(event.key)) {
         event.preventDefault();
         const tab = areas[Number(event.key) - 1];
         if (!tab.disabled) nav(tab.to);
@@ -120,6 +123,7 @@ export function Layout() {
       </div>
     </header>
     <div className="shell-warnings">
+      <UpdateNotice />
       {(offline || offlineSince !== null) && <div className="banner warn" role="status">
         {offlineSince ? `오프라인 · ${fmtDateTime(new Date(offlineSince).toISOString())} 기준` : '오프라인 · 인터넷 연결을 확인하세요.'}
         <span>저장된 자료를 읽을 수 있습니다. 인터넷 연결이 정상이라면 서버 상태를 확인하세요.</span>
@@ -134,7 +138,7 @@ export function Layout() {
         <IconButton label="명령 팔레트 (Ctrl+K)" onClick={() => setPalette(true)}><Search size={19} /></IconButton>
         <NavLink to="/unassigned" aria-label="미배정" title="미배정"><Archive size={19} /></NavLink>
         {canEdit && <NavLink to="/docs?create=1" aria-label="새 기획서" title="새 기획서"><Plus size={20} /></NavLink>}
-        {[...laneANav, ...laneBNav].map(({ to, label, Icon }) => <NavLink key={to} to={to} aria-label={label} title={label}><Icon size={19} /></NavLink>)}
+        {[...laneANav, ...v3Nav.slice(0, 1), ...laneBNav].map(({ to, label, Icon }) => <NavLink key={to} to={to} aria-label={label} title={label}><Icon size={19} /></NavLink>)}
         {panel && <IconButton label={panelOpen ? '계층 패널 접기' : '계층 패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}>
           {panelOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
         </IconButton>}

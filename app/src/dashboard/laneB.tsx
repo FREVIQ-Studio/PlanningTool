@@ -22,7 +22,7 @@ function MyTasksCard({ buildId }: { buildId: number | null }) {
   return (
     <Card>
       <div className="page-head">
-        <h2 className="row gap"><CheckSquare size={16} /> 내 할 일</h2>
+        <h2 className="row gap"><CheckSquare size={16} /> 내 이슈</h2>
         <Link className="small" to="/issues?assignee=me">보드 보기</Link>
       </div>
       {stats.isLoading ? <p className="muted small">불러오는 중…</p> : !s ? <EmptyState>이슈 정보를 불러올 수 없습니다.</EmptyState> : (

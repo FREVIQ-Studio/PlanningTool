@@ -165,6 +165,7 @@ function DocumentEdit() {
   if (gate === 'error') return <div className="page"><ErrorBox error={doc.error ?? head.error ?? '기획서를 찾을 수 없습니다.'} /><Link to="/docs">기획서 목록으로</Link></div>;
   if (gate === 'deleted') return <div className="page"><ErrorBox error="삭제된 기획서는 편집할 수 없습니다. 관리자가 복원한 뒤 편집하세요." /><Link to={`/docs/${docId}`}>문서로 돌아가기</Link></div>;
   if (gate === 'loading' || !doc.data || base === null) return <Loading />;
+  if (doc.data.kind === 'canvas') return <DocEditor doc={doc.data} markdown={null} />;
 
   return (
     <div className="page editor-page a-editor">

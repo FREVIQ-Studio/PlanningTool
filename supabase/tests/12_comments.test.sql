@@ -8,7 +8,7 @@ select tests.put('question', tests.val_as(tests.u('vw'), format($$select public.
 select tests.put('reply', tests.val_as(tests.u('ed'), format($$select public.add_comment('revision',%s,'답변','comment',%s,null)$$, tests.id('rev'),tests.id('question'))));
 select is(tests.try_as(tests.u('ed'), format($$select public.add_comment('revision',%s,'답변의 답변','comment',%s,null)$$, tests.id('rev'),tests.id('reply'))), 'PT422','답글 깊이 1');
 select is(tests.try_as(tests.u('vw'), format($$select public.add_comment('revision',%s,'핀','comment',null,'{"x":1,"y":2}')$$,tests.id('rev'))), 'PT422','마크다운 핀 거부');
-select is(tests.try_as(tests.u('vw'), $$select public.add_comment('issue',1,'문의','question',null,null)$$), 'PT422','이슈 훅 교체 전 거부');
+select ok(tests.try_as(tests.u('vw'), $$select public.add_comment('issue',1,'문의','question',null,null)$$) in ('PT422','PT404'),'없는 이슈 대상 댓글 거부');
 select is(tests.try_as(tests.u('other'), format('select public.edit_comment(%s,%L)',tests.id('reply'),'편집')), 'PT403','다른 사람 수정 거부');
 select is(tests.try_as(tests.u('ed'), format('select public.edit_comment(%s,%L)',tests.id('reply'),'편집')), 'ok','작성자 수정');
 update public.comments set created_at = now() - interval '16 min' where id = tests.id('reply')::bigint;

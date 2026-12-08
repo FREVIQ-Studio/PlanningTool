@@ -157,6 +157,26 @@ select is(
 
 
   -- 레인 B
+    ,('public.list_issues(jsonb, jsonb, integer)')
+    ,('public.get_issue_stats(bigint)')
+    ,('public.create_issue(jsonb)')
+    ,('public.update_issue(bigint, integer, jsonb, text)')
+    ,('public.move_issue(bigint, integer, text, bigint, bigint)')
+    ,('public.set_issue_build(bigint, integer, bigint, bigint, text)')
+    ,('public.delete_issue(bigint, integer, text)')
+    ,('public.link_issue_spec(bigint, integer, bigint)')
+    ,('public.unlink_issue_spec(bigint, integer, bigint)')
+    ,('public.repin_issue_spec(bigint, integer, bigint)')
+    ,('public.watch_issue(bigint, boolean)')
+    ,('public.reassign_issues_admin(uuid, uuid, text)')
+    ,('public.close_build_v2(bigint, text, text, text, bigint)')
+    ,('public.acquire_edit_lease(bigint, text)')
+    ,('public.renew_edit_lease(bigint, uuid)')
+    ,('public.release_edit_lease(bigint, uuid)')
+    ,('public.take_over_edit_lease(bigint, text, text)')
+    ,('public.reorder_categories(bigint, bigint[])')
+    ,('public.reorder_items(bigint, bigint, bigint[])')
+    ,('public.reorder_documents(bigint, bigint[])')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

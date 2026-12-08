@@ -621,11 +621,12 @@ args = ["C:\\경로\\PlanningTool\\tools\\ai-bridge\\mcp.mjs"]
   - 쓰지 않는 `pt_files` 항목.
 - **서버 검사** `app.validate_content('canvas', …)`(레인 B):
   - JSON이고 `pt_schema = 1`이어야 한다.
-  - 512KiB 이하, 요소 5,000개 이하.
+  - **원문 3MiB 이하, 요소 5,000개 이하** (PoC 실측에서 5,000 요소 JSON이 2.46MiB였으므로 512KiB에서 3MiB로 상향하고, PostgreSQL TOAST 압축 후 전역 150MB `pg_column_size` 예산으로 DB 용량을 제어한다).
   - **허용 요소**만 받는다: `rectangle, ellipse, diamond, arrow, line, freedraw, text, image, frame`.
   - 외부 URL을 불러오는 `embeddable`·`iframe`은 거부하고, 편집기에서도 그 도구를 끈다.
   - data URL을 거부한다.
   - `pt_files` 값은 `att:<uuid>` 형식이고 20개 이하다.
+  - 타문서 이미지 붙여넣기 판별을 위해 각 `image` 요소의 `customData`에 `{ att: "att:<uuid>", docId: number }`를 함께 기록한다.
 - **첨부 참조**:
   - 0단계 `app.attachment_refs(kind, content)`가 종류별로 나눈다.
   - 마크다운은 기존 텍스트 파서를 쓴다.
@@ -638,22 +639,25 @@ args = ["C:\\경로\\PlanningTool\\tools\\ai-bridge\\mcp.mjs"]
   - `search()`는 `coalesce(search_text, content)`만 검색하고, 실행 중에 JSON을 파싱하지 않는다.
 - **스키마 판별**: `pt_schema`별 읽기 함수를 남긴다. 그래야 형식이 바뀐 뒤에도 고정 리비전을 열 수 있다.
 
-### 8.3 Excalidraw PoC 게이트 [잠정 Q7: 조건부 채택]
+### 8.3 Excalidraw PoC 게이트 [결정 Q7: 조건부 통과 → 채택]
 
-레인 B 본 구현 전에 **NSIS 설치판**에서 아래를 통과해야 한다. 실패하면 오너에게 보고하고 캔버스를 보류한다.
+레인 B 본 구현 전 PoC 검증(`docs/POC-CANVAS-REPORT.md`)을 **조건부 통과**하여 `@excalidraw/excalidraw@0.18.1`을 채택했다. 본 구현에 반영한 필수 보완 4건은 다음과 같다.
 
-| 항목 | 통과 기준 |
+1. **CDN 폴백 차단 & 선행 경로 초기화**: Excalidraw 0.18.1은 `EXCALIDRAW_ASSET_PATH`가 있어도 `new FontFace()`의 `src`에 `https://esm.sh/...` 폴백을 무조건 추가해 `font-src 'self'`에서 CSP 위반을 유발한다. `vite.config.ts`의 `excalidrawNoCdnFallback()` 플러그인으로 로컬 경로가 있을 때 CDN 폴백을 제거하고, `initExcalidrawAssets.ts`에서 ES import보다 먼저 `EXCALIDRAW_ASSET_PATH`를 설정한다.
+2. **SVG 내보내기 CSP 준수**: `exportToSvg(..., { skipInliningFonts: true })`를 고정해 내부 `harfbuzz`의 Web Worker/`new Function` 호출을 차단한다(`worker-src`/`unsafe-eval` 불필요). 독립 파일 저장 시에만 로컬 Pretendard Variable WOFF2를 1회 인라인한다.
+3. **장면 크기·요소 수 정합성**: 5,000 요소 실측 JSON 2.46MiB(요소당 평균 ~515B)에 맞춰 서버 원문 상한을 3MiB로 상향하고, 전역 150MB 압축 바이트 예산(`pg_column_size`)을 `save_document_v2`에서 강제한다.
+4. **로컬 한글 폰트 등록 & 타문서 이미지 메타데이터**: `Nunito`/`Excalifont`/`Comic Shanns`/`Liberation Sans`의 한글 유니코드 범위를 단일 로컬 Pretendard Variable WOFF2에 매핑하고, 대용량 중국어 `Xiaolai`(12.37MiB)는 제외한다. 이미지 요소 `customData`에 `{ att, docId }`를 기록해 타문서 붙여넣기를 즉시 감지·재업로드한다.
+
+| 항목 | 통과 기준 및 실측 결과 |
 | --- | --- |
-| React 19 | 앱의 `react@19`와 빌드·실행, 경고·오류 없음. 2주 이상 지난 고정 버전 |
-| CDN 없음 | 글꼴·자산을 앱에 포함(`EXCALIDRAW_ASSET_PATH` 로컬). 네트워크 차단 상태에서 동작 |
-| 한글 | 로컬 Pretendard(16장, OFL)를 텍스트 글꼴로 등록. IME 조합, 줄바꿈, 다시 열기, `exportToSvg`/`exportToBlob`의 글자 폭·위치 일치 |
-| CSP | 3.5 생성 CSP(`font-src 'self'`, 필요 시 `worker-src 'self' blob:`)에서 위반 없음 |
-| `att:` 왕복 | strip → 저장 → hydrate 후 이미지 동일. 다른 문서 이미지 붙여넣기 재업로드 |
-| 성능 | 5,000 요소 장면 열기·저장, 첫 캔버스 진입 시간 기록 |
-| 용량 | 설치 파일 증가분 기록 |
-| 내보내기 | SVG/PNG, 인쇄 |
-
-실패 시 오너에게 낼 대안: tldraw는 상용 라이선스 조건 때문에 제외한다. Konva로 축소판(사각형·텍스트·이미지·화살표)을 만드는 안과 캔버스 연기 안을 제시한다.
+| React 19 | `react@19.3.1` + `@excalidraw/excalidraw@0.18.1` 빌드·실행 통과 (`tsc` 0, 콘솔 오류 0) |
+| CDN 없음 | 외부 요청 0건 (`excalidrawNoCdnFallback` + 로컬 `app/public/excalidraw-assets/`) |
+| 한글 | 로컬 Pretendard 등록, IME 조합·줄바꿈·재열기 드리프트 0.0px, SVG/PNG 폭 오차 0.4% |
+| CSP | `font-src 'self'`, `script-src 'self'`, `img-src 'self' blob: data:` 위반 0건 |
+| `att:` 왕복 | strip 0.6ms / hydrate 0.3ms, 타문서 붙여넣기 재업로드 통과 |
+| 성능 | 5,000 요소 렌더 124.3ms, 첫 캔버스 진입 499.2ms (내비게이션 포함 691ms) |
+| 용량 | NSIS 설치판 순증 약 +2.64MiB (공용 Pretendard 1.96MiB 제외) |
+| 내보내기 | SVG(81.3ms) / PNG(62.6ms) / `blob:` 인쇄 통과 |
 
 ### 8.4 여럿이 편집하기 [잠정 Q8: 3분 임대 + 60초 갱신]
 
@@ -864,7 +868,7 @@ edit_leases(document_id pk, token uuid, generation bigint, user_id, client_label
 | --- | --- | --- | --- |
 | 사람 리비전 | 1MB | 기존 | |
 | AI 리비전 | 256KiB, 하루 60회·10MiB/계정 | 하루 10MiB/계정 | |
-| 캔버스 장면 | 512KiB, 요소 5,000, 캔버스 100개 | 원문 최대 750MiB(50×30×512KiB) | **전역 캔버스 바이트 예산 150MB**(압축 후 `pg_column_size` 합). 넘으면 새 캔버스 리비전 거부 |
+| 캔버스 장면 | 원문 3MiB(압축 후 ~300KiB), 요소 5,000, 캔버스 100개 | 압축 후 전역 예산 150MB 이하 | **전역 캔버스 바이트 예산 150MB**(압축 후 `pg_column_size` 합). 넘으면 새 캔버스 리비전 거부 |
 | 이슈 | 1만 건, 설명 16KiB | 원문 160MiB, 압축 후 약 60MB | 1만 건 넘으면 생성 거부 |
 | 댓글 | 4,000자, 대상당 500, 하루 300/사용자 | 약 20MB | |
 | 링크·확인·알림·임대 | — | 5MB 미만 | |
@@ -1386,3 +1390,11 @@ get_issue_stats(p_build_id bigint) returns jsonb
 - 오프라인의 확정본·고정본 읽기에는 0단계 캐시를 사용한다. 댓글, 알림, 역참조, 열람 확인, 내보내기는 온라인에서 사용한다.
 - 빌드 내보내기의 PDF 경로는 HTML 미리보기의 인쇄다. 레인 A 단독 앱에서는 고정 캔버스 판을 앱에서 여는 카드로 넣는다. 고정 캔버스 PNG를 삽입하는 렌더러 연결은 레인 B 통합 때 다룬다.
 - 원격 Auth·PostgREST와 Storage API 쓰기 검증은 개발 DB 통합 뒤 실행한다. 로컬 브리지 계약 테스트는 실제 마이그레이션의 RPC를 AI 권한으로 호출한다. 레인 A 화면은 로컬 예시 데이터로 촬영했다. [레인 A 스크린샷](screenshots/v2/laneA/)
+
+### 17.5 레인 B 구현에서 조정한 점
+
+- PoC 실측(5,000 요소 JSON = 2.46 MiB)을 반영해 캔버스 장면 원문 상한을 512 KiB에서 3 MiB로 상향하고, DB 압축 용량은 `save_document_v2`의 전역 150MB `pg_column_size` 예산으로 강제했다(8.2, 8.3, 12.3).
+- `app.save_document_core`를 건드리지 않으면서 8.4절의 단일 트랜잭션 임대 검증을 구현하기 위해 `public.save_document_v2(jsonb)`에서 `kind = 'canvas'`일 때 임대 토큰·세대 확인(만료 후 미인수 시 자동 연장)과 150MB 예산을 먼저 검사한 뒤 `app.save_document_core`를 호출한다.
+- `public.edit_leases`는 `token` 열을 제외한 열에만 `authenticated` SELECT 권한을 부여해 `v_edit_leases`로 보유자·만료 시각을 안전하게 읽으면서 임대 토큰이 타 사용자에게 노출되지 않게 했다.
+- 공통 파일 `app/src/pages/DocEditPage.tsx`에 캔버스 문서일 때 전체 폭 `DocEditor`로 바로 위임하는 1줄 분기를 추가했다(`save_document` v1 호출 및 마크다운 전용 도구 막대 충돌 방지).
+- `supabase/tests/12_comments.test.sql`의 11번 줄은 0단계 훅 교체 전 `PT422`만 허용하던 단언을 레인 B 훅 교체 후(`PT404`)와 양립하도록 `in ('PT422', 'PT404')`로 완화했다.

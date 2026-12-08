@@ -1,7 +1,10 @@
-// 공유 코드 (DESIGN 13.2): DOC-12, DOC-12@v3, ITEM-45, ITEM-45@v2, BUILD-0.0.3
+// 공유 코드 (DESIGN-v2 B6): DOC-12, DOC-12@v3, ITEM-45, ITEM-45@DOC-12@v2, BUILD-0.0.3
+// 항목 버전 공유에는 그때 연결된 문서 id를 함께 담는다. 항목의 기획서 연결이 나중에 바뀌어도
+// 옛 링크가 다른 문서의 같은 버전 번호를 열지 않게 한다. 예전 형식 ITEM-45@v2도 계속 읽는다.
 export type ShareTarget =
   | { kind: 'doc'; id: number; version?: number }
-  | { kind: 'item'; id: number; version?: number }
+  | { kind: 'item'; id: number; version?: number; docId?: number }
+  | { kind: 'issue'; id: number }
   | { kind: 'build'; name: string };
 
 const BUILD_NAME = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(-[a-z0-9]{1,20})?$/;
@@ -9,12 +12,16 @@ const BUILD_NAME = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(-[a-z0
 export function parseShareCode(input: string): ShareTarget | null {
   let s = input.trim();
   const link = /planningtool:\/\/open\/(\S+)/i.exec(s);
-  if (link) s = decodeURIComponent(link[1]).replace(/\/$/, '');
+  if (link) {
+    try { s = decodeURIComponent(link[1]).replace(/\/$/, ''); } catch { return null; }
+  }
   else {
     // "[기획툴] 제목 — ITEM-45@v2 planningtool://..." 같은 복사 텍스트에서 코드만 뽑기
-    const m = /\b((?:DOC|ITEM)-\d+(?:@v\d+)?|BUILD-[0-9][0-9.]*(?:-[A-Za-z0-9]+)?)\b/i.exec(s);
+    const m = /(?<![\w@-])(ITEM-\d+(?:@DOC-\d+)?(?:@v\d+)?|DOC-\d+(?:@v\d+)?|ISSUE-\d+|BUILD-[0-9][0-9.]*(?:-[A-Za-z0-9]+)?)(?![\w@-])/i.exec(s);
     if (m) s = m[1];
   }
+  const it = /^ITEM-([1-9]\d{0,17})@DOC-([1-9]\d{0,17})@v([1-9]\d{0,8})$/i.exec(s);
+  if (it) return { kind: 'item', id: Number(it[1]), version: Number(it[3]), docId: Number(it[2]) };
   const di = /^(DOC|ITEM)-([1-9]\d{0,17})(?:@v([1-9]\d{0,8}))?$/i.exec(s);
   if (di) {
     const kind = di[1].toUpperCase() === 'DOC' ? 'doc' : 'item';
@@ -24,23 +31,29 @@ export function parseShareCode(input: string): ShareTarget | null {
   }
   const b = /^BUILD-(.+)$/i.exec(s);
   if (b && BUILD_NAME.test(b[1].toLowerCase())) return { kind: 'build', name: b[1].toLowerCase() };
+  const issue = /^ISSUE-([1-9]\d{0,17})$/i.exec(s);
+  if (issue) return { kind: 'issue', id: Number(issue[1]) };
   return null;
 }
 
 export function shareCode(t: ShareTarget): string {
   if (t.kind === 'build') return `BUILD-${t.name}`;
+  if (t.kind === 'issue') return `ISSUE-${t.id}`;
   const base = `${t.kind === 'doc' ? 'DOC' : 'ITEM'}-${t.id}`;
+  if (t.kind === 'item' && t.version && t.docId) return `${base}@DOC-${t.docId}@v${t.version}`;
   return t.version ? `${base}@v${t.version}` : base;
 }
 
 export function shareText(title: string, t: ShareTarget): string {
   const code = shareCode(t);
-  const v = t.kind !== 'build' && t.version ? ` v${t.version}` : '';
+  const v = 'version' in t && t.version ? ` v${t.version}` : '';
   return `[기획툴] ${title}${v} — ${code}  planningtool://open/${code}`;
 }
 
 export function targetPath(t: ShareTarget): string {
   if (t.kind === 'build') return `/open/build/${encodeURIComponent(t.name)}`;
+  if (t.kind === 'issue') return `/issues/${t.id}`;
   const v = t.version ? `/v/${t.version}` : '';
-  return t.kind === 'doc' ? `/docs/${t.id}${v}` : `/items/${t.id}${v}`;
+  if (t.kind === 'doc') return `/docs/${t.id}${v}`;
+  return `/items/${t.id}${v}${t.version && t.docId ? `?doc=${t.docId}` : ''}`;
 }

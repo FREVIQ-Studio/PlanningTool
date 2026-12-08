@@ -4,7 +4,8 @@ import { rpc } from '../lib/api';
 import { parseShareCode, targetPath } from '../lib/shareCode';
 import type { SearchRow } from '../lib/types';
 
-const KIND = { build: '빌드', item: '항목', document: '기획서' } as const;
+const KIND = { build: '빌드', item: '항목', document: '기획서', issue: '이슈' } as const;
+const SEARCH_PATH = { build: 'builds', item: 'items', document: 'docs', issue: 'issues' } as const;
 
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
@@ -22,10 +23,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }, 250);
     return () => clearTimeout(t);
-  }, [q, code]);
+  }, [q]);
 
   const go = (path: string) => { onClose(); nav(path); };
-  const open = (r: SearchRow) => go(r.kind === 'build' ? `/builds/${r.id}` : r.kind === 'item' ? `/items/${r.id}` : `/docs/${r.id}`);
+  const open = (r: SearchRow) => go(`/${SEARCH_PATH[r.kind]}/${r.id}`);
 
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>

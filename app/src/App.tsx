@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { useAuth } from './auth/AuthProvider';
 import { configMissing } from './lib/supabase';
 import { Layout } from './components/Layout';
-import { Loading } from './components/ui';
+import { ErrorBox, Loading } from './components/ui';
 import { useBuilds } from './lib/queries';
 import { ChangePasswordPage, DisabledPage, LoginPage, PendingPage, SignupPage } from './pages/AuthPages';
 import { HomePage } from './pages/HomePage';
@@ -18,9 +18,11 @@ import { UnassignedPage } from './pages/UnassignedPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminOpsPage } from './pages/AdminOpsPage';
 import { MePage } from './pages/MePage';
+import { laneARoutes } from './routes/laneA';
+import { laneBRoutes } from './routes/laneB';
 
 export function App() {
-  const { ready, session, profile } = useAuth();
+  const { ready, session, profile, profileError, signOut } = useAuth();
   const loc = useLocation();
 
   if (configMissing) {
@@ -29,7 +31,7 @@ export function App() {
   }
   if (!ready) return <div className="center-page"><Loading /></div>;
 
-  if (!session) {
+  if (!session && !profile) {
     return (
       <Routes>
         <Route path="/signup" element={<SignupPage />} />
@@ -38,7 +40,10 @@ export function App() {
       </Routes>
     );
   }
-  if (!profile) return <div className="center-page"><Loading label="계정 정보를 불러오는 중…" /></div>;
+  if (!profile) return <div className="center-page">
+    {profileError ? <div className="card"><ErrorBox error={profileError} /><button onClick={signOut}>로그아웃</button></div>
+      : <Loading label="계정 정보를 불러오는 중…" />}
+  </div>;
   if (profile.status === 'pending') return <PendingPage />;
   if (profile.status === 'disabled') return <DisabledPage />;
   if (profile.must_change_password) return <ChangePasswordPage forced />;
@@ -67,6 +72,7 @@ export function App() {
         <Route path="admin/users" element={<AdminUsersPage />} />
         <Route path="admin/ops" element={<AdminOpsPage />} />
         <Route path="me" element={<MePage />} />
+        {[...laneARoutes, ...laneBRoutes].map(({ path, element }) => <Route key={path} path={path} element={element} />)}
         <Route path="*" element={<div className="page"><h2>페이지를 찾을 수 없습니다</h2></div>} />
       </Route>
     </Routes>

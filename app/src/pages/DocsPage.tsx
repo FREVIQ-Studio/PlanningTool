@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useDocuments, useRefresh } from '../lib/queries';
-import { rpc } from '../lib/api';
+import { useAllItems, useDocuments } from '../lib/queries';
+import { CreateDocumentModal } from '../components/CreateDocumentModal';
 import { DISCIPLINE, fmtDateTime, recentMark } from '../lib/format';
 import type { Discipline, DocumentRow } from '../lib/types';
-import { DisciplineDot, ErrorBox, Loading, PublishBadge, VersionBadge, useAsk, useRun } from '../components/ui';
+import { DisciplineDot, ErrorBox, Loading, PublishBadge, VersionBadge } from '../components/ui';
 
 export function DocsPage() {
   const docs = useDocuments();
@@ -14,11 +14,10 @@ export function DocsPage() {
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
   const [state, setState] = useState<'all' | 'draft' | 'changes' | 'unlinked' | 'deleted'>('all');
   const [q, setQ] = useState('');
-  const ask = useAsk();
-  const run = useRun();
-  const refresh = useRefresh();
-  const nav = useNavigate();
-
+  const [search, setSearch] = useSearchParams();
+  const [parent, setParent] = useState<DocumentRow | null>(null);
+  const create = (parentDoc: DocumentRow | null) => { setParent(parentDoc); setSearch({ create: '1' }); };
+  const close = () => setSearch({}, { replace: true });
   const linked = useMemo(() => new Set((items.data ?? []).map((i) => i.document_id).filter(Boolean)), [items.data]);
   const all = docs.data ?? [];
   const match = (d: DocumentRow) =>
@@ -28,16 +27,6 @@ export function DocsPage() {
     && (state !== 'changes' || d.publish_state === 'published_with_changes')
     && (state !== 'unlinked' || !linked.has(d.id));
   const filtering = disc !== 'all' || q || state !== 'all';
-
-  const create = async (parent: DocumentRow | null) => {
-    const r = await ask({ title: parent ? `"${parent.title}" 아래 새 기획서` : '새 기획서', fields: [
-      { name: 'title', label: '제목', required: true },
-      { name: 'discipline', label: '직군', type: 'select', initial: parent?.discipline ?? 'common', options: Object.entries(DISCIPLINE).map(([value, label]) => ({ value, label })) },
-    ] });
-    if (!r) return;
-    const id = await run(() => rpc<number>('create_document', { p_parent_id: parent?.id ?? null, p_discipline: r.discipline, p_title: r.title, p_content: `# ${r.title}\n\n` }), '기획서를 만들었습니다.');
-    if (id) { refresh(); nav(`/docs/${id}/edit`); }
-  };
 
   if (docs.isLoading) return <Loading />;
   if (docs.error) return <ErrorBox error={docs.error} />;
@@ -65,6 +54,7 @@ export function DocsPage() {
   return (
     <div className="page">
       <div className="page-head"><h1>기획서 라이브러리</h1>{canEdit && <button className="primary" onClick={() => create(null)}>+ 새 기획서</button>}</div>
+      {canEdit && search.get('create') === '1' && <CreateDocumentModal parent={parent} onClose={close} />}
       <p className="muted small">기획서 원본은 하나입니다. 빌드에는 확정한 버전이 고정되고, 원본을 고쳐도 지난 빌드의 고정 버전은 바뀌지 않습니다.</p>
       <div className="toolbar">
         <input placeholder="제목으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />

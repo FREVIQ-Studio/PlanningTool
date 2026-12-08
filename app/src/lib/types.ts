@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'editor' | 'viewer';
+export type Role = 'admin' | 'editor' | 'viewer' | 'ai_drafter';
 export type UserStatus = 'pending' | 'active' | 'disabled';
 export type Discipline = 'dev' | 'art3d' | 'common';
 export type ProfileDiscipline = 'planning' | 'dev' | 'art3d';
@@ -6,6 +6,10 @@ export type BuildStatus = 'planned' | 'active' | 'done' | 'archived';
 export type ItemStatus = 'todo' | 'in_progress' | 'done' | 'dropped' | 'carried_over';
 export type ItemKind = 'feature' | 'resource';
 export type PublishState = 'draft' | 'published' | 'published_with_changes';
+export type DocKind = 'markdown' | 'canvas';
+export type CommentTarget = 'revision' | 'item' | 'issue';
+export type IssueStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'canceled';
+export type IssuePriority = 'p0' | 'p1' | 'p2' | 'p3';
 
 export interface MyProfile {
   id: string;
@@ -22,6 +26,7 @@ export interface AppMeta {
   latest_app_version: string;
   download_note: string;
   last_backup_at: string | null;
+  features?: Record<string, boolean>;
 }
 
 export interface Build {
@@ -77,9 +82,16 @@ export interface BuildItem {
   carried_to_item_id: number | null;
   updated_by_name: string | null;
   unassigned_reason?: 'no_build' | 'no_document' | 'no_pin';
+  document_kind?: DocKind | null;
+  ai_delegator?: string | null;
+  is_ai_author?: boolean;
 }
 
 export interface DocumentRow {
+  kind?: DocKind;
+  ai_delegator?: string | null;
+  is_ai_author?: boolean;
+  latest_published_title?: string | null;
   id: number;
   parent_id: number | null;
   sort_order: number;
@@ -101,6 +113,7 @@ export interface DocumentRow {
 }
 
 export interface Revision {
+  ai_delegator?: string | null;
   id: number;
   document_id: number;
   rev_no: number;
@@ -172,7 +185,7 @@ export interface AdminUser {
 }
 
 export interface SearchRow {
-  kind: 'build' | 'item' | 'document';
+  kind: 'build' | 'item' | 'document' | 'issue';
   id: number;
   title: string;
   subtitle: string;
@@ -180,3 +193,27 @@ export interface SearchRow {
   is_draft: boolean;
   deleted: boolean;
 }
+
+export interface CommentAnchor { x: number; y: number; element_id?: string }
+export interface CommentRow { id: number; target_type: CommentTarget; target_id: number; parent_id: number | null;
+  kind: 'comment' | 'question'; body: string; anchor: CommentAnchor | null; resolved_at: string | null;
+  resolved_by: string | null; created_at: string; created_by: string; author_name: string;
+  edited_at: string | null; deleted_at: string | null }
+export interface IssueRow { id: number; title: string; description: string; type: 'task' | 'bug' | 'request';
+  status: IssueStatus; priority: IssuePriority; assignee_id: string | null; reporter_id: string;
+  discipline: string | null; build_id: number | null; item_id: number | null; due_date: string | null;
+  labels: string[]; sort_key: string; version: number; closed_at: string | null;
+  external_url: string | null; external_key: string | null; created_at: string; updated_at: string }
+export interface NotificationRow { id: number; at: string; action: string; entity_type: string; entity_id: number;
+  summary: string; actor_name: string | null; by_ai: boolean; seen: boolean }
+export interface SyncState { last_change_id: number; changed_types: string[] | 'all'; unread_notifications: number;
+  app_meta_rev: number; usage_level: 'ok' | 'notice' | 'limit' | 'danger' }
+export interface DocSlotProps { doc: DocumentRow; revision: Revision; tab: 'published' | 'draft' }
+export interface DiffSlotProps { doc: DocumentRow; from: Revision; to: Revision }
+export interface CreateDocOption { id: string; label: string; kind: DocKind; initialTitle?: string; initialContent: () => string }
+export interface DashboardCardSpec { id: string; area: 'hero' | 'side-top' | 'side-bottom' | 'list' | 'chart-wide' | 'chart-narrow' | 'extra';
+  roles?: Role[]; order: number; Component: React.ComponentType<{ buildId: number | null }> }
+
+// 레인 A
+
+// 레인 B

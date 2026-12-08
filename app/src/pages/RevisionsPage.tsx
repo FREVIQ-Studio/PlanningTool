@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useDocument, useRevision, useRevisionList } from '../lib/queries';
 import { fmtBytes, fmtDateTime } from '../lib/format';
 import { ErrorBox, Loading, VersionBadge } from '../components/ui';
-import { DiffView } from './DocEditPage';
+import { MarkdownDiff } from '../diff/MarkdownDiff';
+import { CanvasDiff } from '../diff/CanvasDiff';
 
 export function RevisionsPage() {
   const { id } = useParams();
@@ -50,8 +51,8 @@ export function DiffPage() {
   const doc = useDocument(docId);
   const a = useRevision(Number(sp.get('a')) || null);
   const b = useRevision(Number(sp.get('b')) || null);
-  if (a.isLoading || b.isLoading) return <Loading />;
-  if (!a.data || !b.data) return <ErrorBox error="비교할 리비전을 찾을 수 없습니다." />;
+  if (doc.isLoading || a.isLoading || b.isLoading) return <Loading />;
+  if (!doc.data || !a.data || !b.data) return <ErrorBox error="비교할 리비전을 찾을 수 없습니다." />;
   if (a.data.document_id !== docId || b.data.document_id !== docId) return <ErrorBox error="다른 기획서의 리비전입니다." />;
   const label = (r: typeof a.data) => `r${r!.rev_no}${r!.version_no ? ` (v${r!.version_no})` : ''}`;
   return (
@@ -60,7 +61,7 @@ export function DiffPage() {
       <h1>{label(a.data)} ↔ {label(b.data)}</h1>
       {a.data.title !== b.data.title && <p>제목: <span className="del-inline">{a.data.title}</span> → <span className="add-inline">{b.data.title}</span></p>}
       {b.data.publish_note && <p className="small">확정 사유: {b.data.publish_note}</p>}
-      <DiffView a={a.data.content} b={b.data.content} aLabel={label(a.data)} bLabel={label(b.data)} />
+      {doc.data.kind === 'canvas' ? <CanvasDiff doc={doc.data} from={a.data} to={b.data} /> : <MarkdownDiff doc={doc.data} from={a.data} to={b.data} />}
     </div>
   );
 }

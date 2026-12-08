@@ -6,11 +6,19 @@ import { useAllItems, useChangeLog, useDocument, useDocuments, useRefresh, useRe
 import { rpc, select } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, fmtBytes, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
+import { publishTarget } from '../lib/docView';
 import { BuildStatusBadge, DisciplineBadge, ErrorBox, Loading, PublishBadge, VersionBadge, useAsk, useReason, useRun, useToast } from '../components/ui';
-import { RevisionBody } from '../components/RevisionBody';
+import { DocBody } from '../components/DocBody';
+import { DocExtras } from '../components/DocExtras';
+import { usePublishConfirm } from '../components/PublishConfirm';
 import { ChangeList } from './HistoryPage';
 
 export function DocPage() {
+  const { id } = useParams();
+  return <DocumentDetail key={id} />;
+}
+
+function DocumentDetail() {
   const { id, ver } = useParams();
   const docId = Number(id);
   const version = ver ? Number(ver) : undefined;
@@ -27,9 +35,10 @@ export function DocPage() {
     queryFn: () => select<{ id: string; original_name: string; mime: string; size_bytes: number; created_at: string }[]>((s) =>
       s.from('attachments').select('id, original_name, mime, size_bytes, created_at').eq('document_id', docId).order('created_at')),
   });
-  const { canEdit, isAdmin, profile } = useAuth();
-  const hasDraft = d && d.publish_state !== 'published';
-  const [tab, setTab] = useState<'published' | 'draft' | 'info' | 'history'>(version ? 'published' : 'published');
+  const { canEdit, isAdmin, profile, offline } = useAuth();
+  const hasDraft = !offline && d && d.publish_state !== 'published';
+  const [tab, setTab] = useState<'published' | 'draft' | 'info' | 'history'>('published');
+  const publishConfirm = usePublishConfirm();
   const ask = useAsk();
   const reason = useReason();
   const run = useRun();
@@ -40,16 +49,16 @@ export function DocPage() {
   if (doc.isLoading) return <Loading />;
   if (doc.error || !d) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
 
-  const effectiveTab = tab === 'published' && !d.latest_published_rev_id && !version ? 'draft' : tab;
+  const effectiveTab = offline && tab === 'draft' ? 'published' : tab === 'published' && !d.latest_published_rev_id && !version && !offline ? 'draft' : tab;
   const rev = version ? byVer.data : effectiveTab === 'draft' ? head.data : published.data;
   const usedBy = (items.data ?? []).filter((i) => i.document_id === d.id);
   const parent = docs.data?.find((x) => x.id === d.parent_id);
 
+  // 확정 대상은 화면에 보이는 초안 리비전뿐이다 (옛 버전·확정본을 보면서 최신 초안을 확정하지 않게, DESIGN-v2 B5)
+  const target = publishTarget(d, { version, tab: effectiveTab, viewedRevNo: effectiveTab === 'draft' ? head.data?.rev_no : undefined });
   const publish = async () => {
-    const r = await reason(`v${(d.latest_version_no ?? 0) + 1} 확정`, <>현재 최신 리비전(r{d.head_rev_no})을 확정합니다. 빌드 항목은 확정한 버전만 고정할 수 있습니다. 이미 고정된 빌드는 그대로이고, "최신 확정본 있음"으로 표시됩니다.</>, '확정 사유 (무엇이 바뀌었나)');
-    if (!r) return;
-    const res = await run(() => rpc<{ version_no: number }>('publish_document', { p_id: d.id, p_rev_no: d.head_rev_no, p_publish_note: r }));
-    if (res) { toast(`v${res.version_no}로 확정했습니다.`); refresh(); setTab('published'); }
+    if (!target) return;
+    if (await publishConfirm({ docId: d.id, ...target, ai: !!head.data?.ai_delegator })) setTab('published');
   };
   const editMeta = async () => {
     const opts = (docs.data ?? []).filter((x) => x.id !== d.id && !x.deleted_at);
@@ -93,7 +102,8 @@ export function DocPage() {
         <div className="actions">
           <button onClick={copyCode}>코드 복사</button>
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
-          {canEdit && hasDraft && !d.deleted_at && <button className="primary" onClick={publish}>확정</button>}
+          {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}
+          {canEdit && hasDraft && !target && !version && !d.deleted_at && <button onClick={() => setTab('draft')} title="확정은 초안을 본 뒤에 할 수 있습니다">초안 보고 확정…</button>}
           <Link className="btn" to={`/docs/${d.id}/revisions`}>리비전</Link>
           {canEdit && !d.deleted_at && <button onClick={editMeta}>문서 정보</button>}
           {canEdit && !d.deleted_at && <><button onClick={() => move('up')} title="위로">↑</button><button onClick={() => move('down')} title="아래로">↓</button></>}
@@ -116,9 +126,14 @@ export function DocPage() {
 
       {(effectiveTab === 'published' || effectiveTab === 'draft' || version) && (
         <>
-          {effectiveTab === 'draft' && !version && <div className="banner warn">확정 전 초안입니다. 빌드에 반영된 내용이 아닐 수 있습니다. 빌드 기준 내용은 빌드의 항목 화면에서 보세요.</div>}
+          {effectiveTab === 'draft' && !version && <div className="banner warn">확정 전 초안(r{head.data?.rev_no ?? d.head_rev_no})입니다. 빌드에 반영된 내용이 아닐 수 있습니다. 빌드 기준 내용은 빌드의 항목 화면에서 보세요.
+            {d.latest_published_rev_id && <> <Link className="small-btn" to={`/docs/${d.id}/diff?a=${d.latest_published_rev_id}&b=${d.head_rev_id}`}>확정본 v{d.latest_version_no}과 비교</Link></>}</div>}
           {rev && !version && effectiveTab === 'published' && <p className="muted small">v{rev.version_no} · {fmtDateTime(rev.published_at)} 확정 · {rev.publish_note}</p>}
-          {rev ? <RevisionBody title={rev.title} content={rev.content} /> : <Loading />}
+          {rev ? <>
+            <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+            <DocExtras doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+          </> : (version ? byVer.error : effectiveTab === 'draft' ? head.error : published.error) || offline
+            ? <ErrorBox error="표시할 리비전이 없습니다." /> : <Loading />}
         </>
       )}
       {effectiveTab === 'info' && !version && (

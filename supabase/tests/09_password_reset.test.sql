@@ -1,22 +1,10 @@
--- 관리자 비밀번호 재설정 표시 (Edge Function admin-reset-password가 service_role로 호출, DESIGN 5.5)
-select plan(7);
-
+-- 구형 Edge는 Auth 변경 전에 실패해야 한다.
+select plan(3);
 select tests.put('admin', tests.create_user('admin', 'admin')::text);
 select tests.put('ed', tests.create_user('editor', 'editor')::text);
-select tests.put('pend', tests.create_user('pending', 'viewer', 'pending')::text);
-
-select is(tests.try(format($$select public.admin_mark_password_reset('%s', '%s', '분실')$$, tests.u('ed'), tests.u('ed'))), 'PT403',
-  '관리자가 아니면 거부');
-select is(tests.try(format($$select public.admin_mark_password_reset('%s', '%s', '')$$, tests.u('ed'), tests.u('admin'))), 'PT422',
-  '사유 필수');
-select is(tests.try(format($$select public.admin_mark_password_reset('%s', '%s', '분실')$$, tests.u('admin'), tests.u('admin'))), 'PT422',
-  '자기 비밀번호는 거부');
-select is(tests.try(format($$select public.admin_mark_password_reset('%s', '%s', '분실')$$, tests.u('pend'), tests.u('admin'))), 'PT422',
-  '승인 대기자는 거부');
-select is(tests.try(format($$select public.admin_mark_password_reset('%s', '%s', '분실 신고')$$, tests.u('ed'), tests.u('admin'))), 'ok',
-  '관리자가 재설정 표시');
-select ok((select must_change_password from public.profiles where id = tests.u('ed')), '대상은 다음 로그인 때 비밀번호 변경 필요');
-select is((select reason from public.change_log where entity_id = tests.id('ed') and action = 'reset_password'), '분실 신고',
-  '이력에 사유 기록 (비밀번호는 기록하지 않음)');
-
+select is(tests.try(format('select public.admin_mark_password_reset(%L, %L, %L)', tests.u('ed'), tests.u('admin'), '분실')),
+  'PT426', '구형 Edge에 재배포 오류를 반환한다');
+select ok(not (select must_change_password from public.profiles where id = tests.u('ed')), '구형 RPC는 플래그를 바꾸지 않는다');
+select ok(not has_function_privilege('authenticated', 'public.admin_mark_password_reset(uuid, uuid, text)', 'execute'),
+  '구형 RPC 실행 권한은 서비스 역할에만 남는다');
 select * from finish();

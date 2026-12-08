@@ -11,16 +11,16 @@ const roleOpts = Object.entries(ROLE).map(([value, label]) => ({ value, label })
 const discOpts = Object.entries(PROFILE_DISCIPLINE).map(([value, label]) => ({ value, label }));
 
 export function AdminUsersPage() {
-  const { isAdmin, profile } = useAuth();
-  const users = useQuery({ queryKey: ['admin-users'], enabled: isAdmin, queryFn: () => rpc<AdminUser[]>('list_users_admin') });
-  const badges = useQuery({ queryKey: ['admin-badges'], enabled: isAdmin, queryFn: () => rpc<{ signup_code_set: boolean }>('get_admin_badges') });
+  const { isAdmin, isAdminRole, profile } = useAuth();
+  const users = useQuery({ queryKey: ['admin-users'], enabled: isAdminRole, queryFn: () => rpc<AdminUser[]>('list_users_admin') });
+  const badges = useQuery({ queryKey: ['admin-badges'], enabled: isAdminRole, queryFn: () => rpc<{ signup_code_set: boolean }>('get_admin_badges') });
   const ask = useAsk();
   const run = useRun();
   const toast = useToast();
   const [temp, setTemp] = useState<{ name: string; pw: string } | null>(null);
   const reload = () => { users.refetch(); badges.refetch(); };
 
-  if (!isAdmin) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
+  if (!isAdminRole) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
   if (users.isLoading) return <Loading />;
   if (users.error) return <ErrorBox error={users.error} />;
 
@@ -77,7 +77,7 @@ export function AdminUsersPage() {
     <div className="page">
       <div className="page-head"><h1>사용자 관리</h1>
         <div className="actions"><span className={badges.data?.signup_code_set ? 'muted small' : 'warn-text small'}>가입 코드 {badges.data?.signup_code_set ? '설정됨' : '없음'}</span>
-          <button onClick={signupCode}>가입 코드 변경</button></div></div>
+          {isAdmin && <button onClick={signupCode}>가입 코드 변경</button>}</div></div>
       <table className="table">
         <thead><tr><th>이름</th><th>이메일</th><th>상태</th><th>역할</th><th>직군</th><th>가입</th><th>작업</th></tr></thead>
         <tbody>
@@ -90,8 +90,8 @@ export function AdminUsersPage() {
               <td>{u.discipline ? PROFILE_DISCIPLINE[u.discipline] : '–'}</td>
               <td className="small muted">{fmtDateTime(u.created_at)}</td>
               <td className="row gap">
-                {u.status === 'pending' && <button className="primary" onClick={() => approve(u)}>승인</button>}
-                {u.status !== 'pending' && u.id !== profile?.id && <>
+                {isAdmin && u.status === 'pending' && <button className="primary" onClick={() => approve(u)}>승인</button>}
+                {isAdmin && u.status !== 'pending' && u.id !== profile?.id && <>
                   <button onClick={() => changeRole(u)}>역할</button>
                   {u.status === 'active' ? <button onClick={() => changeStatus(u, 'disabled')}>비활성화</button> : <button onClick={() => changeStatus(u, 'active')}>활성화</button>}
                   <button onClick={() => resetPassword(u)}>비밀번호 재설정</button>

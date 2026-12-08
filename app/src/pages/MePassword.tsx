@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../components/ui';
+import { PASSWORD_MIN } from '../lib/format';
 
 export function ChangePasswordInline() {
   const [pw, setPw] = useState('');
@@ -9,7 +10,7 @@ export function ChangePasswordInline() {
   const toast = useToast();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw.length < 8) return toast('비밀번호는 8자 이상이어야 합니다.', 'err');
+    if (pw.length < PASSWORD_MIN) return toast(`비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다.`, 'err');
     if (pw !== pw2) return toast('비밀번호 확인이 다릅니다.', 'err');
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });

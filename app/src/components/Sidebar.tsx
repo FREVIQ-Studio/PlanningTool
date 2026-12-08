@@ -7,6 +7,7 @@ import { recentMark } from '../lib/format';
 import type { Build, BuildItem, Category } from '../lib/types';
 import { DisciplineDot, useAsk, useRun } from './ui';
 import { canWriteBuild } from '../lib/perm';
+import { TreeBadgeSlot } from './TreeBadgeProvider';
 
 function loadOpen(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem('sidebar-open') ?? '{}'); } catch { return {}; }
@@ -62,9 +63,7 @@ export function Sidebar() {
   };
 
   return (
-    <nav className="sidebar">
-      <NavLink to="/" end>홈</NavLink>
-      <NavLink to="/history">변경 이력</NavLink>
+    <nav className="sidebar" aria-label="계층 탐색">
       <NavLink to="/unassigned">미배정 {unassigned.data && unassigned.data.length > 0 && <span className="count">{unassigned.data.length}</span>}</NavLink>
       <NavLink to="/docs">기획서 라이브러리</NavLink>
       <NavLink to="/builds">빌드 관리</NavLink>
@@ -93,6 +92,7 @@ function BuildNode({ b, data, open, isOpen, toggle, canEdit, move }: {
       <div className="trow build-row">
         <button className="caret" onClick={() => toggle(`b${b.id}`, open)}>{open ? '▾' : '▸'}</button>
         <NavLink to={`/builds/${b.id}`} className="tlabel">Build {b.name}</NavLink>
+        <TreeBadgeSlot kind="build" id={b.id} />
         <span className={`sdot bs-${b.status}`} title={b.status} />
       </div>
       {open && (
@@ -106,6 +106,7 @@ function BuildNode({ b, data, open, isOpen, toggle, canEdit, move }: {
                 <div className="trow cat-row">
                   <button className="caret" onClick={() => toggle(key, true)}>{co ? '▾' : '▸'}</button>
                   <NavLink to={`/builds/${b.id}/categories/${c.id}`} className="tlabel">{c.name}</NavLink>
+                  <TreeBadgeSlot kind="category" id={c.id} />
                   {canEdit && <span className="arrows">
                     <button disabled={ci === 0} onClick={() => move('move_category', c.id, 'up')}>↑</button>
                     <button disabled={ci === cats.length - 1} onClick={() => move('move_category', c.id, 'down')}>↓</button>
@@ -137,6 +138,7 @@ function ItemRow({ i, canEdit, first, last, move }: {
     <div className={`trow item-row st-${i.status}`}>
       <DisciplineDot d={i.discipline} />
       <NavLink to={`/items/${i.id}`} className="tlabel" title={i.title}>{i.pinned_title ?? i.title}</NavLink>
+      <TreeBadgeSlot kind="item" id={i.id} />
       {i.pinned_version_no ? <span className="vmini">v{i.pinned_version_no}</span> : <span className="vmini none">–</span>}
       {i.is_outdated && <span className="vmini new" title={`최신 확정 v${i.latest_version_no}`}>↑</span>}
       {mark && <span className={`mark m-${mark}`}>{mark}</span>}

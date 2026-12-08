@@ -7,7 +7,7 @@ export const ITEM_STATUS: Record<ItemStatus, string> = {
 export const DISCIPLINE: Record<Discipline, string> = { dev: '개발', art3d: '3D 아트', common: '공통' };
 export const PROFILE_DISCIPLINE: Record<ProfileDiscipline, string> = { planning: '기획', dev: '개발', art3d: '3D 아트' };
 export const KIND: Record<ItemKind, string> = { feature: '기능', resource: '리소스' };
-export const ROLE: Record<Role, string> = { admin: '관리자', editor: '작성자', viewer: '열람자' };
+export const ROLE: Record<Role, string> = { admin: '관리자', editor: '작성자', viewer: '열람자', ai_drafter: 'AI 초안 작성' };
 export const USER_STATUS: Record<UserStatus, string> = { pending: '승인 대기', active: '활성', disabled: '비활성' };
 export const PUBLISH_STATE: Record<PublishState, string> = {
   draft: '확정 전 초안', published: '확정', published_with_changes: '확정 + 작성 중 변경',
@@ -54,3 +54,11 @@ export function sortBuildsDesc<T extends { ver_major: number; ver_minor: number;
     || Number(b.ver_suffix !== null) - Number(a.ver_suffix !== null)
     || b.created_at.localeCompare(a.created_at) || b.id - a.id);
 }
+
+// latest가 current보다 새 버전인가 (문자열 비교는 0.10.0 < 0.2.0이 되어 틀린다)
+export function hasNewerVersion(current: string, latest: string | null | undefined): boolean {
+  return !!latest && compareVersion(latest, current) > 0;
+}
+
+// 새 비밀번호 최소 길이 (DESIGN 5.2). 이미 쓰던 8자 비밀번호로는 계속 로그인할 수 있다.
+export const PASSWORD_MIN = 10;

@@ -48,7 +48,7 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 | `DEV_SEED_PASSWORD` | 직접 정함 (10자 이상) | 개발 시드 계정 공통 비밀번호 |
 | `DEV_SIGNUP_CODE` | 직접 정함 (6자 이상) | 개발 프로젝트의 팀 가입 코드 |
 | `BACKUP_USER_EMAIL` / `BACKUP_USER_PASSWORD` | 앱에서 가입 → 관리자가 **열람자**로 승인한 백업 전용 계정 | 운영 PC에서만 |
-| `BACKUP_PASSPHRASE` | 오너가 정함 (12자 이상) | 백업 암호화 비밀번호. 잃으면 복구 불가 |
+| `SUPABASE_DB_CA` | Supabase Database → SSL에서 받은 CA 파일 경로 | 원격 DB 인증서 검증 |
 | `BACKUP_DIR` | 오너가 정한 보관 경로 | 기본 `./backups` |
 | `RESTORE_DB_URL`, `RESTORE_USER_EMAIL` / `RESTORE_USER_PASSWORD` | 복구할 때만 | 5.3절 |
 
@@ -134,19 +134,32 @@ npm run build
 
 ### 5.1 정지 방지
 
-Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이 켜져 있으면 1분마다 `ping`을 보낸다. 장기 휴가 전에는 매일 백업(아래)이 접속을 만들어 준다.
+Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이 켜져 있으면 1분마다 `get_sync_state`로 변경과 서버 응답을 확인한다. 장기 휴가 전에는 매일 백업(아래)이 접속을 만들어 준다.
 
 ### 5.2 백업 (`npm run backup`)
 
 - 운영 PC 작업 스케줄러에 **매일 1회** 등록하고, **마이그레이션 배포(`npm run db:push`) 직전**에도 실행한다.
-- 결과: `<BACKUP_DIR>\<YYYYMMDD-HHmm>\db.json.enc`(암호화된 DB 전체 + 계정), `manifest.json`(건수·첨부 해시), `<BACKUP_DIR>\attachments\`(첨부 미러, 추가만 함).
-- 보관: 최근 30개 + 월별 12개. 끝나면 앱 운영 화면의 "마지막 백업" 시각이 갱신된다. 7일 넘게 없으면 홈에 경고.
-- 백업 사본은 사내 공유 폴더 `<공유 드라이브>\PlanningTool\backups\`에도 둔다 (이미 암호화돼 있음).
+- `backup-<시각>` 아래 DB, 첨부, manifest를 모두 암호화한다. 검증을 끝낸 뒤에만 게시하고 운영 화면에 전체 백업을 기록한다. 3일 동안 전체 백업이 없으면 홈에 표시된다.
+- `npm run backup -- --db-only`는 `-dbonly` 폴더를 만들고 DB 전용 백업으로 기록한다. 두 모드 모두 시각 기록에 백업 계정을 사용한다.
+- DB에 변경이 없으면 이전 DB 스냅샷을 참조한다. 복구에 필요한 원본 폴더를 함께 보관한다. 첨부가 바뀌지 않으면 직전 암호화 백업에서 재사용한다.
+- 최근 30개와 월별 마지막 스냅샷 12개, 해당 증분 백업이 참조하는 원본을 보관한다.
+- `npm run backup:migrate`는 기존 v1 백업과 평문 미러를 읽고 새 암호화 백업을 검증한 후 변환한 평문 파일을 제거한다. 백업 파일은 사내 공유 폴더와 오프라인 위치에 보관한다.
+- Windows 작업 스케줄러가 사용하는 계정으로 아래 명령을 한 번 실행해 자격 증명 관리자에 암호를 등록한다. 암호는 12자 이상이다. 같은 계정에서 `npm run backup -- --check-secret`으로 조회를 확인한다.
+
+```powershell
+$backupSecure = Read-Host '백업 암호' -AsSecureString
+$backupPlain = [Net.NetworkCredential]::new('', $backupSecure).Password
+try {
+  $backupPlain | node --input-type=module -e 'import { readFileSync } from "node:fs"; import { Entry } from "@napi-rs/keyring"; const pass=readFileSync(0,"utf8").replace(/\r?\n$/,""); if(pass.length<12) process.exit(1); new Entry("planningtool-backup","archive").setPassword(pass);'
+} finally {
+  Remove-Variable backupPlain, backupSecure
+}
+```
 
 ### 5.3 복구 (새 프로젝트로)
 
 1. 새 Free 프로젝트 생성(서울 리전) → 2.2절 대시보드 설정.
-2. `.env.local`의 `SUPABASE_DB_URL`을 새 프로젝트로 바꾸고 `npm run db:push`.
+2. `.env.local`의 `SUPABASE_DB_URL`을 새 프로젝트로 바꾸고 `npm run db:push`. 원격 연결은 기본 CA 또는 `SUPABASE_DB_CA`로 검증한다.
 3. `RESTORE_DB_URL`에 새 프로젝트 접속 문자열을 넣고 `node scripts/restore-db.mjs <백업 폴더>` (빈 DB에만 복구, 한 트랜잭션).
 4. `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`를 새 프로젝트로 바꾸고 `RESTORE_USER_*`에 복구된 관리자 계정을 넣은 뒤 `node scripts/restore-storage.mjs <백업 폴더>`.
 5. Edge Function 배포, 새 URL·키로 설치 파일을 다시 빌드해 배포. 팀원은 기존 비밀번호로 로그인한다.
@@ -155,7 +168,7 @@ Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이
 
 - 앱·설치 파일에 들어가는 값은 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` 둘뿐이다 (공개 값).
 - secret/service_role 키는 **어디에도 두지 않는다** (Edge Function은 Supabase가 주입한 값을 쓴다). `npm run build`가 빌드 전후로 검사한다.
-- DB 비밀번호(`SUPABASE_DB_URL`)와 백업 값은 운영 PC의 `.env.local` 또는 Windows 자격 증명 관리자에만 둔다.
+- DB 연결 설정은 운영 PC에서만 관리한다. 백업 암호는 Windows 자격 증명 관리자에 별도로 등록한다.
 - 앱의 로그인 세션은 Windows 자격 증명 관리자에 저장된다 (항목 이름 `PlanningTool`). 로그아웃하면 지워지고, 그 사용자의 첨부 캐시도 지워진다.
 
 ## 7. 문제 해결

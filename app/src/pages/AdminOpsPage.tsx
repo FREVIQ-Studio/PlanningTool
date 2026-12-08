@@ -6,15 +6,15 @@ import { fmtBytes, fmtDateTime } from '../lib/format';
 import { ErrorBox, useRun } from '../components/ui';
 
 export function AdminOpsPage() {
-  const { isAdmin, meta, version } = useAuth();
-  const usage = useQuery({ queryKey: ['usage'], enabled: isAdmin, queryFn: () => rpc<Record<string, number>>('get_usage_admin') });
+  const { isAdmin, isAdminRole, meta, version } = useAuth();
+  const usage = useQuery({ queryKey: ['usage'], enabled: isAdminRole, queryFn: () => rpc<Record<string, number>>('get_usage_admin') });
   const [f, setF] = useState({ workspace: '', min: '', latest: '', note: '' });
   const run = useRun();
   const qc = useQueryClient();
   useEffect(() => {
     if (meta) setF({ workspace: meta.workspace_name, min: meta.min_app_version, latest: meta.latest_app_version, note: meta.download_note });
   }, [meta]);
-  if (!isAdmin) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
+  if (!isAdminRole) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
   const u = usage.data;
   const pct = (a: number, b: number) => `${((a / b) * 100).toFixed(1)}%`;
   const save = async () => {
@@ -27,12 +27,12 @@ export function AdminOpsPage() {
       <div className="grid2">
         <section className="card">
           <h3>워크스페이스·앱 버전</h3>
-          <label className="field"><span>워크스페이스 이름 (상단에 표시)</span><input value={f.workspace} onChange={(e) => setF({ ...f, workspace: e.target.value })} /></label>
-          <label className="field"><span>최소 앱 버전 — 이보다 낮은 앱은 읽기만 가능</span><input value={f.min} onChange={(e) => setF({ ...f, min: e.target.value })} /></label>
-          <label className="field"><span>최신 앱 버전</span><input value={f.latest} onChange={(e) => setF({ ...f, latest: e.target.value })} /></label>
-          <label className="field"><span>설치 파일 위치 안내</span><textarea rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+          <label className="field"><span>워크스페이스 이름 (상단에 표시)</span><input readOnly={!isAdmin} value={f.workspace} onChange={(e) => setF({ ...f, workspace: e.target.value })} /></label>
+          <label className="field"><span>최소 앱 버전 — 이보다 낮은 앱은 읽기만 가능</span><input readOnly={!isAdmin} value={f.min} onChange={(e) => setF({ ...f, min: e.target.value })} /></label>
+          <label className="field"><span>최신 앱 버전</span><input readOnly={!isAdmin} value={f.latest} onChange={(e) => setF({ ...f, latest: e.target.value })} /></label>
+          <label className="field"><span>설치 파일 위치 안내</span><textarea readOnly={!isAdmin} rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
           <p className="muted small">이 PC의 앱 버전: {version}. 최소 버전은 팀원이 새 설치 파일로 업데이트한 것을 확인한 뒤 올리세요.</p>
-          <button className="primary" onClick={save}>저장</button>
+          {isAdmin && <button className="primary" onClick={save}>저장</button>}
         </section>
         <section className="card">
           <h3>사용량 (Free 플랜 한도 대비)</h3>
@@ -45,7 +45,7 @@ export function AdminOpsPage() {
           ) : <p className="muted">불러오는 중…</p>}
           <h3>백업</h3>
           <p>마지막 백업: {meta?.last_backup_at ? fmtDateTime(meta.last_backup_at) : '기록 없음'}</p>
-          <p className="muted small">백업은 운영 PC에서 <code>npm run backup</code>으로 실행합니다 (README 참고). 7일 넘게 백업이 없으면 홈에 경고가 표시됩니다.</p>
+          <p className="muted small">백업은 운영 PC에서 <code>npm run backup</code>으로 실행합니다 (README 참고). 3일 넘게 백업이 없으면 홈에 경고가 표시됩니다.</p>
         </section>
       </div>
     </div>

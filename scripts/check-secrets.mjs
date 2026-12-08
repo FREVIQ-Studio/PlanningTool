@@ -39,6 +39,17 @@ if (mode === '--env') {
       }
     });
   }
+  const bridge = join(root, 'tools', 'ai-bridge');
+  if (existsSync(bridge)) {
+    for (const name of readdirSync(bridge, { recursive: true })) {
+      const file = join(bridge, name);
+      if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml)$/.test(name)) continue;
+      checked++;
+      const hits = [...readFileSync(file, 'utf8').matchAll(/service_role|SUPABASE_DB_URL|sb_secret_/ig)]
+        .map((match) => ({ index: match.index, kind: 'AI 브리지 관리자 자격 증명' }));
+      report(file, hits);
+    }
+  }
 } else if (mode === '--bundle') {
   const dirs = [join(root, 'dist'), join(root, 'src-tauri', 'target', 'release', 'bundle')];
   const exe = join(root, 'src-tauri', 'target', 'release', 'planning-tool.exe');

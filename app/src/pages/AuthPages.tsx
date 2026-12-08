@@ -3,14 +3,14 @@ import { Link, useNavigate } from 'react-router';
 import { supabase } from '../lib/supabase';
 import { rpc } from '../lib/api';
 import { useAuth } from '../auth/AuthProvider';
-import { PROFILE_DISCIPLINE } from '../lib/format';
+import { PASSWORD_MIN, PROFILE_DISCIPLINE } from '../lib/format';
 import logo from '../assets/logo.svg';
 
 function authMessage(msg: string): string {
   if (/Invalid login credentials/i.test(msg)) return '이메일 또는 비밀번호가 맞지 않습니다.';
   if (/Email not confirmed/i.test(msg)) return '이메일 확인이 필요한 설정입니다. 관리자에게 문의하세요 (Supabase 이메일 확인 설정).';
   if (/User already registered/i.test(msg)) return '이미 가입된 이메일입니다.';
-  if (/Password should be/i.test(msg)) return '비밀번호는 8자 이상이어야 합니다.';
+  if (/Password should be/i.test(msg)) return `비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다.`;
   if (/PT403|가입 코드/i.test(msg)) return '가입 코드가 맞지 않습니다. 관리자에게 받은 코드를 입력하세요.';
   if (/Database error saving new user/i.test(msg)) return '가입 코드가 맞지 않거나 가입이 거부되었습니다.';
   if (/rate limit/i.test(msg)) return '요청이 너무 많습니다. 잠시 후 다시 시도하세요.';
@@ -64,7 +64,7 @@ export function SignupPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (f.pw.length < 8) return setErr('비밀번호는 8자 이상이어야 합니다.');
+    if (f.pw.length < PASSWORD_MIN) return setErr(`비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다.`);
     if (f.pw !== f.pw2) return setErr('비밀번호 확인이 다릅니다.');
     setBusy(true); setErr('');
     const { data, error } = await supabase.auth.signUp({
@@ -88,9 +88,10 @@ export function SignupPage() {
             {Object.entries(PROFILE_DISCIPLINE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <label className="field"><span>비밀번호 (8자 이상)</span><input type="password" value={f.pw} onChange={set('pw')} required /></label>
+        <label className="field"><span>비밀번호 ({PASSWORD_MIN}자 이상)</span><input type="password" value={f.pw} onChange={set('pw')} required /></label>
         <label className="field"><span>비밀번호 확인</span><input type="password" value={f.pw2} onChange={set('pw2')} required /></label>
-        <label className="field"><span>가입 코드</span><input value={f.code} onChange={set('code')} required placeholder="관리자에게 받은 팀 가입 코드" /></label>
+        {/* 가입 코드가 설정되지 않은 새 프로젝트(첫 관리자 가입)에서는 비워 둔다. 설정돼 있으면 서버가 검사한다 (DESIGN-v2 B7) */}
+        <label className="field"><span>가입 코드</span><input name="signup_code" value={f.code} onChange={set('code')} placeholder="관리자에게 받은 팀 가입 코드 (첫 관리자는 비워 둠)" /></label>
         {err && <div className="error-box">{err}</div>}
         <button className="primary block" disabled={busy}>{busy ? '가입 중…' : '가입 신청'}</button>
       </form>
@@ -129,12 +130,13 @@ export function ChangePasswordPage({ forced }: { forced?: boolean }) {
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw.length < 8) return setErr('비밀번호는 8자 이상이어야 합니다.');
+    if (pw.length < PASSWORD_MIN) return setErr(`비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다.`);
     if (pw !== pw2) return setErr('비밀번호 확인이 다릅니다.');
     setBusy(true); setErr('');
     const { error } = await supabase.auth.updateUser({ password: pw });
     if (error) { setBusy(false); return setErr(authMessage(error.message)); }
-    try { await rpc('clear_must_change_password'); } catch { /* 다음 로그인 때 다시 묻는다 */ }
+    // 서버가 비밀번호가 실제로 바뀌었는지 확인한 뒤 교체 완료를 기록한다 (DESIGN-v2 B4)
+    try { await rpc('clear_must_change_password'); } catch (e) { setBusy(false); return setErr((e as Error).message); }
     setBusy(false);
     await refreshProfile();
   };
@@ -142,7 +144,7 @@ export function ChangePasswordPage({ forced }: { forced?: boolean }) {
     <AuthCard title="비밀번호 변경">
       {forced && <p>관리자가 비밀번호를 재설정했습니다. 새 비밀번호를 정하세요.</p>}
       <form onSubmit={submit}>
-        <label className="field"><span>새 비밀번호 (8자 이상)</span><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+        <label className="field"><span>새 비밀번호 ({PASSWORD_MIN}자 이상)</span><input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></label>
         <label className="field"><span>새 비밀번호 확인</span><input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></label>
         {err && <div className="error-box">{err}</div>}
         <button className="primary block" disabled={busy}>변경</button>

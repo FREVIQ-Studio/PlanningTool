@@ -1,3 +1,4 @@
+import { BuildToolbarExtras } from '../components/BuildToolbarExtras';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
@@ -129,6 +130,7 @@ export function BuildDetailPage() {
           {b.description && <p className="desc">{b.description}</p>}
         </div>
         <div className="actions">
+          <BuildToolbarExtras build={b} />
           <button onClick={() => { navigator.clipboard.writeText(shareText(`Build ${b.name}`, { kind: 'build', name: b.name })); toast('공유 코드를 복사했습니다.'); }}>코드 복사</button>
           {canEdit && b.status === 'planned' && <button className="primary" onClick={() => setStatus('active')}>개발 시작</button>}
           {writable && b.status === 'active' && <button className="primary" onClick={() => setStatus('done')}>완료</button>}

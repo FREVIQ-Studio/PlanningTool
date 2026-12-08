@@ -5,10 +5,17 @@ import { createHashRouter, RouterProvider } from 'react-router';
 import { App } from './App';
 import { AuthProvider } from './auth/AuthProvider';
 import { AskProvider, ToastProvider } from './components/ui';
+import { startDeepLinks } from './lib/native';
 import './styles.css';
+import { initTheme } from './components/ui/index';
+
+initTheme();
+
+// 딥링크는 로그인 전부터 듣는다 (로그인 뒤 화면이 받아 연다)
+startDeepLinks().catch(() => {});
 
 const qc = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 15_000 } },
+  defaultOptions: { queries: { retry: 1, networkMode: 'always', refetchOnWindowFocus: false, staleTime: 15_000 } },
 });
 
 // 데이터 라우터(useBlocker로 저장 안 한 편집을 지킴) 안에서 App이 경로를 나눈다

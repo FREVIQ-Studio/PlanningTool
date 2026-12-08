@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import type { BuildStatus, Discipline, ItemStatus, PublishState } from '../lib/types';
 import { BUILD_STATUS, DISCIPLINE, ITEM_STATUS, PUBLISH_STATE } from '../lib/format';
 import { ApiError } from '../lib/api';
+import { Dialog, ToastSurface } from './ui/index';
 
 // ── 배지 ──────────────────────────────────────────────
 export function DisciplineDot({ d }: { d: Discipline }) {
@@ -37,24 +38,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 // ── 모달 ──────────────────────────────────────────────
-export function Modal({ title, onClose, children, footer, wide }: {
-  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
-}) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-  return (
-    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
-        <div className="modal-head"><h3>{title}</h3><button className="icon" onClick={onClose} aria-label="닫기">×</button></div>
-        <div className="modal-body">{children}</div>
-        {footer && <div className="modal-foot">{footer}</div>}
-      </div>
-    </div>
-  );
-}
+export const Modal = Dialog;
 
 // ── 토스트 ─────────────────────────────────────────────
 type Toast = { id: number; text: string; kind: 'ok' | 'err' };
@@ -70,7 +54,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="toasts">{list.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
+      <div className="toasts">{list.map((t) => <ToastSurface key={t.id} kind={t.kind}>{t.text}</ToastSurface>)}</div>
     </ToastCtx.Provider>
   );
 }
@@ -116,7 +100,7 @@ function AskDialog({ o, done }: { o: AskOpts; done: (v: AskResult | null) => voi
   const fields = o.fields ?? [];
   const [vals, setVals] = useState<AskResult>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.initial ?? (f.type === 'checkbox' ? false : f.options?.[0]?.value ?? '')])));
-  const missing = fields.some((f) => f.required && f.type !== 'checkbox' && !String(vals[f.name] ?? '').trim());
+  const missing = fields.some((f) => f.required && (f.type === 'checkbox' ? !vals[f.name] : !String(vals[f.name] ?? '').trim()));
   const submit = () => { if (!missing) done(vals); };
   return (
     <Modal title={o.title} onClose={() => done(null)} footer={<>

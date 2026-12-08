@@ -1,23 +1,23 @@
 -- 권한 허용 목록 검사 (DESIGN 3.4, 7.2)
-select plan(9);
+select plan(11);
 
 -- 확장(pgtap, pg_trgm 등)에 속한 함수는 제외하고 public·app 함수만 본다
 create temp view fn as
-select p.oid, n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as sig
+select p.oid, n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as sig
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname in ('public', 'app')
   and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');
 
 select is(
-  array(select sig from fn where has_function_privilege('anon', oid, 'execute') order by sig),
+  array(select sig from fn where has_function_privilege('anon', oid, 'execute') order by sig collate "C"),
   array['public.ping()'],
   'anon이 실행할 수 있는 함수는 ping 하나뿐'
 );
 
 select is(
-  array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig),
-  array['app.is_member()', 'app.like_pattern(p text)', 'app.my_role()', 'app.valid_attachment_path(p_name text)'],
-  'authenticated가 실행할 수 있는 app 함수는 RLS·검색용 4개뿐'
+  array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig collate "C"),
+  array['app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.my_role()', 'app.read_usage_level()', 'app.valid_attachment_path(text)'],
+  'authenticated가 실행할 수 있는 app 함수는 RLS·검색·사용량 조회용'
 );
 
 select ok(
@@ -70,5 +70,121 @@ select is(
   0,
   '모든 public 테이블에 RLS가 켜져 있음'
 );
+
+select is(
+  array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'public.%' order by sig collate "C"),
+  array(select sig from (
+  -- 0단계
+  values
+    ('public.ping()'),
+    ('public.get_my_profile()'),
+    ('public.update_my_profile(text)'),
+    ('public.clear_must_change_password()'),
+    ('public.list_users_admin()'),
+    ('public.approve_user(uuid, text, text)'),
+    ('public.set_user_role(uuid, text, text)'),
+    ('public.set_user_status(uuid, text, text)'),
+    ('public.set_signup_code(text)'),
+    ('public.get_admin_badges()'),
+    ('public.get_usage_admin()'),
+    ('public.update_app_meta(text, text, text, text)'),
+    ('public.record_backup()'),
+    ('public.get_home()'),
+    ('public.search(text)'),
+    ('public.create_document(bigint, text, text, text)'),
+    ('public.save_document(bigint, integer, text, text, text)'),
+    ('public.publish_document(bigint, integer, text)'),
+    ('public.update_document_meta(bigint, bigint, text)'),
+    ('public.move_document(bigint, text)'),
+    ('public.delete_document(bigint, text)'),
+    ('public.restore_document(bigint, text)'),
+    ('public.register_attachment(bigint, text, text)'),
+    ('public.create_build(text, text, text, date, bigint)'),
+    ('public.update_build(bigint, text, text, date)'),
+    ('public.rename_build(bigint, text, text)'),
+    ('public.set_build_status(bigint, text, text)'),
+    ('public.delete_build(bigint)'),
+    ('public.create_category(bigint, text)'),
+    ('public.rename_category(bigint, text)'),
+    ('public.delete_category(bigint)'),
+    ('public.move_category(bigint, text)'),
+    ('public.create_item(bigint, bigint, text, text, text, text, bigint)'),
+    ('public.update_item(bigint, text, text, text, text, text, text)'),
+    ('public.move_item(bigint, text, bigint)'),
+    ('public.assign_item_to_build(bigint, bigint, bigint, text)'),
+    ('public.unassign_item_from_build(bigint, text)'),
+    ('public.delete_item(bigint, text)'),
+    ('public.assign_document(bigint, bigint, bigint)'),
+    ('public.repin_item(bigint, bigint, bigint, text)'),
+    ('public.unassign_document(bigint, text)'),
+    ('public.carry_over_items(bigint, bigint, bigint[], boolean, text)'),
+    ('public.verify_restored_attachment(text)'),
+    ('public.item_doc_history(bigint)'),
+    ('public.approve_user_v2(jsonb)'),
+    ('public.set_ai_delegate(uuid, uuid, text)'),
+    ('public.record_backup_v2(text)'),
+    ('public.update_app_meta_v2(jsonb)'),
+    ('public.create_document_v2(jsonb)'),
+    ('public.save_document_v2(jsonb)'),
+    ('public.add_comment(text, bigint, text, text, bigint, jsonb)'),
+    ('public.edit_comment(bigint, text)'),
+    ('public.delete_comment(bigint)'),
+    ('public.set_comment_resolved(bigint, boolean)'),
+    ('public.get_sync_state(bigint)')
+  -- end of section
+
+
+
+  -- 레인 A (이 앞에 쉼표와 시그니처를 추가)
+    , ('public.get_notifications(bigint, integer)')
+    , ('public.mark_notifications_seen(bigint)')
+    , ('public.get_doc_backlinks(bigint)')
+    , ('public.ack_item(bigint, bigint)')
+    , ('public.ack_document(bigint)')
+    , ('public.get_ack_state(bigint, bigint)')
+    , ('public.request_item_ack(bigint, bigint)')
+    , ('public.set_item_external_link(bigint, text, text)')
+    , ('public.get_build_export(bigint)')
+    , ('public.get_dashboard_series(bigint)')
+    , ('public.get_lane_a_counts(bigint)')
+    , ('public.list_ai_delegates_admin()')
+    , ('public.get_egress_estimate_admin()')
+    , ('public.get_orphans_admin()')
+    , ('public.claim_orphans_admin(uuid[], text[])')
+    , ('public.finish_orphans_admin(uuid[], text[])')
+  -- end of section
+
+
+
+  -- 레인 B
+    ,('public.list_issues(jsonb, jsonb, integer)')
+    ,('public.get_issue_stats(bigint)')
+    ,('public.create_issue(jsonb)')
+    ,('public.update_issue(bigint, integer, jsonb, text)')
+    ,('public.move_issue(bigint, integer, text, bigint, bigint)')
+    ,('public.set_issue_build(bigint, integer, bigint, bigint, text)')
+    ,('public.delete_issue(bigint, integer, text)')
+    ,('public.link_issue_spec(bigint, integer, bigint)')
+    ,('public.unlink_issue_spec(bigint, integer, bigint)')
+    ,('public.repin_issue_spec(bigint, integer, bigint)')
+    ,('public.watch_issue(bigint, boolean)')
+    ,('public.reassign_issues_admin(uuid, uuid, text)')
+    ,('public.close_build_v2(bigint, text, text, text, bigint)')
+    ,('public.acquire_edit_lease(bigint, text)')
+    ,('public.renew_edit_lease(bigint, uuid)')
+    ,('public.release_edit_lease(bigint, uuid)')
+    ,('public.take_over_edit_lease(bigint, text, text)')
+    ,('public.reorder_categories(bigint, bigint[])')
+    ,('public.reorder_items(bigint, bigint, bigint[])')
+    ,('public.reorder_documents(bigint, bigint[])')
+  -- end of section
+  ) as allowed(sig) order by sig collate "C"),
+  'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'
+);
+
+select is((select count(*)::int from (
+  select p.proname from pg_proc p join fn on fn.oid = p.oid
+  where fn.sig like 'public.%' group by p.proname having count(*) > 1
+) d), 0, 'public RPC 오버로드가 없다');
 
 select * from finish();

@@ -6,7 +6,7 @@
 //   A가 먼저 쓰기를 실행(행·advisory 잠금 보유) → B가 같은 대상에 쓰기 → B가 기다리는지 확인
 //   → A ROLLBACK → B가 교착(40P01) 없이 끝나는지 확인 → B ROLLBACK
 // "A가 커밋한 뒤 B가 바뀐 상태를 다시 검사해 거부"하는 부분은 pgTAP(단일 연결 순차 실행)에서 같은 규칙으로 확인한다.
-import pg from 'pg';
+import { openRemotePg } from './lib/pg.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
@@ -14,12 +14,11 @@ import { loadEnv } from './lib/env.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = loadEnv(root);
 if (!env.SUPABASE_DB_URL) { console.error('SUPABASE_DB_URL이 없습니다.'); process.exit(1); }
-const conn = () => new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, statement_timeout: 15000 });
+const conn = () => openRemotePg(env, 'SUPABASE_DB_URL', { statement_timeout: 15000 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const settle = (p) => p.then(() => 'ok', (e) => e.code ?? e.message);
 
-const a = conn(), b = conn(), ro = conn();
-await Promise.all([a.connect(), b.connect(), ro.connect()]);
+const [a, b, ro] = await Promise.all([conn(), conn(), conn()]);
 const results = [];
 
 async function scenario(name, uidA, sqlA, argsA, uidB, sqlB, argsB) {

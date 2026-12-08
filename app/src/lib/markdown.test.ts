@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentRefs, renderMarkdown } from './markdown';
+import { attachmentRefs, docRefs, renderMarkdown } from './markdown';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -38,5 +38,29 @@ describe('renderMarkdown', () => {
 describe('attachmentRefs', () => {
   it('본문에서 첨부 id를 중복 없이 뽑는다', () => {
     expect(attachmentRefs(`![a](att:${ID}) [b](att:${ID.toUpperCase()})`)).toEqual([ID]);
+  });
+});
+
+describe('문서 간 링크 (DOC-12 등)', () => {
+  it('본문의 공유 코드는 앱 안 링크가 된다', () => {
+    const html = renderMarkdown('조사 규칙은 DOC-12@v3 와 ITEM-45, BUILD-0.0.3 참고');
+    expect(html).toContain('href="planningtool://open/DOC-12@v3"');
+    expect(html).toContain('href="planningtool://open/ITEM-45"');
+    expect(html).toContain('href="planningtool://open/BUILD-0.0.3"');
+  });
+  it('코드 블록·인라인 코드·링크 안에서는 바꾸지 않는다', () => {
+    const html = renderMarkdown('`DOC-1` 과\n\n```\nDOC-2\n```\n\n[DOC-3 설명](https://x.example)');
+    expect(html).not.toContain('open/DOC-1');
+    expect(html).not.toContain('open/DOC-2');
+    expect(html).not.toContain('open/DOC-3');
+  });
+  it('단어 중간(XDOC-1)은 무시', () => {
+    expect(renderMarkdown('XDOC-1 DOC-1x')).not.toContain('planningtool://');
+  });
+  it('[설명](DOC-12) 링크도 앱 안으로', () => {
+    expect(renderMarkdown('[조사](DOC-12)')).toContain('href="planningtool://open/DOC-12"');
+  });
+  it('docRefs는 참조 문서 id를 중복 없이', () => {
+    expect(docRefs('DOC-1, DOC-1@v2, ITEM-3@DOC-7@v1, XDOC-9')).toEqual([1, 7]);
   });
 });

@@ -6,7 +6,14 @@
 
 - 앱: Windows 설치형 (Tauri 2 + React). 웹 호스팅 없음.
 - 서버: Supabase Free (Postgres + Auth + Storage). 모든 규칙은 DB(RLS·RPC·트리거)가 보장한다.
-- 설계: [`docs/DESIGN.md`](docs/DESIGN.md) · 화면: [`docs/screenshots/`](docs/screenshots/)
+- 설계: [1차](docs/DESIGN.md) · [2차](docs/DESIGN-v2.md) · [화면](docs/screenshots/)
+
+## 0.2.0에서 추가된 기능
+
+- 홈 대시보드에서 빌드 진행, 이슈, 알림, 미확인 기획서를 확인할 수 있습니다.
+- 이슈 보드에서 담당자와 상태를 관리하고, 관련 기획서와 댓글을 연결할 수 있습니다. 카테고리, 항목, 기획서는 드래그로 정렬합니다.
+- 기획서는 Markdown 또는 캔버스로 작성합니다. 캔버스에는 도형·이미지·댓글 핀을 붙일 수 있고, 빌드 내보내기에는 고정 캔버스가 PNG로 포함됩니다.
+- 댓글, 멘션, 문서 역참조, 열람 확인을 지원합니다. 승인된 AI 초안 작성자는 브리지로 Markdown 초안을 저장하고, 사람이 검토한 뒤 확정합니다.
 
 ---
 
@@ -48,15 +55,14 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 | `DEV_SEED_PASSWORD` | 직접 정함 (10자 이상) | 개발 시드 계정 공통 비밀번호 |
 | `DEV_SIGNUP_CODE` | 직접 정함 (6자 이상) | 개발 프로젝트의 팀 가입 코드 |
 | `BACKUP_USER_EMAIL` / `BACKUP_USER_PASSWORD` | 앱에서 가입 → 관리자가 **열람자**로 승인한 백업 전용 계정 | 운영 PC에서만 |
-| `BACKUP_PASSPHRASE` | 오너가 정함 (12자 이상) | 백업 암호화 비밀번호. 잃으면 복구 불가 |
+| `SUPABASE_DB_CA` | Supabase Database → SSL에서 받은 CA 파일 경로 | 원격 DB 인증서 검증 |
 | `BACKUP_DIR` | 오너가 정한 보관 경로 | 기본 `./backups` |
 | `RESTORE_DB_URL`, `RESTORE_USER_EMAIL` / `RESTORE_USER_PASSWORD` | 복구할 때만 | 5.3절 |
 
 ### 2.2 Supabase 대시보드에서 한 번 해 둘 설정
 
-1. **Authentication > Sign In / Providers > Email > "Confirm email" 끄기.** 이 앱은 이메일 인증 없이 가입 → 관리자 승인 방식이다. 켜져 있으면 가입할 때 확인 메일을 보내려다 실패한다.
-   (개발 프로젝트는 2026-12-09 확인 시 **켜져 있음** — 꺼 주세요.)
-2. **Authentication > Sign In / Providers > Email > 최소 비밀번호 길이 8 이상** 권장.
+1. **Authentication > Sign In / Providers > Email > "Confirm email" 끄기.** 이 앱은 이메일 인증 없이 가입한 뒤 관리자가 승인하는 방식이다.
+2. **Authentication > Sign In / Providers > Email > 최소 비밀번호 길이 10**으로 설정한다.
 3. **Edge Function 배포** (관리자 화면의 "비밀번호 재설정" 버튼에 필요):
    ```powershell
    npx supabase login                       # 브라우저에서 Supabase 계정으로 로그인 (액세스 토큰 발급)
@@ -110,19 +116,23 @@ npm run build
 1. `.env*` 비밀 키 검사 → 2. 앱 빌드 → 3. Tauri 릴리스 빌드 → 4. **설치 파일·번들 비밀 키 검사**.
 결과: `src-tauri\target\release\bundle\nsis\PlanningTool_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
 
-배포:
-1. `package.json`과 `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`의 `version`을 올린다.
-2. 설치 파일을 팀 공유 드라이브 `<공유 드라이브>\PlanningTool\releases\`에 **버전이 붙은 이름 그대로** 올린다. 이전 버전도 지우지 않는다.
-3. 팀원이 업데이트한 것을 확인한 뒤, 앱 > 운영에서 **최소 앱 버전**을 올린다 (낮은 버전 앱은 읽기만 가능해진다).
+### 배포 및 캔버스 활성화
+
+1. `package.json`·`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`·`Cargo.lock`, `app/src/lib/native.ts`의 앱 버전을 맞춘 뒤 `npm run build`로 설치 파일을 만든다.
+2. 팀원에게 [비공개 GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 버전이 붙은 설치 파일을 받도록 안내한다. 기존 사용자는 앱을 종료하고 새 설치 파일을 실행한다.
+3. 관리자 계정으로 `update_app_meta_v2`에 `{"min_app_version":"0.2.0","latest_app_version":"0.2.0"}`을 보낸다. 구버전이 업데이트 안내를 표시하고 읽기 전용으로 전환되는 것을 확인한다.
+4. 이어서 `update_app_meta_v2`에 `{"features":{"canvas":true}}`를 별도로 보내고 기존 문서와 새 캔버스 저장을 확인한다.
+
+되돌릴 때는 `{"features":{"canvas":false}}`를 먼저 적용해 캔버스의 생성과 편집 저장을 끈다. 이미 저장된 캔버스는 계속 읽을 수 있다. 구버전의 쓰기를 다시 열어야 한다면 기존 캔버스를 구버전이 JSON으로 표시한다는 점을 확인한 뒤, 별도 요청으로 `min_app_version`을 이전 값으로 되돌린다.
 
 ### SmartScreen 경고
 
 코드 서명 인증서가 없어 처음 실행할 때 Windows가 **"Windows의 PC 보호"(알 수 없는 게시자)** 경고를 띄운다.
-**추가 정보 → 실행**을 누르면 설치된다. 공유 드라이브의 파일만 실행하라고 팀원에게 안내한다.
+저장소 접근 권한으로 로그인한 뒤 공식 릴리스에서 받은 설치 파일인지 확인하고 **추가 정보 → 실행**을 선택한다.
 
 ### 팀원 사용 흐름
 
-1. 공유 드라이브의 설치 파일 실행 → 설치.
+1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `PlanningTool_0.2.0_x64-setup.exe`를 받고 실행한다.
 2. 앱에서 **가입**: 이메일·이름·직군·비밀번호·**가입 코드**(관리자에게 받음).
 3. "승인 대기" 화면 → 관리자가 사용자 관리에서 본인 확인 후 승인 → [다시 확인].
 4. 비밀번호를 잊으면 관리자에게 요청 → 관리자가 재설정하고 임시 비밀번호를 직접 전달 → 첫 로그인 때 새 비밀번호로 변경.
@@ -134,19 +144,32 @@ npm run build
 
 ### 5.1 정지 방지
 
-Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이 켜져 있으면 1분마다 `ping`을 보낸다. 장기 휴가 전에는 매일 백업(아래)이 접속을 만들어 준다.
+Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이 켜져 있으면 1분마다 `get_sync_state`로 변경과 서버 응답을 확인한다. 장기 휴가 전에는 매일 백업(아래)이 접속을 만들어 준다.
 
 ### 5.2 백업 (`npm run backup`)
 
 - 운영 PC 작업 스케줄러에 **매일 1회** 등록하고, **마이그레이션 배포(`npm run db:push`) 직전**에도 실행한다.
-- 결과: `<BACKUP_DIR>\<YYYYMMDD-HHmm>\db.json.enc`(암호화된 DB 전체 + 계정), `manifest.json`(건수·첨부 해시), `<BACKUP_DIR>\attachments\`(첨부 미러, 추가만 함).
-- 보관: 최근 30개 + 월별 12개. 끝나면 앱 운영 화면의 "마지막 백업" 시각이 갱신된다. 7일 넘게 없으면 홈에 경고.
-- 백업 사본은 사내 공유 폴더 `<공유 드라이브>\PlanningTool\backups\`에도 둔다 (이미 암호화돼 있음).
+- `backup-<시각>` 아래 DB, 첨부, manifest를 모두 암호화한다. 검증을 끝낸 뒤에만 게시하고 운영 화면에 전체 백업을 기록한다. 3일 동안 전체 백업이 없으면 홈에 표시된다.
+- `npm run backup -- --db-only`는 `-dbonly` 폴더를 만들고 DB 전용 백업으로 기록한다. 두 모드 모두 시각 기록에 백업 계정을 사용한다.
+- DB에 변경이 없으면 이전 DB 스냅샷을 참조한다. 복구에 필요한 원본 폴더를 함께 보관한다. 첨부가 바뀌지 않으면 직전 암호화 백업에서 재사용한다.
+- 최근 30개와 월별 마지막 스냅샷 12개, 해당 증분 백업이 참조하는 원본을 보관한다.
+- `npm run backup:migrate`는 기존 v1 백업과 평문 미러를 읽고 새 암호화 백업을 검증한 후 변환한 평문 파일을 제거한다. 백업 파일은 사내 공유 폴더와 오프라인 위치에 보관한다.
+- Windows 작업 스케줄러가 사용하는 계정으로 아래 명령을 한 번 실행해 자격 증명 관리자에 암호를 등록한다. 암호는 12자 이상이다. 같은 계정에서 `npm run backup -- --check-secret`으로 조회를 확인한다.
+
+```powershell
+$backupSecure = Read-Host '백업 암호' -AsSecureString
+$backupPlain = [Net.NetworkCredential]::new('', $backupSecure).Password
+try {
+  $backupPlain | node --input-type=module -e 'import { readFileSync } from "node:fs"; import { Entry } from "@napi-rs/keyring"; const pass=readFileSync(0,"utf8").replace(/\r?\n$/,""); if(pass.length<12) process.exit(1); new Entry("planningtool-backup","archive").setPassword(pass);'
+} finally {
+  Remove-Variable backupPlain, backupSecure
+}
+```
 
 ### 5.3 복구 (새 프로젝트로)
 
 1. 새 Free 프로젝트 생성(서울 리전) → 2.2절 대시보드 설정.
-2. `.env.local`의 `SUPABASE_DB_URL`을 새 프로젝트로 바꾸고 `npm run db:push`.
+2. `.env.local`의 `SUPABASE_DB_URL`을 새 프로젝트로 바꾸고 `npm run db:push`. 원격 연결은 기본 CA 또는 `SUPABASE_DB_CA`로 검증한다.
 3. `RESTORE_DB_URL`에 새 프로젝트 접속 문자열을 넣고 `node scripts/restore-db.mjs <백업 폴더>` (빈 DB에만 복구, 한 트랜잭션).
 4. `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`를 새 프로젝트로 바꾸고 `RESTORE_USER_*`에 복구된 관리자 계정을 넣은 뒤 `node scripts/restore-storage.mjs <백업 폴더>`.
 5. Edge Function 배포, 새 URL·키로 설치 파일을 다시 빌드해 배포. 팀원은 기존 비밀번호로 로그인한다.
@@ -155,8 +178,12 @@ Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이
 
 - 앱·설치 파일에 들어가는 값은 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` 둘뿐이다 (공개 값).
 - secret/service_role 키는 **어디에도 두지 않는다** (Edge Function은 Supabase가 주입한 값을 쓴다). `npm run build`가 빌드 전후로 검사한다.
-- DB 비밀번호(`SUPABASE_DB_URL`)와 백업 값은 운영 PC의 `.env.local` 또는 Windows 자격 증명 관리자에만 둔다.
+- DB 연결 설정은 운영 PC에서만 관리한다. 백업 암호는 Windows 자격 증명 관리자에 별도로 등록한다.
 - 앱의 로그인 세션은 Windows 자격 증명 관리자에 저장된다 (항목 이름 `PlanningTool`). 로그아웃하면 지워지고, 그 사용자의 첨부 캐시도 지워진다.
+
+### AI 편집 브리지
+
+AI 계정은 일반 가입 흐름에서 신청한 뒤 관리자가 **AI 초안 작성자**로 승인하고 활성 작성자나 관리자를 위임자로 지정합니다. Windows에서 저장소를 체크아웃하고 `npm ci`를 실행한 뒤 `node tools/ai-bridge/cli.mjs login --url <프로젝트 URL> --key <공개 키>`로 로그인합니다. `claude mcp add` 또는 `codex mcp add`로 `tools/ai-bridge/mcp.mjs`의 절대 경로를 등록합니다. [AI 브리지 등록 명령과 사용법](tools/ai-bridge/README.md)
 
 ## 7. 문제 해결
 
@@ -164,6 +191,6 @@ Free 프로젝트는 7일 동안 요청이 없으면 일시 정지된다. 앱이
 | --- | --- |
 | 가입 시 "확인 메일" 관련 오류 | 2.2절 1번 Confirm email 끄기 |
 | 비밀번호 재설정 버튼 오류 | 2.2절 3번 Edge Function 배포 |
-| "새 버전이 필요합니다" | 공유 드라이브의 최신 설치 파일로 덮어 설치 |
+| "새 버전이 필요합니다" | [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)의 최신 설치 파일로 업데이트 |
 | "서버에 연결할 수 없습니다" | 네트워크 확인, 대시보드에서 프로젝트가 일시 정지됐는지 확인(Restore) |
 | `npm run db:push`가 접속 실패 | `SUPABASE_DB_URL`이 Session pooler(5432) URI인지, 비밀번호가 맞는지 |

@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router';
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { GripVertical } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useBuilds, useCategories, useRefresh, useUnassigned } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -7,6 +11,7 @@ import { recentMark } from '../lib/format';
 import type { Build, BuildItem, Category } from '../lib/types';
 import { DisciplineDot, useAsk, useRun } from './ui';
 import { canWriteBuild } from '../lib/perm';
+import { TreeBadgeSlot } from './TreeBadgeProvider';
 
 function loadOpen(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem('sidebar-open') ?? '{}'); } catch { return {}; }
@@ -61,18 +66,28 @@ export function Sidebar() {
     refresh();
   };
 
+  const reorderCats = async (buildId: number, ids: number[]) => {
+    const r = await run(() => rpc('reorder_categories', { p_build_id: buildId, p_ids: ids }));
+    if (r !== undefined) refresh();
+  };
+
+  const reorderItems = async (buildId: number, categoryId: number | null, ids: number[]) => {
+    const r = await run(() => rpc('reorder_items', { p_build_id: buildId, p_category_id: categoryId, p_ids: ids }));
+    if (r !== undefined) refresh();
+  };
+
   return (
-    <nav className="sidebar">
-      <NavLink to="/" end>홈</NavLink>
-      <NavLink to="/history">변경 이력</NavLink>
+    <nav className="sidebar" aria-label="계층 탐색">
       <NavLink to="/unassigned">미배정 {unassigned.data && unassigned.data.length > 0 && <span className="count">{unassigned.data.length}</span>}</NavLink>
       <NavLink to="/docs">기획서 라이브러리</NavLink>
       <NavLink to="/builds">빌드 관리</NavLink>
+      <NavLink to="/issues">이슈 보드</NavLink>
       <div className="side-sep">빌드</div>
       <div className="tree">
         {(builds.data ?? []).filter((b) => b.status !== 'archived').map((b, idx) => (
           <BuildNode key={b.id} b={b} data={byBuild.get(b.id)} open={open[`b${b.id}`] ?? idx < 2}
-            isOpen={(k, d) => open[k] ?? d} toggle={toggle} canEdit={canWriteBuild(b, canEdit, isAdmin)} move={move} />
+            isOpen={(k, d) => open[k] ?? d} toggle={toggle} canEdit={canWriteBuild(b, canEdit, isAdmin)}
+            move={move} reorderCats={reorderCats} reorderItems={reorderItems} />
         ))}
       </div>
       {canEdit && <button className="side-add" onClick={newBuild}>+ 빌드</button>}
@@ -80,45 +95,57 @@ export function Sidebar() {
   );
 }
 
-function BuildNode({ b, data, open, isOpen, toggle, canEdit, move }: {
+function BuildNode({ b, data, open, isOpen, toggle, canEdit, move, reorderCats, reorderItems }: {
   b: Build; data?: { cats: Category[]; items: BuildItem[] }; open: boolean;
   isOpen: (k: string, def: boolean) => boolean; toggle: (k: string, def: boolean) => void; canEdit: boolean;
   move: (fn: 'move_item' | 'move_category', id: number, dir: 'up' | 'down') => void;
+  reorderCats: (buildId: number, ids: number[]) => void;
+  reorderItems: (buildId: number, categoryId: number | null, ids: number[]) => void;
 }) {
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const cats = [...(data?.cats ?? [])].sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
   const items = data?.items ?? [];
-  const loose = items.filter((i) => !i.category_id);
+  const loose = items.filter((i) => !i.category_id).sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
+
+  const onCatDrag = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = cats.findIndex((c) => `sc:${c.id}` === active.id);
+    const newIdx = cats.findIndex((c) => `sc:${c.id}` === over.id);
+    if (oldIdx < 0 || newIdx < 0) return;
+    reorderCats(b.id, arrayMove(cats, oldIdx, newIdx).map((c) => c.id));
+  };
+
   return (
     <div className="tnode">
       <div className="trow build-row">
         <button className="caret" onClick={() => toggle(`b${b.id}`, open)}>{open ? '▾' : '▸'}</button>
         <NavLink to={`/builds/${b.id}`} className="tlabel">Build {b.name}</NavLink>
+        <TreeBadgeSlot kind="build" id={b.id} />
         <span className={`sdot bs-${b.status}`} title={b.status} />
       </div>
       {open && (
         <div className="tchildren">
-          {cats.map((c, ci) => {
-            const key = `c${c.id}`;
-            const co = isOpen(key, true);
-            const its = items.filter((i) => i.category_id === c.id).sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
-            return (
-              <div key={c.id} className="tnode">
-                <div className="trow cat-row">
-                  <button className="caret" onClick={() => toggle(key, true)}>{co ? '▾' : '▸'}</button>
-                  <NavLink to={`/builds/${b.id}/categories/${c.id}`} className="tlabel">{c.name}</NavLink>
-                  {canEdit && <span className="arrows">
-                    <button disabled={ci === 0} onClick={() => move('move_category', c.id, 'up')}>↑</button>
-                    <button disabled={ci === cats.length - 1} onClick={() => move('move_category', c.id, 'down')}>↓</button>
-                  </span>}
-                </div>
-                {co && <div className="tchildren">{its.map((i, ii) => <ItemRow key={i.id} i={i} canEdit={canEdit} first={ii === 0} last={ii === its.length - 1} move={move} />)}</div>}
-              </div>
-            );
-          })}
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onCatDrag}>
+            <SortableContext items={cats.map((c) => `sc:${c.id}`)} strategy={verticalListSortingStrategy}>
+              {cats.map((c, ci) => {
+                const key = `c${c.id}`;
+                const co = isOpen(key, true);
+                const its = items.filter((i) => i.category_id === c.id).sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
+                return (
+                  <SortableCategoryRow
+                    key={c.id} b={b} c={c} ci={ci} total={cats.length} open={co}
+                    toggle={() => toggle(key, true)} items={its} canEdit={canEdit}
+                    move={move} reorderItems={(ids) => reorderItems(b.id, c.id, ids)}
+                  />
+                );
+              })}
+            </SortableContext>
+          </DndContext>
           {loose.length > 0 && (
             <div className="tnode">
               <div className="trow cat-row muted"><span className="caret" />카테고리 없음</div>
-              <div className="tchildren">{loose.map((i, ii) => <ItemRow key={i.id} i={i} canEdit={canEdit} first={ii === 0} last={ii === loose.length - 1} move={move} />)}</div>
+              <SortableItemsList items={loose} canEdit={canEdit} move={move} reorder={(ids) => reorderItems(b.id, null, ids)} />
             </div>
           )}
           {cats.length === 0 && items.length === 0 && <div className="trow muted small">항목 없음</div>}
@@ -128,15 +155,77 @@ function BuildNode({ b, data, open, isOpen, toggle, canEdit, move }: {
   );
 }
 
+function SortableCategoryRow({ b, c, ci, total, open, toggle, items, canEdit, move, reorderItems }: {
+  b: Build; c: Category; ci: number; total: number; open: boolean; toggle: () => void;
+  items: BuildItem[]; canEdit: boolean;
+  move: (fn: 'move_item' | 'move_category', id: number, dir: 'up' | 'down') => void;
+  reorderItems: (ids: number[]) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `sc:${c.id}`, disabled: !canEdit });
+  const style = { transform: CSS.Transform.toString(transform), transition };
+  return (
+    <div ref={setNodeRef} style={style} className="tnode">
+      <div className="trow cat-row">
+        {canEdit && (
+          <button type="button" className="b-drag-handle" aria-label={`${c.name} 이동`} {...attributes} {...listeners}>
+            <GripVertical size={12} />
+          </button>
+        )}
+        <button className="caret" onClick={toggle}>{open ? '▾' : '▸'}</button>
+        <NavLink to={`/builds/${b.id}/categories/${c.id}`} className="tlabel">{c.name}</NavLink>
+        <TreeBadgeSlot kind="category" id={c.id} />
+        {canEdit && <span className="arrows">
+          <button disabled={ci === 0} onClick={() => move('move_category', c.id, 'up')}>↑</button>
+          <button disabled={ci === total - 1} onClick={() => move('move_category', c.id, 'down')}>↓</button>
+        </span>}
+      </div>
+      {open && <SortableItemsList items={items} canEdit={canEdit} move={move} reorder={reorderItems} />}
+    </div>
+  );
+}
+
+function SortableItemsList({ items, canEdit, move, reorder }: {
+  items: BuildItem[]; canEdit: boolean;
+  move: (fn: 'move_item' | 'move_category', id: number, dir: 'up' | 'down') => void;
+  reorder: (ids: number[]) => void;
+}) {
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const oldIdx = items.findIndex((i) => `si:${i.id}` === active.id);
+    const newIdx = items.findIndex((i) => `si:${i.id}` === over.id);
+    if (oldIdx < 0 || newIdx < 0) return;
+    reorder(arrayMove(items, oldIdx, newIdx).map((i) => i.id));
+  };
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={items.map((i) => `si:${i.id}`)} strategy={verticalListSortingStrategy}>
+        <div className="tchildren">
+          {items.map((i, ii) => <ItemRow key={i.id} i={i} canEdit={canEdit} first={ii === 0} last={ii === items.length - 1} move={move} />)}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
 function ItemRow({ i, canEdit, first, last, move }: {
   i: BuildItem; canEdit: boolean; first: boolean; last: boolean;
   move: (fn: 'move_item' | 'move_category', id: number, dir: 'up' | 'down') => void;
 }) {
+  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `si:${i.id}`, disabled: !canEdit });
+  const style = { transform: CSS.Transform.toString(transform), transition };
   const mark = recentMark(i.created_at, i.updated_at);
   return (
-    <div className={`trow item-row st-${i.status}`}>
+    <div ref={setNodeRef} style={style} className={`trow item-row st-${i.status}`}>
+      {canEdit && (
+        <button type="button" className="b-drag-handle" aria-label={`${i.title} 이동`} {...attributes} {...listeners}>
+          <GripVertical size={11} />
+        </button>
+      )}
       <DisciplineDot d={i.discipline} />
       <NavLink to={`/items/${i.id}`} className="tlabel" title={i.title}>{i.pinned_title ?? i.title}</NavLink>
+      <TreeBadgeSlot kind="item" id={i.id} />
       {i.pinned_version_no ? <span className="vmini">v{i.pinned_version_no}</span> : <span className="vmini none">–</span>}
       {i.is_outdated && <span className="vmini new" title={`최신 확정 v${i.latest_version_no}`}>↑</span>}
       {mark && <span className={`mark m-${mark}`}>{mark}</span>}

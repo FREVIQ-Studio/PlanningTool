@@ -12,6 +12,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
+import { openRemotePg } from './lib/pg.mjs';
+import { BACKUP_TABLES } from './backup-tables.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = join(root, 'supabase', 'migrations');
@@ -32,7 +34,7 @@ function tapLinesFromResults(results) {
       for (const v of Object.values(row)) {
         if (typeof v !== 'string') continue;
         for (const line of v.split('\n')) {
-          if (/^(not ok|ok|1\.\.|#|\s+#)/.test(line)) lines.push(line);
+          if (/^(?:(?:not ok|ok)\s+\d+\b|1\.\.|#|\s+#)/.test(line)) lines.push(line);
         }
       }
     }
@@ -65,9 +67,7 @@ async function makeRemote() {
   if (!env.SUPABASE_DB_URL) {
     throw new Error('.env.local에 SUPABASE_DB_URL이 없습니다. .env.example을 참고하세요.');
   }
-  const pg = (await import('pg')).default;
-  const client = new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
-  await client.connect();
+  const client = await openRemotePg(env);
   return {
     exec: async (sql) => {
       const r = await client.query(sql);
@@ -91,6 +91,14 @@ for (const f of testFiles) {
     await db.exec('begin;');
     if (mode === 'remote') await db.exec('create extension if not exists pgtap with schema extensions;');
     await db.exec(helpers);
+    if (f.startsWith('15_backup_tables')) {
+      const qualified = BACKUP_TABLES.map((name, index) => {
+        if (!/^[a-z][a-z_]*\.[a-z][a-z0-9_]*$/.test(name)) throw new Error('잘못된 백업 테이블 이름');
+        return `('${name}', ${index})`;
+      }).join(', ');
+      await db.exec(`create temp table backup_table_order (qualified text primary key, ordinal int);
+        insert into backup_table_order values ${qualified};`);
+    }
     lines = tapLinesFromResults(await db.exec(body));
   } catch (e) {
     error = e;

@@ -9,5 +9,6 @@ src-tauri/gen/schemas/
 supabase/.temp/
 supabase/.branches/
 backups/
+.certs/
 *.log
 .DS_Store

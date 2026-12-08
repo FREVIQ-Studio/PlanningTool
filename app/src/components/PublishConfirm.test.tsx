@@ -1,0 +1,28 @@
+import { renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../lib/api';
+import { usePublishConfirm } from './PublishConfirm';
+
+const { ask, refresh, rpc, toast } = vi.hoisted(() => ({ ask: vi.fn(), refresh: vi.fn(), rpc: vi.fn(), toast: vi.fn() }));
+vi.mock('./ui', () => ({ useAsk: () => ask, useToast: () => toast }));
+vi.mock('../lib/queries', () => ({ useRefresh: () => refresh }));
+vi.mock('../lib/api', async (getActual) => ({ ...(await getActual<typeof import('../lib/api')>()), rpc }));
+afterEach(() => vi.resetAllMocks());
+
+it('대화상자에서 보고 있던 리비전을 고정하고 PT409에는 다시 조회한다', async () => {
+  ask.mockResolvedValueOnce({ reason: '검토 완료' });
+  rpc.mockRejectedValueOnce(new ApiError('새 초안이 있습니다.', 'PT409', { head_rev_no: 3 }));
+  const { result } = renderHook(() => usePublishConfirm());
+  expect(await result.current({ docId: 7, revNo: 2, nextVersion: 1 })).toBe(false);
+  expect(rpc).toHaveBeenCalledWith('publish_document', { p_id: 7, p_rev_no: 2, p_publish_note: '검토 완료' });
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith('새 초안이 있습니다.', 'err');
+});
+
+it('AI 초안은 비교 확인 후에만 확정할 수 있다', async () => {
+  ask.mockResolvedValueOnce({ reason: '검토 완료', compared: false });
+  const { result } = renderHook(() => usePublishConfirm());
+  expect(await result.current({ docId: 7, revNo: 2, nextVersion: 1, ai: true })).toBe(false);
+  expect(ask.mock.calls[0][0].fields).toContainEqual(expect.objectContaining({ name: 'compared', required: true }));
+  expect(rpc).not.toHaveBeenCalled();
+});

@@ -1,27 +1,42 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { useBuilds, useCategories, useChangeLog, useDocuments, useItem, useRefresh, useRevision, useRevisionByVersion, useRevisionList } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, KIND, fmtDateTime } from '../lib/format';
 import { canWriteBuild } from '../lib/perm';
-import { shareText } from '../lib/shareCode';
+import { shareCode, shareText } from '../lib/shareCode';
 import type { ItemStatus } from '../lib/types';
 import { BuildStatusBadge, DisciplineBadge, ErrorBox, ItemStatusBadge, Loading, Modal, VersionBadge, useAsk, useReason, useRun, useToast } from '../components/ui';
 import { RevisionBody } from '../components/RevisionBody';
+import { ItemExtrasB } from '../components/ItemExtrasB';
 import { ChangeList } from './HistoryPage';
+import { Acknowledgment } from '../components/laneA/Acknowledgment';
+import { CommentThreads } from '../components/laneA/CommentThreads';
+import { ItemExternalLink } from '../components/laneA/ItemExternalLink';
+import { Button, PillTabs } from '../components/ui/index';
 
 export function ItemPage() {
   const { id, ver } = useParams();
   const itemId = Number(id);
   const sharedVer = ver ? Number(ver) : undefined;
+  const [sp, setSp] = useSearchParams();
+  const sharedDoc = sp.get('doc') ? Number(sp.get('doc')) : undefined; // 공유 당시 연결 문서 (DESIGN-v2 B6)
   const item = useItem(itemId);
   const builds = useBuilds();
   const cats = useCategories();
-  const { canEdit, isAdmin } = useAuth();
+  const { canEdit, isAdmin, profile } = useAuth();
   const i = item.data;
   const pinned = useRevision(i?.pinned_revision_id);
-  const shared = useRevisionByVersion(i?.document_id ?? 0, sharedVer && i?.document_id ? sharedVer : undefined);
+  const sources = useQuery({
+    queryKey: ['item-doc-history', itemId],
+    enabled: !!sharedVer && !sharedDoc && !!i,
+    queryFn: () => rpc<{ document_id: number; title: string }[]>('item_doc_history', { p_item_id: itemId }),
+  });
+  const candidates = sources.data ?? [];
+  const sharedDocId = sharedDoc ?? (candidates.length === 1 ? candidates[0].document_id : 0);
+  const shared = useRevisionByVersion(sharedDocId, sharedVer && sharedDocId ? sharedVer : undefined);
   const log = useChangeLog({ entity: ['item', String(itemId)] });
   const [tab, setTab] = useState<'doc' | 'history'>('doc');
   const [linking, setLinking] = useState(false);
@@ -40,6 +55,7 @@ export function ItemPage() {
   const active = i.status === 'todo' || i.status === 'in_progress';
   const showRev = sharedVer ? shared.data : pinned.data;
   const bcats = (cats.data ?? []).filter((c) => c.build_id === i.build_id);
+  const otherDoc = !!sharedVer && !!sharedDocId && sharedDocId !== i.document_id;
 
   const repinLatest = async () => {
     const r = await reason(`최신 확정본 v${i.latest_version_no}로 갱신`, <>이 항목의 고정 버전을 v{i.pinned_version_no} → v{i.latest_version_no}로 바꿉니다. 변경 내용은 [비교]로 확인할 수 있습니다.</>, '갱신 사유');
@@ -99,7 +115,7 @@ export function ItemPage() {
   };
 
   return (
-    <div className="page">
+    <div className="page a-item-page">
       <div className="crumbs">
         {i.build_id ? <><Link to={`/builds/${i.build_id}`}>Build {i.build_name}</Link> › {i.category_id ? <Link to={`/builds/${i.build_id}/categories/${i.category_id}`}>{i.category_name}</Link> : '카테고리 없음'}</> : <Link to="/unassigned">미배정</Link>}
         {' › '}{i.title}
@@ -140,11 +156,22 @@ export function ItemPage() {
       </div>
 
       <div className="pinbox">
-        {i.document_id ? (
+        {i.document_id || sharedVer ? (
           <>
             <div className="pin-line">
               {sharedVer ? (
-                <>공유된 버전 <VersionBadge v={sharedVer} /> 을 보고 있습니다. 현재 이 항목은 {i.pinned_version_no ? <Link to={`/items/${i.id}`}>v{i.pinned_version_no} 고정</Link> : '고정 버전 없음'}.</>
+                <>{sharedDocId ? <>공유본 <Link to={`/docs/${sharedDocId}/v/${sharedVer}`}>DOC-{sharedDocId}</Link> <VersionBadge v={sharedVer} /></> :
+                  <>공유본 <VersionBadge v={sharedVer} />
+                    {candidates.length > 1 && <label className="field">공유 당시 기획서
+                      <select value="" onChange={(event) => setSp({ doc: event.target.value })}>
+                        <option value="" disabled>이력에서 선택</option>
+                        {candidates.map((candidate) => <option key={candidate.document_id} value={candidate.document_id}>DOC-{candidate.document_id} {candidate.title}</option>)}
+                      </select>
+                    </label>}
+                  </>}
+                  {otherDoc && <div className="warn-text">공유본 출처는 DOC-{sharedDocId}입니다. 현재 연결: {i.document_id ? `DOC-${i.document_id}` : '없음'}.</div>}
+                  {i.pinned_version_no != null && <> · <Link to={`/items/${i.id}`}>현재 고정 v{i.pinned_version_no}</Link></>}
+                </>
               ) : i.pinned_revision_id ? (
                 <>확정 <VersionBadge v={i.pinned_version_no} /> {pinned.data && <span className="muted">· {fmtDateTime(pinned.data.published_at)}{pinned.data.publish_note && ` · ${pinned.data.publish_note}`}</span>}</>
               ) : (
@@ -158,28 +185,40 @@ export function ItemPage() {
               </div>
             )}
             <div className="row gap wrap">
-              <button onClick={() => { navigator.clipboard.writeText(shareText(i.pinned_title ?? i.title, { kind: 'item', id: i.id, version: sharedVer ?? i.pinned_version_no ?? undefined })); toast('공유 코드를 복사했습니다.'); }}>
-                코드 복사 ITEM-{i.id}{(sharedVer ?? i.pinned_version_no) ? `@v${sharedVer ?? i.pinned_version_no}` : ''}
-              </button>
-              <Link className="btn" to={`/docs/${i.document_id}`}>원본 기획서 DOC-{i.document_id}</Link>
-              <Link className="btn" to={`/docs/${i.document_id}/revisions`}>리비전</Link>
-              {writable && active && <button onClick={() => setPinPick(true)}>다른 버전 고정</button>}
-              {writable && active && <button onClick={unlinkDoc}>연결 해제</button>}
+              {(!sharedVer || sharedDocId > 0) && (() => {
+                const t = { kind: 'item' as const, id: i.id, version: sharedVer ?? i.pinned_version_no ?? undefined, docId: sharedVer ? sharedDocId : i.document_id ?? undefined };
+                return <button onClick={() => { navigator.clipboard.writeText(shareText(i.pinned_title ?? i.title, t)); toast('공유 코드를 복사했습니다.'); }}>코드 복사 {shareCode(t)}</button>;
+              })()}
+              {i.document_id && <>
+                <Link className="btn" to={`/docs/${i.document_id}`}>원본 기획서 DOC-{i.document_id}</Link>
+                <Link className="btn" to={`/docs/${i.document_id}/revisions`}>리비전</Link>
+                {writable && active && <button onClick={() => setPinPick(true)}>다른 버전 고정</button>}
+                {writable && active && <button onClick={unlinkDoc}>연결 해제</button>}
+              </>}
             </div>
           </>
         ) : (
           <div className="pin-line">기획서가 연결되지 않았습니다. {writable && active && <button className="primary" onClick={() => setLinking(true)}>기획서 연결</button>}</div>
         )}
       </div>
+      <ItemExtrasB item={i} />
 
-      <div className="tabs">
-        <button className={tab === 'doc' ? 'on' : ''} onClick={() => setTab('doc')}>기획서 (고정 버전)</button>
-        <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>이 항목 이력</button>
-      </div>
-      {tab === 'doc' && (showRev ? (
-        <RevisionBody title={showRev.title} content={showRev.content} />
-      ) : i.document_id && (i.pinned_revision_id || sharedVer) ? <Loading /> : <div className="empty">표시할 고정 버전이 없습니다.</div>)}
+      {profile && <div className="a-item-extras">
+        {!sharedVer && showRev && i.pinned_revision_id && <Acknowledgment itemId={i.id} revisionId={i.pinned_revision_id} />}
+        <ItemExternalLink itemId={i.id} writable={writable && i.status !== 'carried_over'} />
+      </div>}
+      <PillTabs label="항목 보기">
+        <Button aria-pressed={tab === 'doc'} onClick={() => setTab('doc')}>기획서 (고정 버전)</Button>
+        <Button aria-pressed={tab === 'history'} onClick={() => setTab('history')}>이 항목 이력</Button>
+      </PillTabs>
+      {tab === 'doc' && (showRev ? <RevisionBody title={showRev.title} content={showRev.content} />
+        : sharedVer && (sources.isLoading || shared.isLoading) || !sharedVer && pinned.isLoading ? <Loading />
+        : sharedVer && shared.isError ? <ErrorBox error={`공유된 버전(DOC-${sharedDocId} v${sharedVer})을 찾을 수 없습니다.`} />
+        : sources.isError ? <ErrorBox error={sources.error} />
+        : sharedVer && candidates.length > 1 ? <div className="empty">출처 기획서를 선택하세요.</div>
+        : <div className="empty">{sharedVer ? '공유 당시 연결을 찾을 수 없습니다.' : '표시할 고정 버전이 없습니다.'}</div>)}
       {tab === 'history' && <ChangeList rows={log.data ?? []} />}
+      {profile && <CommentThreads key={i.id} target="item" id={i.id} owner={i.created_by} />}
 
       {linking && <LinkDocDialog itemId={i.id} onClose={() => setLinking(false)} />}
       {pinPick && i.document_id && <PinPickDialog itemId={i.id} docId={i.document_id} current={i.pinned_revision_id} onClose={() => setPinPick(false)} />}

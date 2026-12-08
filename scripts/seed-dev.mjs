@@ -7,7 +7,7 @@
 // - 예시 데이터는 모두 실제 RPC로 만든다(권한·이력·버전 규칙을 그대로 거침).
 // - 비밀번호는 .env.local의 DEV_SEED_PASSWORD, 가입 코드는 DEV_SIGNUP_CODE. 값은 출력하지 않는다.
 // - 이미 빌드나 기획서가 있으면 아무것도 하지 않는다 (예시 데이터를 두 번 넣지 않게).
-import pg from 'pg';
+import { openRemotePg } from './lib/pg.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -35,8 +35,7 @@ export const SEED_USERS = [
   { key: 'wait', email: 'pending@planningtool.test', name: '정대기', role: null, discipline: 'art3d' },
 ];
 
-const db = new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
-await db.connect();
+const db = await openRemotePg(env);
 const uid = {};
 
 async function q(sql, params = []) {

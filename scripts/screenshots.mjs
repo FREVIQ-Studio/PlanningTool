@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
+import { openRemotePg } from './lib/pg.mjs';
 import { loadEnv } from './lib/env.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,8 +23,7 @@ const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C
 if (!EDGE) { console.error('Microsoft Edge를 찾을 수 없습니다.'); process.exit(1); }
 
 // 캡처할 대상 id (시드 데이터)
-const db = new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
-await db.connect();
+const db = await openRemotePg(env);
 const one = async (sql) => (await db.query(sql)).rows[0]?.id;
 const ids = {
   b1: await one(`select id from public.builds where name = '0.0.1'`),

@@ -1,103 +1,153 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
+import { Archive, BookOpen, ChevronLeft, ChevronRight, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
-import { ROLE } from '../lib/format';
+import { fmtDateTime, hasNewerVersion } from '../lib/format';
+import { offlineState, onOfflineState } from '../lib/offline';
 import { listenDeepLinks } from '../lib/native';
 import { parseShareCode, targetPath } from '../lib/shareCode';
 import { Sidebar } from './Sidebar';
+import { TreeBadgeProvider } from './TreeBadgeProvider';
 import { CommandPalette } from './CommandPalette';
-import { useToast } from './ui';
+import { useAsk, useToast } from './ui';
+import { Avatar, Button, IconButton, Menu, PillTabs, ThemeToggle } from './ui/index';
+import { laneANav, NotificationSlot, useTreeBadgeRenderer } from '../nav/laneA';
+import { boardTab, laneBNav } from '../nav/laneB';
 import logo from '../assets/logo.svg';
 
+const areas = [
+  { to: '/', label: '홈', Icon: House, short: '홈' },
+  { to: '/builds', label: '빌드', Icon: Layers3, short: '빌드' },
+  { to: '/docs', label: '기획서', Icon: BookOpen, short: '문서' },
+  { to: boardTab.to, label: '보드', Icon: FolderKanban, short: '보드', disabled: !boardTab.enabled },
+  { to: '/history', label: '이력', Icon: Clock3, short: '이력' },
+];
+
 export function Layout() {
-  const { profile, meta, isAdmin, outdated, version, signOut } = useAuth();
+  const { profile, meta, isAdminRole, outdated, version, signOut, offline, sync, canEdit } = useAuth();
   const refresh = useRefresh();
   const nav = useNavigate();
+  const location = useLocation();
   const toast = useToast();
+  const ask = useAsk();
+  const treeBadges = useTreeBadgeRenderer();
   const [palette, setPalette] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [online, setOnline] = useState(navigator.onLine);
-
+  const offlineSince = useSyncExternalStore(onOfflineState, offlineState);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('ui-panel') ?? '{}') ?? {}; } catch { return {}; }
+  });
+  const area = location.pathname.split('/')[1];
+  const panel = area === 'builds' || area === 'items' ? 'builds' : area === 'docs' ? 'docs' : area === 'issues' ? 'board' : null;
+  const panelOpen = !!panel && !collapsed[panel];
+  const togglePanel = () => {
+    if (!panel) return;
+    const next = { ...collapsed, [panel]: panelOpen };
+    setCollapsed(next);
+    try { localStorage.setItem('ui-panel', JSON.stringify(next)); } catch { /* 현재 창에 적용 */ }
+  };
   const badges = useQuery({
     queryKey: ['admin-badges'],
-    enabled: isAdmin,
+    enabled: isAdminRole,
     queryFn: () => rpc<{ pending_users: number; last_backup_at: string | null; signup_code_set: boolean }>('get_admin_badges'),
-    refetchInterval: 120_000,
   });
-  // 접속 확인 (오프라인 표시)
-  useQuery({
-    queryKey: ['ping'],
-    queryFn: async () => {
-      try { await rpc('ping'); setOnline(true); } catch { setOnline(false); }
-      return Date.now();
-    },
-    refetchInterval: 60_000,
-  });
+  const pending = badges.data?.pending_users ?? 0;
+  const backup = badges.data?.last_backup_at;
+  const backupLate = badges.data && (!backup || Date.now() - Date.parse(backup) >= 3 * 86_400_000);
+  const usage = sync?.usage_level;
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); }
-      if (e.key === 'F5') { e.preventDefault(); refresh(); }
+    const key = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPalette(true);
+      } else if (event.ctrlKey && /^[1-5]$/.test(event.key)) {
+        event.preventDefault();
+        const tab = areas[Number(event.key) - 1];
+        if (!tab.disabled) nav(tab.to);
+      } else if (event.key === 'F5') {
+        event.preventDefault();
+        void refresh();
+      }
     };
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('keydown', k);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => { window.removeEventListener('keydown', k); window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, [refresh]);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [nav, refresh]);
 
   useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
     listenDeepLinks((code) => {
-      const t = parseShareCode(code);
-      if (t) nav(targetPath(t)); else toast(`열 수 없는 코드입니다: ${code}`, 'err');
-    }).catch(() => {});
+      const target = parseShareCode(code);
+      if (target) nav(targetPath(target)); else toast(`열 수 없는 코드입니다: ${code}`, 'err');
+    }).then((unsubscribe) => { if (gone) unsubscribe?.(); else stop = unsubscribe; }).catch(() => {});
+    return () => { gone = true; stop?.(); };
   }, [nav, toast]);
 
-  const pending = badges.data?.pending_users ?? 0;
+  const confirmSignOut = async () => {
+    const uid = profile?.id;
+    let drafts = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(`draft:${uid}:`)) drafts++;
+    } catch { /* 저장소가 없으면 건너뛴다 */ }
+    if (drafts && !await ask({ title: '로그아웃', message: `저장하지 않은 편집 임시 내용이 ${drafts}건 있습니다. 다시 로그인하면 편집 화면에서 불러올 수 있습니다.`, confirm: '로그아웃' })) return;
+    await signOut();
+  };
 
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? '기획툴'}</span></NavLink>
-        <button className="search-trigger" onClick={() => setPalette(true)}>
-          <span>검색 / 코드로 열기</span><kbd>Ctrl K</kbd>
-        </button>
-        <div className="topbar-right">
-          <button className="icon" title="새로 고침 (F5)" onClick={() => { refresh(); toast('새로 고쳤습니다.'); }}>↻</button>
-          <div className="usermenu">
-            <button className="user-btn" onClick={() => setMenu(!menu)}>
-              {profile?.display_name} <small>({profile ? ROLE[profile.role] : ''})</small> ▾
-            </button>
-            {menu && (
-              <div className="menu" onMouseLeave={() => setMenu(false)}>
-                <NavLink to="/me" onClick={() => setMenu(false)}>내 정보</NavLink>
-                {isAdmin && <NavLink to="/admin/users" onClick={() => setMenu(false)}>사용자 관리{pending > 0 && ` (${pending})`}</NavLink>}
-                {isAdmin && <NavLink to="/admin/ops" onClick={() => setMenu(false)}>운영</NavLink>}
-                <button onClick={() => { setMenu(false); signOut(); }}>로그아웃</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
-      {!online && <div className="banner warn">서버에 연결할 수 없습니다. 네트워크를 확인하세요. 편집 중인 내용은 이 PC에 임시 저장됩니다.</div>}
-      {outdated && (
-        <div className="banner err">
-          새 버전이 필요합니다 (현재 {version}, 최소 {meta?.min_app_version}). 읽기만 할 수 있습니다. 설치 파일 위치: {meta?.download_note}
-        </div>
-      )}
-      {isAdmin && pending > 0 && (
-        <div className="banner info">승인 대기 중인 가입자가 {pending}명 있습니다. <NavLink to="/admin/users">사용자 관리</NavLink></div>
-      )}
-      <div className="body">
-        <Sidebar />
-        <main className="content"><Outlet /></main>
+  return <div className="shell">
+    <header className="shell-topbar">
+      <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? '기획툴'}</span></NavLink>
+      <PillTabs label="주요 화면">
+        {areas.map(({ to, label, short, Icon, disabled }, index) => disabled
+          ? <span key={to} className="shell-tab" aria-disabled="true" title="보드 준비 중"><Icon size={15} /><span>{label}</span></span>
+          : <NavLink to={to} key={to} end={to === '/'} className="shell-tab" aria-keyshortcuts={`Control+${index + 1}`} title={label}>
+              <Icon size={15} /><span className="shell-tab-label">{label}</span><span className="shell-tab-short">{short}</span>
+            </NavLink>)}
+      </PillTabs>
+      <Menu label="화면 더보기"><div className="shell-mobile-tabs">{areas.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}</div></Menu>
+      <div className="shell-top-tools">
+        <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span><kbd>Ctrl K</kbd></Button>
+        <IconButton label="새로 고침 (F5)" onClick={() => void refresh()}><RefreshCw size={17} /></IconButton>
+        <ThemeToggle />
+        <NotificationSlot unread={sync?.unread_notifications ?? 0} />
+        <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<Avatar name={profile?.display_name ?? ''} />}>
+          <NavLink to="/me">내 정보</NavLink>
+          {isAdminRole && <><NavLink to="/admin/users">사용자 관리{pending ? ` (${pending})` : ''}</NavLink><NavLink to="/admin/ops">운영</NavLink></>}
+          <Button onClick={confirmSignOut}>로그아웃</Button>
+        </Menu>
       </div>
-      <footer className="statusbar">앱 {version}{meta && meta.latest_app_version !== version && meta.latest_app_version > version ? ` · 최신 ${meta.latest_app_version}` : ''}</footer>
-      {palette && <CommandPalette onClose={() => setPalette(false)} />}
+    </header>
+    <div className="shell-warnings">
+      {(offline || offlineSince !== null) && <div className="banner warn" role="status">
+        {offlineSince ? `오프라인 · ${fmtDateTime(new Date(offlineSince).toISOString())} 기준` : '오프라인 · 인터넷 연결을 확인하세요.'}
+        <span>저장된 자료를 읽을 수 있습니다. 인터넷 연결이 정상이라면 서버 상태를 확인하세요.</span>
+      </div>}
+      {outdated && <div className="banner err" role="status">최소 앱 버전 {meta?.min_app_version}이 필요합니다. 현재 버전 {version}에서는 읽기만 가능합니다. {meta?.download_note}</div>}
+      {isAdminRole && pending > 0 && <div className="banner info">승인 대기 {pending}명 <NavLink to="/admin/users">사용자 관리</NavLink></div>}
+      {isAdminRole && backupLate && <div className="banner warn">최근 3일 동안 전체 백업 기록이 없습니다. <NavLink to="/admin/ops">운영</NavLink></div>}
+      {usage && usage !== 'ok' && (isAdminRole || usage !== 'notice') && <div className="banner warn">사용량 {usage === 'danger' ? '위험 · 관리자만 쓸 수 있습니다.' : usage === 'limit' ? '제한 · 새 첨부 업로드가 제한됩니다.' : '주의 · 남은 공간을 확인하세요.'}</div>}
     </div>
-  );
+    <div className={`shell-body${panelOpen ? ' shell-with-panel' : ''}`}>
+      <nav className="shell-rail" aria-label="빠른 도구">
+        <IconButton label="명령 팔레트 (Ctrl+K)" onClick={() => setPalette(true)}><Search size={19} /></IconButton>
+        <NavLink to="/unassigned" aria-label="미배정" title="미배정"><Archive size={19} /></NavLink>
+        {canEdit && <NavLink to="/docs?create=1" aria-label="새 기획서" title="새 기획서"><Plus size={20} /></NavLink>}
+        {[...laneANav, ...laneBNav].map(({ to, label, Icon }) => <NavLink key={to} to={to} aria-label={label} title={label}><Icon size={19} /></NavLink>)}
+        {panel && <IconButton label={panelOpen ? '계층 패널 접기' : '계층 패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}>
+          {panelOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
+        </IconButton>}
+        <div className="shell-rail-bottom">
+          {isAdminRole && <NavLink to="/admin/ops" aria-label="관리" title="관리"><Settings size={19} /></NavLink>}
+          <NavLink to="/me" aria-label="내 정보" title="내 정보"><Avatar name={profile?.display_name ?? ''} /></NavLink>
+          <IconButton label="로그아웃" onClick={confirmSignOut}><LogOut size={19} /></IconButton>
+        </div>
+      </nav>
+      {panelOpen && <TreeBadgeProvider render={treeBadges}><Sidebar /></TreeBadgeProvider>}
+      <main className="content"><Outlet context={{ openSearch: () => setPalette(true) }} /></main>
+    </div>
+    <footer className="shell-statusbar">앱 {version}{meta && hasNewerVersion(version, meta.latest_app_version) ? ` · 최신 ${meta.latest_app_version}` : ''}</footer>
+    {palette && <CommandPalette onClose={() => setPalette(false)} />}
+  </div>;
 }

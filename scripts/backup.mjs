@@ -1,117 +1,129 @@
-// 자체 백업 (DESIGN 11.4). 운영 PC에서 작업 스케줄러로 매일 실행 + 마이그레이션 배포 직전에 실행.
-//
-//   npm run backup
-//
-// 결과
-//   <BACKUP_DIR>/<YYYYMMDD-HHmm>/db.json.enc   public 전체 + auth.users/identities (AES-256-GCM 암호화)
-//   <BACKUP_DIR>/<YYYYMMDD-HHmm>/manifest.json 테이블별 행 수, 첨부 목록(경로·크기·sha256), 마이그레이션 목록
-//   <BACKUP_DIR>/attachments/<첨부 id>         첨부 미러 (추가만 하고 지우지 않음)
-//
-// 필요한 값 (.env.local, 운영 PC에서는 Windows 자격 증명 관리자 등 안전한 곳에서 주입)
-//   SUPABASE_DB_URL          Session pooler 접속 문자열 (DB 비밀번호 포함)
-//   BACKUP_PASSPHRASE        백업 암호화 비밀번호 (오너 보관). 없으면 실행하지 않는다 — 계정 비밀번호 해시가 들어 있기 때문
-//   BACKUP_USER_EMAIL/PASSWORD  열람자(viewer) 백업 계정. 첨부 내려받기와 record_backup() 호출에 쓴다 (service 키 불필요)
-//   BACKUP_DIR               기본값 ./backups
-//
-// Docker가 필요한 supabase db dump 대신 pg로 직접 읽는다. 복구는 scripts/restore-db.mjs, scripts/restore-storage.mjs.
-import { createCipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+// DB와 Storage의 암호화 백업. 완성된 폴더 이름은 복구 스크립트에 넘길 수 있다.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { loadEnv } from './lib/env.mjs';
-import { PUBLIC_TABLES } from './backup-tables.mjs';
+import { openRemotePg } from './lib/pg.mjs';
+import { BACKUP_TABLES } from './backup-tables.mjs';
+import { archiveCrypto, backupPassword, readArchive, writeArchive } from './lib/backup-crypto.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const env = loadEnv(root);
-const fail = (msg) => { console.error(`백업 실패: ${msg}`); process.exit(1); };
+const backupRoot = resolve(root, env.BACKUP_DIR || 'backups');
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const snapshotName = /^backup-[0-9TZ-]+(?:-dbonly)?$/;
 
-if (!env.SUPABASE_DB_URL) fail('SUPABASE_DB_URL이 없습니다.');
-if (!env.BACKUP_PASSPHRASE || env.BACKUP_PASSPHRASE.length < 12) fail('BACKUP_PASSPHRASE(12자 이상)가 없습니다. 계정 비밀번호 해시가 들어 있어 암호화 없이 저장하지 않습니다.');
-
-const backupRoot = env.BACKUP_DIR ? (isAbsolute(env.BACKUP_DIR) ? env.BACKUP_DIR : join(root, env.BACKUP_DIR)) : join(root, 'backups');
-const now = new Date();
-const pad = (n) => String(n).padStart(2, '0');
-const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-const outDir = join(backupRoot, stamp);
-const mirror = join(backupRoot, 'attachments');
-mkdirSync(outDir, { recursive: true });
-mkdirSync(mirror, { recursive: true });
-
-
-const db = new pg.Client({ connectionString: env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
-await db.connect();
-const manifest = { created_at: now.toISOString(), tables: {}, attachments: [], migrations: [] };
-const dump = { format: 'planningtool-backup-1', created_at: now.toISOString(), auth: {}, public: {}, sequences: {} };
-try {
-  await db.query('begin isolation level repeatable read read only'); // 한 시점의 일관된 스냅샷
-  for (const t of ['users', 'identities']) {
-    const { rows } = await db.query(`select * from auth.${t} order by created_at, id`);
-    dump.auth[t] = rows;
-    manifest.tables[`auth.${t}`] = rows.length;
+function retainSnapshots(password, current) {
+  const folders = readdirSync(backupRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && snapshotName.test(entry.name) && existsSync(join(backupRoot, entry.name, 'manifest.json.enc')))
+    .map((entry) => entry.name).sort().reverse();
+  const monthly = new Map();
+  for (const name of folders) if (!monthly.has(name.slice(7, 14))) monthly.set(name.slice(7, 14), name);
+  const keep = new Set([current, ...folders.slice(0, 30), ...[...monthly.values()].slice(0, 12)]);
+  const retained = [...keep];
+  for (const name of retained) {
+    const source = readArchive(join(backupRoot, name), password).manifest.db_ref;
+    if (source) keep.add(source);
   }
-  for (const t of PUBLIC_TABLES) {
-    const { rows } = await db.query(`select * from public.${t}`);
-    dump.public[t] = rows;
-    manifest.tables[`public.${t}`] = rows.length;
+  for (const name of folders) {
+    const path = resolve(backupRoot, name);
+    if (!keep.has(name) && dirname(path) === backupRoot) rmSync(path, { recursive: true });
   }
-  const seq = await db.query(`select sequencename as name, last_value from pg_sequences where schemaname = 'public'`);
-  for (const s of seq.rows) dump.sequences[s.name] = s.last_value;
-  const objs = await db.query(`select name, metadata->>'size' as size, metadata->>'mimetype' as mime, created_at from storage.objects where bucket_id = 'attachments' order by name`);
-  manifest.storage_objects = objs.rows.length;
+}
+
+async function backup() {
+  const password = await backupPassword();
+  if (process.argv.includes('--check-secret')) { console.log('현재 실행 계정에서 백업 암호 조회 성공'); return; }
+  const dbOnly = process.argv.includes('--db-only');
+  if (!env.BACKUP_USER_EMAIL || !env.BACKUP_USER_PASSWORD) {
+    throw new Error('백업 시각을 기록하려면 BACKUP_USER_EMAIL과 BACKUP_USER_PASSWORD가 필요합니다.');
+  }
+  mkdirSync(backupRoot, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const name = `backup-${stamp}${dbOnly ? '-dbonly' : ''}`;
+  const output = join(backupRoot, name);
+  const partial = output + '.partial';
+  const previousName = readdirSync(backupRoot).filter((file) => snapshotName.test(file)
+    && (!file.endsWith('-dbonly') || dbOnly) && existsSync(join(backupRoot, file, 'manifest.json.enc'))).sort().at(-1);
+  const previous = previousName ? readArchive(join(backupRoot, previousName), password) : null;
+  const manifest = { kind: dbOnly ? 'db_only' : 'full', created_at: new Date().toISOString(), attachments: [] };
+  const db = await openRemotePg(env);
+  let dump;
+  let attachments;
   try {
-    manifest.migrations = (await db.query(`select version, name from supabase_migrations.schema_migrations order by version`)).rows;
-  } catch { /* 이력 테이블이 없을 수 있음 */ }
-  await db.query('commit');
-} finally {
-  await db.end();
-}
-
-// 암호화: scrypt(비밀번호, salt) → AES-256-GCM
-const salt = randomBytes(16);
-const iv = randomBytes(12);
-const key = scryptSync(env.BACKUP_PASSPHRASE, salt, 32);
-const cipher = createCipheriv('aes-256-gcm', key, iv);
-const enc = Buffer.concat([cipher.update(JSON.stringify(dump)), cipher.final()]);
-const header = Buffer.from(JSON.stringify({ v: 1, alg: 'aes-256-gcm', kdf: 'scrypt', salt: salt.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64') }) + '\n');
-writeFileSync(join(outDir, 'db.json.enc'), Buffer.concat([header, enc]));
-
-// 첨부: viewer 백업 계정으로 내려받아 미러에 추가
-let downloaded = 0;
-if (env.BACKUP_USER_EMAIL && env.BACKUP_USER_PASSWORD) {
-  const sb = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
-  const { error } = await sb.auth.signInWithPassword({ email: env.BACKUP_USER_EMAIL, password: env.BACKUP_USER_PASSWORD });
-  if (error) fail(`백업 계정 로그인 실패 (${error.message})`);
-  for (const a of dump.public.attachments) {
-    const file = join(mirror, a.id);
-    let buf;
-    if (!existsSync(file)) {
-      const { data, error: e2 } = await sb.storage.from('attachments').download(a.storage_path);
-      if (e2 || !data) fail(`첨부 내려받기 실패: ${a.storage_path}`);
-      buf = Buffer.from(await data.arrayBuffer());
-      writeFileSync(file, buf);
-      downloaded++;
+    await db.query('begin isolation level repeatable read read only');
+    const { rows: [markers] } = await db.query(`
+      select coalesce((select max(id) from public.change_log),0)::text as last_change_id,
+        (select md5(coalesce(string_agg((to_jsonb(u)-'last_sign_in_at'-'updated_at')::text,'' order by u.id),'')) from auth.users u) as auth_fingerprint,
+        (select md5(coalesce(string_agg((to_jsonb(i)-'last_sign_in_at'-'updated_at')::text,'' order by i.id),'')) from auth.identities i) as identity_fingerprint,
+        (select md5(coalesce(string_agg(to_jsonb(r)::text,'' order by r.id),'')) from app.password_resets r) as reset_fingerprint,
+        (select max(version) from supabase_migrations.schema_migrations) as schema_version
+    `);
+    Object.assign(manifest, markers);
+    if (previous && Object.keys(markers).every((key) => markers[key] === previous.manifest[key])) {
+      manifest.db_ref = previous.manifest.db_ref ?? previousName;
     } else {
-      buf = readFileSync(file);
+      dump = { format: 'planningtool-backup-2', auth: {}, public: {}, app: {}, sequences: {} };
+      for (const qualified of ['auth.users', 'auth.identities', ...BACKUP_TABLES]) {
+        const [schema, table] = qualified.split('.');
+        dump[schema][table] = (await db.query(`select * from ${qualified}`)).rows;
+      }
+      const { rows } = await db.query(`select sequencename, last_value from pg_sequences where schemaname = 'public'`);
+      for (const row of rows) dump.sequences[row.sequencename] = row.last_value;
     }
-    manifest.attachments.push({ id: a.id, storage_path: a.storage_path, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex') });
+    if (!dbOnly) {
+      attachments = (await db.query('select id, storage_path, mime, size_bytes from public.attachments order by id')).rows;
+    }
+    await db.query('commit');
+  } finally { await db.end(); }
+
+  const sb = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
+  let partialCreated = false;
+  try {
+    const { error: authError } = await sb.auth.signInWithPassword({ email: env.BACKUP_USER_EMAIL, password: env.BACKUP_USER_PASSWORD });
+    if (authError) throw new Error('백업 계정 로그인 실패');
+    mkdirSync(partial);
+    partialCreated = true;
+    const writer = writeArchive(partial, archiveCrypto(password));
+    if (dump) writer.json('db.json.enc', dump);
+    if (attachments) {
+      mkdirSync(join(partial, 'attachments'));
+      const old = new Map((previous?.manifest.attachments ?? []).map((item) => [item.id, item]));
+      for (const entry of attachments) {
+        const saved = old.get(entry.id);
+        let bytes;
+        if (saved && saved.storage_path === entry.storage_path && Number(saved.size_bytes) === Number(entry.size_bytes)) {
+          bytes = previous.attachment(entry.id);
+          if (digest(bytes) !== saved.sha256) throw new Error(`기존 백업의 첨부 해시 불일치: ${entry.id}`);
+        } else {
+          const { data, error } = await sb.storage.from('attachments').download(entry.storage_path);
+          if (error || !data) throw new Error(`첨부 내려받기 실패: ${entry.id}`);
+          bytes = Buffer.from(await data.arrayBuffer());
+        }
+        if (bytes.length !== Number(entry.size_bytes)) throw new Error(`첨부 크기 불일치: ${entry.id}`);
+        writer.bytes(`attachments/${entry.id}.enc`, bytes);
+        manifest.attachments.push({ ...entry, sha256: digest(bytes) });
+      }
+    }
+    writer.manifest(manifest);
+    const verified = readArchive(partial, password);
+    verified.dump();
+    if (verified.manifest.attachments.length !== (attachments?.length ?? 0)
+      || verified.manifest.attachments.some((item) => digest(verified.attachment(item.id)) !== item.sha256)) {
+      throw new Error('백업 첨부 검증 실패');
+    }
+    renameSync(partial, output);
+    const { error } = await sb.rpc('record_backup_v2', { p_kind: manifest.kind });
+    if (error) throw new Error(`백업 ${basename(output)} 게시 완료, DB 백업 기록 실패`);
+    try { retainSnapshots(password, name); }
+    catch { console.warn('백업 게시 완료. 기존 스냅샷을 확인할 수 없어 보관 기간 정리를 건너뛰었습니다.'); }
+    console.log(`백업 완료: ${name}, 첨부 ${manifest.attachments.length}개`);
+  } finally {
+    if (partialCreated && existsSync(partial)) rmSync(partial, { recursive: true });
+    await sb.auth.signOut().catch(() => {});
   }
-  const { error: e3 } = await sb.rpc('record_backup');
-  if (e3) console.warn(`경고: record_backup 호출 실패 (${e3.message})`);
-  await sb.auth.signOut();
-} else {
-  console.warn('경고: BACKUP_USER_EMAIL/PASSWORD가 없어 첨부 미러와 마지막 백업 시각 기록을 건너뜁니다.');
-  manifest.attachments_skipped = true;
 }
-writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
-// 보관: 최근 30개 + 월별 마지막 12개. 첨부 미러는 지우지 않는다.
-const dirs = readdirSync(backupRoot).filter((n) => /^\d{8}-\d{4}$/.test(n)).sort().reverse();
-const keep = new Set(dirs.slice(0, 30));
-const months = new Map();
-for (const d of dirs) if (!months.has(d.slice(0, 6))) months.set(d.slice(0, 6), d);
-[...months.values()].slice(0, 12).forEach((d) => keep.add(d));
-for (const d of dirs) if (!keep.has(d)) rmSync(join(backupRoot, d), { recursive: true, force: true });
-
-console.log(`백업 완료: ${stamp} — ${Object.entries(manifest.tables).map(([k, v]) => `${k} ${v}`).join(', ')}; 첨부 새로 받음 ${downloaded}개`);
+try { await backup(); } catch (error) { console.error(`백업 실패: ${error.message}`); process.exitCode = 1; }

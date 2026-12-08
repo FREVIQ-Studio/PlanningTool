@@ -21,7 +21,9 @@ export const secureStorage = {
 
 // 첨부 캐시: 첨부는 불변이라 id로 저장하고 무효화하지 않는다. 사용자별 폴더.
 const memCache = new Map<string, Blob>();
+const attachmentGenerations = new Map<string, number>();
 export const attachmentCache = {
+  generation(userId: string) { return attachmentGenerations.get(userId) ?? 0; },
   async get(userId: string, attId: string): Promise<Blob | null> {
     const k = `${userId}/${attId}`;
     if (memCache.has(k)) return memCache.get(k)!;
@@ -39,6 +41,7 @@ export const attachmentCache = {
     await invoke('cache_put', { userId, attId, data });
   },
   async clear(userId: string): Promise<void> {
+    attachmentGenerations.set(userId, this.generation(userId) + 1);
     for (const k of memCache.keys()) if (k.startsWith(`${userId}/`)) memCache.delete(k);
     if (isTauri) await invoke('cache_clear', { userId });
   },
@@ -60,19 +63,55 @@ export async function appVersion(): Promise<string> {
     const { getVersion } = await import('@tauri-apps/api/app');
     return getVersion();
   }
-  return import.meta.env.VITE_APP_VERSION ?? '0.1.0';
+  return import.meta.env.VITE_APP_VERSION ?? '0.2.0';
 }
 
-// 딥링크 planningtool://open/<코드> — 앱이 꺼져 있을 때(시작 인자)와 켜져 있을 때 모두
-export async function listenDeepLinks(onCode: (code: string) => void): Promise<void> {
-  if (!isTauri) return;
+// 딥링크 planningtool://open/<코드> — 앱 시작 때 한 번 듣기 시작해 큐에 쌓는다.
+// 로그인 전에 받은 링크도 잃지 않고, 로그인 뒤 화면(Layout)이 구독하면 쌓인 것부터 넘긴다.
+const pendingCodes: string[] = [];
+const codeListeners = new Set<(code: string) => void>();
+let deepLinkStarted = false;
+
+function pushCode(code: string) {
+  if (codeListeners.size === 0) { pendingCodes.push(code); return; }
+  codeListeners.forEach((f) => f(code));
+}
+
+export function parseDeepLink(u: string): string | null {
+  const m = /^planningtool:\/\/open\/(.+)$/i.exec(u.trim());
+  return m ? decodeURIComponent(m[1]).replace(/\/$/, '') : null;
+}
+
+export async function startDeepLinks(): Promise<void> {
+  if (!isTauri || deepLinkStarted) return;
+  deepLinkStarted = true;
   const { getCurrent, onOpenUrl } = await import('@tauri-apps/plugin-deep-link');
-  const handle = (urls: string[] | null) => {
-    for (const u of urls ?? []) {
-      const m = /^planningtool:\/\/open\/(.+)$/i.exec(u.trim());
-      if (m) onCode(decodeURIComponent(m[1]).replace(/\/$/, ''));
-    }
-  };
+  const handle = (urls: string[] | null) => { for (const u of urls ?? []) { const c = parseDeepLink(u); if (c) pushCode(c); } };
   handle(await getCurrent());
   await onOpenUrl(handle);
+}
+
+// 구독: 해제 함수를 돌려준다
+export async function listenDeepLinks(onCode: (code: string) => void): Promise<() => void> {
+  codeListeners.add(onCode);
+  while (pendingCodes.length) onCode(pendingCodes.shift()!);
+  startDeepLinks().catch(() => {});
+  return () => { codeListeners.delete(onCode); };
+}
+
+// 내보내기 파일 저장: 데스크톱은 다운로드 폴더에 저장 후 탐색기에서 보여 준다. 브라우저는 내려받기.
+export async function saveExport(name: string, content: string, mime: string): Promise<string | null> {
+  if (isTauri) {
+    const path = await invoke<string>('save_export', { name, content });
+    try {
+      const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+      await revealItemInDir(path);
+    } catch { /* 탐색기 열기 실패는 무시 */ }
+    return path;
+  }
+  const u = URL.createObjectURL(new Blob([content], { type: mime }));
+  const a = document.createElement('a');
+  a.href = u; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 10_000);
+  return null;
 }

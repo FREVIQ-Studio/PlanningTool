@@ -1,26 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
-import { diffLines } from 'diff';
+import { DiffView } from '../diff/MarkdownDiff';
 import { useAuth } from '../auth/AuthProvider';
 import { useDocument, useRefresh, useRevision } from '../lib/queries';
 import { ApiError, rpc } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { prepareUpload } from '../lib/image';
 import { fmtDateTime } from '../lib/format';
-import { ErrorBox, Loading, Modal, useReason, useToast } from '../components/ui';
+import { editorGate } from '../lib/docView';
+import { emitAppEvent } from '../lib/events';
+import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
+import { ErrorBox, Loading, Modal, useToast } from '../components/ui';
 import { MarkdownView } from '../components/MarkdownView';
+import { DocEditor } from '../components/DocEditor';
+import { AiRevisionNotice } from '../components/DocExtras';
+import { usePublishConfirm } from '../components/PublishConfirm';
+import { Button } from '../components/ui/index';
 
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
 export function DocEditPage() {
   const { id } = useParams();
+  return <DocumentEdit key={id} />;
+}
+
+function DocumentEdit() {
+  const { id } = useParams();
   const docId = Number(id);
   const doc = useDocument(docId);
   const head = useRevision(doc.data?.head_rev_id);
-  const { session, canEdit } = useAuth();
+  const { session, canEdit, isAdmin, sync } = useAuth();
   const uid = session?.user.id ?? '';
   const toast = useToast();
-  const reason = useReason();
+  const publishConfirm = usePublishConfirm();
   const refresh = useRefresh();
   const nav = useNavigate();
 
@@ -35,6 +47,7 @@ export function DocEditPage() {
   const [preview, setPreview] = useState(true);
   const [restoreOffer, setRestoreOffer] = useState<{ title: string; content: string } | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const plainPaste = useRef(false);
   const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
   const dirty = title !== orig.title || content !== orig.content;
 
@@ -83,6 +96,7 @@ export function DocEditPage() {
       setConflict(null);
       setStatus(r.unchanged ? '바뀐 내용이 없습니다' : `저장됨 (r${r.rev_no})`);
       toast(r.unchanged ? '바뀐 내용이 없어 새 리비전을 만들지 않았습니다.' : `저장했습니다 (r${r.rev_no}). 빌드에 반영하려면 확정하세요.`);
+      if (!r.unchanged) emitAppEvent({ type: 'doc:saved', docId, revNo: r.rev_no });
       refresh();
       return r.rev_no;
     } catch (e) {
@@ -100,25 +114,20 @@ export function DocEditPage() {
   }, [docId, title, content, note, draftKey, toast, refresh]);
 
   const saveAndPublish = async () => {
-    let rev = base!;
-    if (dirty) { const r = await save(base!); if (r === null) return; rev = r; }
-    const r = await reason('확정', '저장된 최신 리비전을 새 확정 버전으로 만듭니다. 빌드에 이미 고정된 버전은 그대로입니다.', '확정 사유 (무엇이 바뀌었나)');
-    if (!r) return;
-    try {
-      const res = await rpc<{ version_no: number }>('publish_document', { p_id: docId, p_rev_no: rev, p_publish_note: r });
-      toast(`v${res.version_no}로 확정했습니다.`);
-      refresh();
-      nav(`/docs/${docId}`);
-    } catch (e) { toast((e as Error).message, 'err'); }
+    if (base === null || !doc.data) return;
+    const rev = dirty ? await save(base) : base;
+    if (rev === null) return;
+    const ai = rev === head.data?.rev_no && !!head.data.ai_delegator;
+    if (await publishConfirm({ docId, revNo: rev, nextVersion: (doc.data.latest_version_no ?? 0) + 1, ai })) nav(`/docs/${docId}`);
   };
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (base !== null && !saving) save(base); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (canEdit && base !== null && !saving) save(base); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [base, saving, save]);
+  }, [base, canEdit, saving, save]);
 
   const insert = (text: string) => {
     const el = ta.current;
@@ -130,6 +139,10 @@ export function DocEditPage() {
   };
 
   const upload = async (file: File) => {
+    if (!isAdmin && (sync?.usage_level === 'limit' || sync?.usage_level === 'danger')) {
+      toast('저장 공간 제한으로 첨부를 올릴 수 없습니다.', 'err');
+      return;
+    }
     try {
       setStatus(`업로드 중: ${file.name}`);
       const { blob, ext, mime } = await prepareUpload(file);
@@ -147,11 +160,15 @@ export function DocEditPage() {
   };
 
   if (!canEdit) return <div className="page"><ErrorBox error="편집 권한이 없습니다." /></div>;
-  if (doc.isLoading || head.isLoading || base === null) return <Loading />;
-  if (doc.error || !doc.data) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
+  // 오류·삭제를 로딩보다 먼저 본다 (조회 실패 시 무한 로딩 방지, DESIGN-v2 B9)
+  const gate = editorGate({ docLoading: doc.isLoading, docError: doc.error ?? head.error, doc: doc.data, headLoading: head.isLoading, base });
+  if (gate === 'error') return <div className="page"><ErrorBox error={doc.error ?? head.error ?? '기획서를 찾을 수 없습니다.'} /><Link to="/docs">기획서 목록으로</Link></div>;
+  if (gate === 'deleted') return <div className="page"><ErrorBox error="삭제된 기획서는 편집할 수 없습니다. 관리자가 복원한 뒤 편집하세요." /><Link to={`/docs/${docId}`}>문서로 돌아가기</Link></div>;
+  if (gate === 'loading' || !doc.data || base === null) return <Loading />;
+  if (doc.data.kind === 'canvas') return <DocEditor doc={doc.data} markdown={null} />;
 
   return (
-    <div className="page editor-page">
+    <div className="page editor-page a-editor">
       <div className="crumbs"><Link to="/docs">기획서</Link> › <Link to={`/docs/${docId}`}>{doc.data.title}</Link> › 편집</div>
       <div className="editor-head">
         <input className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" maxLength={200} />
@@ -159,11 +176,13 @@ export function DocEditPage() {
           <span className="muted small">기준 r{base} · {status}{dirty && !status ? '저장 안 됨' : ''}</span>
           <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>
           <label className="btn">이미지·PDF 첨부<input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
-          <button className="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</button>
-          <button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</button>
-          <button onClick={() => nav(`/docs/${docId}`)}>닫기</button>
+          <Button variant="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
+          <Button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</Button>
+          <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>
         </div>
       </div>
+      {head.data?.ai_delegator && head.data.rev_no === base && <AiRevisionNotice doc={doc.data} revision={head.data}
+        tab={head.data.version_no === null ? 'draft' : 'published'} />}
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
@@ -171,13 +190,27 @@ export function DocEditPage() {
           <button className="small-btn" onClick={() => { try { localStorage.removeItem(`draft:${uid}:${docId}:${base}`); } catch { /* */ } setRestoreOffer(null); }}>버리기</button>
         </div>
       )}
-      <div className={`editor${preview ? ' split' : ''}`}>
+      <DocEditor doc={doc.data} markdown={<div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
         <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
-          onPaste={(e) => { const f = [...e.clipboardData.files][0]; if (f) { e.preventDefault(); upload(f); } }}
+          onPaste={(e) => {
+            const pasteAsText = plainPaste.current;
+            plainPaste.current = false;
+            const f = [...e.clipboardData.files][0];
+            if (f) { e.preventDefault(); upload(f); return; }
+            // 엑셀·구글 시트에서 복사한 칸은 마크다운 표로 바꿔 넣는다 (Ctrl+Shift+V는 글자 그대로)
+            const text = e.clipboardData.getData('text/plain');
+            if (!pasteAsText && looksLikeSheet(text)) {
+              e.preventDefault();
+              const t = tsvToMarkdown(text);
+              insert(`\n${t.markdown}\n`);
+              toast(t.truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', t.truncated ? 'err' : 'ok');
+            }
+          }}
+          onKeyDown={(e) => { plainPaste.current = e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v'; }}
           onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); upload(f); } }}
           placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다." />
-        {preview && <div className="preview"><MarkdownView source={content} /></div>}
-      </div>
+        {preview && <div className="preview"><MarkdownView source={content} tableTools={false} /></div>}
+      </div>} />
 
       {conflict && (
         <ConflictDialog conflict={conflict} docId={docId} mine={{ title, content }}
@@ -221,21 +254,5 @@ function ConflictDialog({ conflict, docId, mine, onSaveMine, onReload, onClose }
       <p className="small muted">"내 내용으로 저장"을 해도 상대 내용은 이전 리비전에 그대로 남습니다 (유실 없음). 이력에 "충돌 후 저장"으로 표시됩니다.</p>
       {showDiff && (latest === null ? <Loading /> : <DiffView a={latest} b={mine.content} aLabel={`최신 r${conflict.headRevNo}`} bLabel="내 변경" />)}
     </Modal>
-  );
-}
-
-export function DiffView({ a, b, aLabel, bLabel }: { a: string; b: string; aLabel: string; bLabel: string }) {
-  const parts = diffLines(a, b);
-  const changed = parts.some((p) => p.added || p.removed);
-  return (
-    <div className="diff">
-      <div className="diff-legend"><span className="del">− {aLabel}</span><span className="add">+ {bLabel}</span></div>
-      {!changed && <div className="muted">본문 차이가 없습니다.</div>}
-      <pre>{parts.map((p, k) => (
-        <span key={k} className={p.added ? 'add' : p.removed ? 'del' : 'same'}>
-          {p.value.split('\n').map((line, j, arr) => (j === arr.length - 1 && line === '' ? null : <span key={j} className="dl">{p.added ? '+ ' : p.removed ? '− ' : '  '}{line}{'\n'}</span>))}
-        </span>
-      ))}</pre>
-    </div>
   );
 }

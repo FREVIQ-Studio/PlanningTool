@@ -138,6 +138,108 @@ fn cache_clear(app: AppHandle, user_id: String) -> Result<(), String> {
     }
 }
 
+// ── 오프라인 읽기 캐시 (DESIGN 21.5) ─────────────────────────────
+// 앱이 WebCrypto로 암호화한 덩어리만 받는다. 이름은 해시(16진 24자) 또는 "index"만 허용한다.
+const OFFLINE_FILE_LIMIT: usize = 20 * 1024 * 1024;
+
+fn offline_name_ok(name: &str) -> bool {
+    name == "index" || (name.len() == 24 && name.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+}
+
+fn offline_dir(app: &AppHandle, user_id: &str) -> Result<PathBuf, String> {
+    if !is_uuid(user_id) {
+        return Err("잘못된 사용자 id".into());
+    }
+    let base = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    Ok(base.join("offline").join(user_id.to_ascii_lowercase()))
+}
+
+#[tauri::command]
+fn offline_get(app: AppHandle, user_id: String, name: String) -> Result<Option<Vec<u8>>, String> {
+    if !offline_name_ok(&name) {
+        return Err("잘못된 이름".into());
+    }
+    match fs::read(offline_dir(&app, &user_id)?.join(name)) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn offline_put(app: AppHandle, user_id: String, name: String, data: Vec<u8>) -> Result<(), String> {
+    if !offline_name_ok(&name) {
+        return Err("잘못된 이름".into());
+    }
+    if data.len() > OFFLINE_FILE_LIMIT {
+        return Err("너무 큽니다".into());
+    }
+    let dir = offline_dir(&app, &user_id)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{name}.tmp"));
+    fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(&name)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn offline_remove(app: AppHandle, user_id: String, name: String) -> Result<(), String> {
+    if !offline_name_ok(&name) {
+        return Err("잘못된 이름".into());
+    }
+    match fs::remove_file(offline_dir(&app, &user_id)?.join(name)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn offline_clear(app: AppHandle, user_id: String) -> Result<(), String> {
+    match fs::remove_dir_all(offline_dir(&app, &user_id)?) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+// ── 내보내기 (DESIGN 21.5 빌드 기준 내보내기) ─────────────────────
+// 다운로드 폴더에 저장하고 탐색기에서 보여 준다. 파일 이름은 안전한 글자로 바꾸고 확장자는 md/html/csv만.
+fn safe_export_name(name: &str) -> Option<String> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    if !matches!(ext, "md" | "html" | "csv") {
+        return None;
+    }
+    let stem: String = stem
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' || c == ' ' { c } else { '_' })
+        .take(80)
+        .collect();
+    let stem = stem.trim_matches(|c: char| c == '.' || c == ' ').to_string();
+    if stem.is_empty() {
+        return None;
+    }
+    Some(format!("{stem}.{ext}"))
+}
+
+#[tauri::command]
+fn save_export(app: AppHandle, name: String, content: String) -> Result<String, String> {
+    let name = safe_export_name(&name).ok_or("잘못된 파일 이름")?;
+    if content.len() > 50 * 1024 * 1024 {
+        return Err("내보낼 내용이 너무 큽니다".into());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let mut path = dir.join(&name);
+    // 같은 이름이 있으면 (2), (3)… 을 붙인다
+    let mut n = 2;
+    while path.exists() && n < 1000 {
+        let (stem, ext) = name.rsplit_once('.').unwrap();
+        path = dir.join(format!("{stem} ({n}).{ext}"));
+        n += 1;
+    }
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -159,7 +261,10 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear])
+        .invoke_handler(tauri::generate_handler![
+            secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
+            offline_get, offline_put, offline_remove, offline_clear, save_export
+        ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
 }
@@ -174,6 +279,22 @@ mod tests {
         assert!(!is_uuid("../../etc/passwd"));
         assert!(!is_uuid("0f8fad5b-d9cb-469f-a165-70867728950"));
         assert!(!is_uuid("0f8fad5b/d9cb-469f-a165-70867728950e"));
+    }
+
+    #[test]
+    fn offline_names() {
+        assert!(offline_name_ok("index"));
+        assert!(offline_name_ok("0123456789abcdef01234567"));
+        assert!(!offline_name_ok("../index"));
+        assert!(!offline_name_ok("0123456789ABCDEF01234567"));
+    }
+
+    #[test]
+    fn export_names() {
+        assert_eq!(safe_export_name("Build 0.0.3 기준.md").as_deref(), Some("Build 0.0.3 기준.md"));
+        assert_eq!(safe_export_name("../../x.html").as_deref(), Some("_.._x.html"));
+        assert_eq!(safe_export_name("a.exe"), None);
+        assert_eq!(safe_export_name(".md"), None);
     }
 
     #[test]

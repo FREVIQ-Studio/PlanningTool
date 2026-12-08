@@ -1,9 +1,18 @@
 import { Link, useNavigate } from 'react-router';
+import { CalendarDays, Kanban, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useBuilds, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import { BuildStatusBadge, ErrorBox, Loading, useAsk, useRun } from '../components/ui';
+import { Badge, Button, Card, EmptyState, ProgressBar, StatNumber } from '../components/ui/index';
+
+function dDayText(targetDate: string | null): string | null {
+  if (!targetDate) return null;
+  const diff = Math.ceil((Date.parse(targetDate) - Date.now()) / 86400000);
+  if (diff === 0) return 'D-Day';
+  return diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
+}
 
 export function BuildsPage() {
   const builds = useBuilds();
@@ -35,29 +44,53 @@ export function BuildsPage() {
 
   if (builds.isLoading) return <Loading />;
   if (builds.error) return <ErrorBox error={builds.error} />;
+  const list = builds.data ?? [];
+
   return (
     <div className="page">
-      <div className="page-head"><h1>빌드 관리</h1>{canEdit && <button className="primary" onClick={create}>+ 새 빌드</button>}</div>
-      <table className="table">
-        <thead><tr><th>빌드</th><th>제목</th><th>상태</th><th>목표일</th><th>항목</th><th>처리</th><th>완료일</th></tr></thead>
-        <tbody>
-          {builds.data!.map((b) => {
+      <div className="page-head">
+        <div>
+          <h1>빌드 관리</h1>
+          <p className="muted small">빌드(스프린트)별 항목 진행률과 확정 기획서 기준을 관리합니다.</p>
+        </div>
+        {canEdit && <Button variant="primary" onClick={create}><Plus size={16} /> 새 빌드</Button>}
+      </div>
+      {list.length === 0 ? (
+        <EmptyState>등록된 빌드가 없습니다.</EmptyState>
+      ) : (
+        <div className="b-build-grid">
+          {list.map((b) => {
             const its = (items.data ?? []).filter((i) => i.build_id === b.id);
             const done = its.filter((i) => i.status !== 'todo' && i.status !== 'in_progress').length;
+            const dday = b.status === 'planned' || b.status === 'active' ? dDayText(b.target_date) : null;
             return (
-              <tr key={b.id}>
-                <td><Link to={`/builds/${b.id}`}><b>{b.name}</b></Link></td>
-                <td>{b.title}</td>
-                <td><BuildStatusBadge s={b.status} />{b.first_done_at && b.status === 'active' && <span className="badge warn">되돌림</span>}</td>
-                <td>{fmtDate(b.target_date)}</td>
-                <td>{its.length}</td>
-                <td>{done} / {its.length}</td>
-                <td>{fmtDate(b.closed_at)}</td>
-              </tr>
+              <Card key={b.id} className="b-build-card">
+                <div className="b-build-card-head">
+                  <Link to={`/builds/${b.id}`} className="big-link">Build {b.name}</Link>
+                  <div className="row gap">
+                    {dday && <Badge tone={dday.startsWith('D+') ? 'danger' : 'info'}>{dday}</Badge>}
+                    <BuildStatusBadge s={b.status} />
+                  </div>
+                </div>
+                {b.title && <div>{b.title}</div>}
+                {b.first_done_at && b.status === 'active' && <Badge tone="warn">되돌림 · 관리자 전용</Badge>}
+                <div className="b-stat-row">
+                  <span className="muted small">항목 처리</span>
+                  <span><StatNumber>{done}</StatNumber> / {its.length}</span>
+                </div>
+                <ProgressBar value={done} max={its.length} label={`Build ${b.name} 진행률`} />
+                <div className="row gap" style={{ justifyContent: 'space-between', marginTop: 4 }}>
+                  <span className="muted small row gap">
+                    <CalendarDays size={13} /> {b.target_date ? fmtDate(b.target_date) : '목표일 없음'}
+                    {b.closed_at && ` · 완료 ${fmtDate(b.closed_at)}`}
+                  </span>
+                  <Link className="small row gap" to={`/builds/${b.id}/board`}><Kanban size={13} /> 보드</Link>
+                </div>
+              </Card>
             );
           })}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 }

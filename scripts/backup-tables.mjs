@@ -18,5 +18,11 @@ export const BACKUP_TABLES = [
   // 레인 B
   'public.issues', 'public.issue_spec_links', 'public.issue_watchers',
   // end of section
+
+
+
+  // v0.3
+  'public.calendar_events',
+  // end of section
 ];
 export const PUBLIC_TABLES = BACKUP_TABLES.filter((table) => table.startsWith('public.')).map((table) => table.slice(7));

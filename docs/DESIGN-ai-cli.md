@@ -80,7 +80,7 @@ Supabase PostgREST·Auth·Storage·Edge (RLS, SECURITY DEFINER RPC, 쓰기 게�
 ### 4.1 배포 [결정 O4·O5]
 
 - `cli/`를 vite(SSR 번들)로 `cli/dist/pt.mjs` 한 파일로 만든다. 순수 JS 의존성은 번들에 넣고, 네이티브 모듈(`@napi-rs/keyring`)만 외부로 둔다.
-- 설치: 저장소에서 `npm ci && npm run cli:build && npm run cli:link`. `cli:link`는 `npm link`를 쓰고, 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`에 `planningtool.cmd`·`pt.cmd` 심을 만들고 PATH 추가를 안내한다.
+- 설치: 저장소에서 `npm.cmd ci; npm.cmd run cli:install`(`cli:install` = `cli:build` + `cli:link`; PowerShell 기본 실행 정책이 `npm.ps1`을 막으므로 `npm.cmd`). `cli:link`는 `npm link`를 쓰고 Windows에서는 npm이 만든 `pt.ps1`·`planningtool.ps1`을 지워 `.cmd`만 남긴다. 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`에 `planningtool.cmd`·`pt.cmd` 심을 만들고 그 폴더를 사용자 PATH에 더한다.
 - Node 22.18 이상. Windows 우선. 다른 `pt`가 PATH에 있으면 `planningtool`을 쓴다.
 
 ### 4.2 명령 체계

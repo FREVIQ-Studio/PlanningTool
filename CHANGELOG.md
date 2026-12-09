@@ -1,5 +1,10 @@
 # 변경 기록
 
+## CLI 설치 수정 (0.5.0 이후, 앱 변경 없음)
+
+- 설치를 `npm.cmd ci; npm.cmd run cli:install` 한 줄로 줄였습니다(`cli:install` = `cli:build` + `cli:link`). Windows PowerShell 기본 실행 정책이 `npm.ps1`·`pt.ps1`을 막던 문제를 피합니다. `cli:link`는 Windows에서 npm이 만든 `pt.ps1`을 지워 PowerShell도 `pt.cmd`를 쓰게 하고, `npm link`가 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`의 `pt.cmd` 심 폴더를 사용자 PATH에 직접 더합니다. Node 22.18 미만이면 바로 알려 줍니다.
+- `pt --version`·`-v`·`-V`가 `pt version`과 같게 동작합니다(0.5.0 릴리스 노트의 `pt --version`이 USAGE 오류로 끝나던 문제).
+
 ## 0.5.0
 
 - **AI용 CLI·MCP (`pt`)**: 저장소의 `cli/`에서 `npm run cli:build`, `npm run cli:link`로 설치합니다. 기획서(받기·올리기·3방향 병합·절 단위 수정·블록 패치·확정·임대), 캔버스, 표·UE5 DataTable, 빌드·카테고리·항목, 이슈(선후행·스펙 연결·첨부), 검토·열람 확인·댓글·알림·일정·검색·이력·템플릿·직군, 관리(사용자·AI 능력·설정·사용량·고아 첨부) 등 175개 명령을 제공합니다. 출력은 `pt.v1` JSON 봉투와 종료 코드 0–11이고, `pt help --json`이 모든 입력 스키마를 냅니다. 같은 요청 ID 재시도는 서버가 중복 실행하지 않습니다(요청 영수증). MCP 서버(`pt mcp serve`)는 위험 등급별 도구 다섯 개(`pt_describe`·`pt_query`·`pt_mutate`·`pt_danger`·`pt_admin`)로 나뉘고 위험·관리 명령은 확인이 있어야 실행합니다. 에이전트 규칙: [cli/AGENTS.md](cli/AGENTS.md).

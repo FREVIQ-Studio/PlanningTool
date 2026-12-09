@@ -1,0 +1,8 @@
+/* v0.5.4 배율 표시 */
+.v054-zoom-pop {
+  position: fixed; left: 50%; top: 18px; z-index: 2000; transform: translateX(-50%);
+  padding: 6px 14px; border-radius: 999px; background: var(--navy); color: var(--on-navy);
+  font: 700 14px/1.2 inherit; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-pop);
+  opacity: 0; pointer-events: none; transition: opacity 0.18s;
+}
+.v054-zoom-pop.on { opacity: 0.94; }

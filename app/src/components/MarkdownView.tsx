@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useToast } from './ui';
 import { HtmlPreview } from './HtmlPreview';
 import type { ShareTarget } from '../lib/shareCode';
+import { markChanges, type ChangeSummary } from '../v054/changeMarks';
 
 export const embedRenderers: Array<{
   matches: (target: ShareTarget) => boolean;
@@ -31,9 +32,15 @@ export async function loadAttachment(userId: string, attId: string): Promise<Blo
   return blob;
 }
 
-export function MarkdownView({ source, tableTools = true }: { source: string; tableTools?: boolean }) {
+// baselineHtml(v0.5.4): 주면 그 본문(renderMarkdown 결과)과 블록 단위로 비교해 바뀐 곳을 강조하고 onChanges로 요약을 알린다.
+// docTitle: HTML 첨부 미리보기 창 머리에 보일 기획서 제목
+export function MarkdownView({ source, tableTools = true, baselineHtml, onChanges, docTitle }: {
+  source: string; tableTools?: boolean; baselineHtml?: string | null; onChanges?: (s: ChangeSummary) => void; docTitle?: string;
+}) {
   const html = useMemo(() => renderMarkdown(source), [source]);
   const ref = useRef<HTMLDivElement>(null);
+  const onChangesRef = useRef(onChanges);
+  onChangesRef.current = onChanges;
   const { profile } = useAuth();
   const uid = profile?.id ?? '';
   const nav = useNavigate();
@@ -44,6 +51,8 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
     const el = ref.current;
     if (!el) return;
     el.innerHTML = html; // DOMPurify를 거친 HTML만 대입
+    // 확인 이후 바뀐 곳 강조: 첨부·임베드가 DOM을 바꾸기 전에 비교한다
+    if (baselineHtml != null) onChangesRef.current?.(markChanges(el, baselineHtml));
     let cancelled = false;  // 빠르게 다른 문서로 넘어가면 늦게 온 첨부는 버린다 (blob URL 누수 방지)
     const urls: string[] = [];
     const dispose: Array<() => void> = [];
@@ -77,7 +86,7 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
       });
     }
     return () => { cancelled = true; urls.forEach((u) => URL.revokeObjectURL(u)); dispose.forEach((fn) => fn()); };
-  }, [html, uid, tableTools]);
+  }, [html, uid, tableTools, baselineHtml]);
 
   const onClick = async (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -129,6 +138,6 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
 
   return <>
     <div className="markdown" ref={ref} onClick={onClick} />
-    {preview && <HtmlPreview {...preview} onClose={() => setPreview(null)} />}
+    {preview && <HtmlPreview {...preview} docTitle={docTitle} onClose={() => setPreview(null)} />}
   </>;
 }

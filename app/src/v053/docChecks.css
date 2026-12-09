@@ -33,3 +33,8 @@ button.v053-check-btn:hover:not(:disabled) { background: var(--surface-2); }
 .v053-pop-mine { font-weight: 700; }
 .v053-pop-checked { color: var(--ok); }
 .v053-pop-stale { color: var(--warn); }
+
+/* v0.5.4 상위 기획서: 하위 일부만 확인(반쯤 찬 원) */
+.v053-check-partial .v053-check-btn, .v053-check-partial .v053-check-main { color: var(--ok); }
+.v053-check-partial .v053-check-main { background: var(--surface-2); }
+.v054-pop-tree { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--line); }

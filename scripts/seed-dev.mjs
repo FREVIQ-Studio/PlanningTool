@@ -1,4 +1,5 @@
-// 개발용 원격 Supabase에 시드 계정·예시 데이터를 넣는다. (운영 프로젝트에는 쓰지 않는다)
+// 로컬 Supabase(npx supabase start)에 시드 계정·예시 데이터를 넣는다.
+// 원격 프로젝트(개발 프로젝트 = 팀 서버, 운영)는 거부한다. SUPABASE_DB_URL과 VITE_SUPABASE_URL이 모두 로컬이어야 한다.
 //
 //   npm run seed:dev
 //
@@ -7,14 +8,20 @@
 // - 예시 데이터는 모두 실제 RPC로 만든다(권한·이력·버전 규칙을 그대로 거침).
 // - 비밀번호는 .env.local의 DEV_SEED_PASSWORD, 가입 코드는 DEV_SIGNUP_CODE. 값은 출력하지 않는다.
 // - 이미 빌드나 기획서가 있으면 아무것도 하지 않는다 (예시 데이터를 두 번 넣지 않게).
-import { openRemotePg } from './lib/pg.mjs';
+import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadEnv } from './lib/env.mjs';
+import { seedTargetError } from './lib/seed-target.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = loadEnv(root);
+const targetError = seedTargetError(env);
+if (targetError) {
+  console.error(`seed:dev 거부: ${targetError}`);
+  process.exit(1);
+}
 for (const k of ['SUPABASE_DB_URL', 'DEV_SEED_PASSWORD', 'DEV_SIGNUP_CODE', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
   if (!env[k]) {
     console.error(`${k}이(가) 비어 있습니다. .env.local을 확인하세요.`);
@@ -35,7 +42,12 @@ export const SEED_USERS = [
   { key: 'wait', email: 'pending@planningtool.test', name: '정대기', role: null, discipline: 'art3d' },
 ];
 
-const db = await openRemotePg(env);
+// 로컬 Supabase는 TLS 없이 접속한다(대상이 로컬인지 위에서 확인했다).
+const db = new pg.Client({ connectionString: env.SUPABASE_DB_URL });
+try { await db.connect(); } catch (error) {
+  console.error(`로컬 DB 연결 실패 (${error.code ?? 'UNKNOWN'}). npx supabase start로 로컬 Supabase를 먼저 켜세요.`);
+  process.exit(1);
+}
 const uid = {};
 
 async function q(sql, params = []) {

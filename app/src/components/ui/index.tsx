@@ -75,7 +75,18 @@ export function Drawer(props: Omit<Parameters<typeof Dialog>[0], 'drawer'>) { re
 
 export function Menu({ label, trigger, children }: { label: string; trigger?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  return <details className="ui-menu" ref={ref} onKeyDown={(event) => { if (event.key === 'Escape') ref.current?.removeAttribute('open'); }}>
+  // Esc는 포커스가 메뉴 밖에 있어도 열린 메뉴를 닫는다.
+  useEffect(() => {
+    const esc = (event: KeyboardEvent) => {
+      const menu = ref.current;
+      if (event.key !== 'Escape' || !menu?.open || document.querySelector('dialog[open]')) return;
+      menu.removeAttribute('open');
+      if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+    };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, []);
+  return <details className="ui-menu" ref={ref}>
     <summary aria-label={label}>{trigger ?? label}</summary>
     <div className="ui-menu-pop" onClick={(event) => {
       if ((event.target as HTMLElement).closest('a,button')) ref.current?.removeAttribute('open');

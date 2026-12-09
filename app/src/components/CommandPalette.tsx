@@ -25,6 +25,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(t);
   }, [q]);
 
+  // 포커스가 입력칸 밖으로 나가도 Esc로 닫는다(다른 창과 같게).
+  useEffect(() => {
+    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
+
   const go = (path: string) => { onClose(); nav(path); };
   const open = (r: SearchRow) => go(`/${SEARCH_PATH[r.kind]}/${r.id}`);
 
@@ -34,7 +41,6 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         <input autoFocus placeholder="검색어 또는 공유 코드 (예: ITEM-45@v2, DOC-12, BUILD-0.0.3)" value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
             if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, rows.length - 1)); }
             if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
             if (e.key === 'Enter') {

@@ -9,6 +9,8 @@
 /* hidden 속성은 버튼 등 display를 정한 규칙보다 앞선다 (빈 알약 버튼 방지) */
 [hidden] { display: none !important; }
 body { margin: 0; }
+/* WebView 기본 스와이프 기록 이동을 끈다(앱이 직접 처리) */
+html, body { overscroll-behavior-x: none; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1 { font-size: 22px; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

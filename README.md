@@ -55,7 +55,6 @@
 npm install
 copy .env.example .env.local     # 아래 2.1 표를 보고 값을 채운다
 npm run db:push                  # 마이그레이션을 개발 프로젝트에 적용
-npm run seed:dev                 # 개발용 계정·예시 데이터 (처음 한 번)
 npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴파일로 몇 분 걸림)
 ```
 
@@ -71,7 +70,7 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Project Settings > **API Keys** 의 Publishable key (`sb_publishable_…`) | 공개 값. **secret 키·service_role 키는 절대 넣지 않는다** (빌드 검사가 막는다) |
 | `SUPABASE_PROJECT_REF` | Project Settings > General > Project ID | |
 | `SUPABASE_DB_URL` | 상단 **Connect** > **Session pooler** URI. `[YOUR-PASSWORD]` 자리에 DB 비밀번호 | 비밀. 마이그레이션·테스트·백업용. 비밀번호를 잊었으면 Project Settings > Database > Reset database password |
-| `DEV_SEED_PASSWORD` | 직접 정함 (10자 이상) | 개발 시드 계정 공통 비밀번호 |
+| `DEV_SEED_PASSWORD` | 직접 정함 (10자 이상) | 로컬 시드 계정 공통 비밀번호 (2.4절, 로컬 Supabase 전용) |
 | `DEV_SIGNUP_CODE` | 직접 정함 (6자 이상) | 개발 프로젝트의 팀 가입 코드 |
 | `BACKUP_USER_EMAIL` / `BACKUP_USER_PASSWORD` | 앱에서 가입 → 관리자가 **열람자**로 승인한 백업 전용 계정 | 운영 PC에서만 |
 | `SUPABASE_DB_CA` | Supabase Database → SSL에서 받은 CA 파일 경로 | 원격 DB 인증서 검증 |
@@ -92,7 +91,7 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 
 ### 2.3 첫 관리자 지정 (운영 프로젝트를 새로 만들 때)
 
-개발 프로젝트는 `npm run seed:dev`가 관리자를 만든다. 운영 프로젝트에서는:
+개발 프로젝트는 팀이 실제로 쓰는 서버다. 개발·운영 프로젝트 모두 아래 순서로 첫 관리자를 정한다(로컬 Supabase만 `npm run seed:dev`가 관리자를 만든다):
 
 1. 앱에서 관리자가 될 사람이 가입한다 (가입 코드가 아직 없으면 코드 없이 가입된다).
 2. 대시보드 > **SQL Editor**에서 실행:
@@ -102,9 +101,11 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
    활성 관리자가 한 명도 없을 때만 동작한다 (그 뒤로는 거부).
 3. 앱 > 사용자 관리 > **가입 코드 변경**으로 팀 가입 코드를 정하고 팀원에게 알려 준다.
 
-### 2.4 개발 시드 계정 (`npm run seed:dev`)
+### 2.4 로컬 시드 계정 (`npm run seed:dev`, 로컬 Supabase 전용)
 
-비밀번호는 모두 `.env.local`의 `DEV_SEED_PASSWORD`.
+**개발 프로젝트는 팀 서버다. 예시 데이터를 넣지 않는다.** `seed:dev`는 `SUPABASE_DB_URL`과 `VITE_SUPABASE_URL`이 모두 로컬(127.0.0.1·localhost)일 때만 실행되고, 원격 프로젝트를 가리키면 아무것도 하지 않고 거부한다.
+로컬에서 시연·화면 캡처용 데이터가 필요하면 Docker를 켜고 `npx supabase start`로 로컬 Supabase를 띄운 뒤, 환경 변수 `SUPABASE_DB_URL`·`VITE_SUPABASE_URL`에 로컬 주소를 넣고 실행한다(환경 변수가 `.env.local`보다 우선).
+비밀번호는 모두 `DEV_SEED_PASSWORD`.
 
 | 이메일 | 이름 | 역할 |
 | --- | --- | --- |

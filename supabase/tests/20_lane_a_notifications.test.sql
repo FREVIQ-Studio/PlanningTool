@@ -9,6 +9,9 @@ update public.profiles set discipline = null where id in (tests.u('author'),test
 update public.profiles set discipline = 'dev' where id = tests.u('dev');
 update public.profiles set role = 'ai_drafter', status = 'active', is_ai = true, delegate_of = tests.u('editor') where id = tests.u('ai');
 
+-- v0.5.0: 이 파일은 능력이 없는 AI의 거부를 검사한다(능력 부여 동작은 5x_cli 테스트).
+delete from public.ai_grants where ai_user = tests.u('ai') and capability <> 'doc.write';
+
 select tests.put('doc', tests.val_as(tests.u('author'), $$select public.create_document(null,'dev','Origin','Draft')$$));
 select tests.put('rev', (select head_rev_id::text from public.documents where id = tests.id('doc')::bigint));
 select tests.put('build', tests.val_as(tests.u('author'), $$select public.create_build('9.1.0','Test','',null,null)$$));

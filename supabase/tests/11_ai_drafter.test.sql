@@ -7,6 +7,9 @@ select tests.put('approve', format('select public.approve_user_v2(%L)', jsonb_bu
   'user_id', tests.u('ai'), 'role', 'ai_drafter', 'delegate_of', tests.u('editor'))));
 select is(tests.try_as(tests.u('editor'), tests.id('approve')), 'PT403', '관리자만 AI를 승인한다');
 select is(tests.try_as(tests.u('admin'), tests.id('approve')), 'ok', 'AI 승인 및 위임');
+
+-- v0.5.0: 이 파일은 v0.2 초안 작성자 범위(doc.write만)를 검사한다. 나머지 능력은 회수한다(전체 능력은 5x_cli 테스트).
+delete from public.ai_grants where ai_user = tests.u('ai') and capability <> 'doc.write';
 select is(tests.try_as(tests.u('admin'), format('select public.set_user_role(%L,%L,%L)', tests.u('ai'),'admin','테스트')), 'PT403', 'AI 계정은 승격할 수 없다');
 select is(tests.try_as(tests.u('admin'), format('select public.set_user_role(%L,%L,%L)', tests.u('ordinary'),'ai_drafter','테스트')), 'PT403', '사람 계정에서 AI로 전환할 수 없다');
 select is(tests.try_as(tests.u('admin'), format('select public.set_ai_delegate(%L,%L,%L)', tests.u('ai'),tests.u('ai'),'테스트')), 'PT422', 'AI는 위임자가 될 수 없다');

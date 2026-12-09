@@ -16,6 +16,7 @@ import { MarkdownView } from '../components/MarkdownView';
 import { DocEditor } from '../components/DocEditor';
 import { AiRevisionNotice } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
+import { editorSaveKey } from '../lib/editorKeys';
 import { Button } from '../components/ui/index';
 import type { BlockEditorApi } from '../editor/BlockEditor';
 import { useBlockModule } from '../editor/lazy';
@@ -142,13 +143,21 @@ function DocumentEdit() {
     if (await publishConfirm({ docId, revNo: rev, nextVersion: (doc.data.latest_version_no ?? 0) + 1, ai })) nav(`/docs/${docId}`);
   };
 
+  const publishRef = useRef(saveAndPublish);
+  publishRef.current = saveAndPublish;
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (canEdit && base !== null && !saving) save(base); }
+      const action = editorSaveKey(e);
+      if (!action) return;
+      e.preventDefault();
+      if (!canEdit || base === null || saving || document.querySelector('dialog[open]')) return;
+      // Ctrl+S 저장, Ctrl+Shift+S 저장 후 확정 (v0.3.4)
+      if (action === 'publish') { if (title.trim()) void publishRef.current(); }
+      else save(base);
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [base, canEdit, saving, save]);
+  }, [base, canEdit, saving, save, title]);
 
   const switchMode = (next: EditorMode, force = false) => {
     if (next === mode) return;
@@ -213,7 +222,7 @@ function DocumentEdit() {
           {mode === 'markdown' && <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>}
           <label className="btn">이미지·PDF 첨부<input ref={filePick} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
           <Button variant="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
-          <Button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</Button>
+          <Button disabled={saving || !title.trim()} onClick={saveAndPublish} title="저장 후 확정 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+S">저장 후 확정</Button>
           <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>
         </div>
       </div>

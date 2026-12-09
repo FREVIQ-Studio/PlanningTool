@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useMarkSeen } from '../lib/seenMarks';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useChangeLog, useDocument, useDocuments, useRefresh, useRevision, useRevisionByVersion } from '../lib/queries';
@@ -28,6 +29,7 @@ function DocumentDetail() {
   const version = ver ? Number(ver) : undefined;
   const doc = useDocument(docId);
   const d = doc.data;
+  useMarkSeen('document', d ? docId : null, d?.updated_at);
   const published = useRevision(d?.latest_published_rev_id);
   const head = useRevision(d?.head_rev_id);
   const specificDraftId = search.get('tab') === 'draft' && /^[1-9]\d{0,14}$/.test(search.get('rev') ?? '') ? Number(search.get('rev')) : null;
@@ -147,7 +149,7 @@ function DocumentDetail() {
             <Badge tone="warn">리비전 r{rev.rev_no}</Badge>
             {d.latest_published_rev_id && d.latest_published_rev_id !== rev.id &&
               <Link to={`/docs/${d.id}/diff?a=${d.latest_published_rev_id}&b=${rev.id}`}>확정본 v{d.latest_version_no}과 비교</Link>}</div>}
-          {rev && !version && effectiveTab === 'published' && <p className="muted small">v{rev.version_no} · {fmtDateTime(rev.published_at)} 확정 · {rev.publish_note}</p>}
+          {rev && !version && effectiveTab === 'published' && <p className="muted small">v{rev.version_no} · {fmtDateTime(rev.published_at)} 확정{rev.publish_note && ` · ${rev.publish_note}`}</p>}
           {rev ? <div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
             <div className={`a-doc-reading${d.title === rev.title ? ' a-reading-same-title' : ''}`}>
               <AiRevisionNotice doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />

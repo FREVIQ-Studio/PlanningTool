@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UpdateNotice, type UpdaterApi } from './UpdateNotice';
+import { UpdateNotice, checkForUpdatesNow, installUpdateNow, type AvailableUpdate, type UpdaterApi } from './UpdateNotice';
 
 afterEach(cleanup);
 
@@ -92,5 +92,30 @@ describe('useUnsavedGuard', () => {
     expect(unsavedEdits()).toEqual(['기획서 A']);
     r.unmount();
     expect(unsavedEdits()).toEqual([]);
+  });
+});
+
+describe('설정 화면의 업데이트 확인 (v0.3.4)', () => {
+  it('최신이면 latest, 새 버전이면 숨긴 배너도 다시 띄우고 같은 설치 흐름(저장 안 된 편집 경고)을 쓴다', async () => {
+    let next: AvailableUpdate | null = null;
+    const install = vi.fn(async () => {});
+    const { api } = fakeApi({ check: async () => next });
+    const confirm = vi.fn(async () => false);
+    await act(async () => { render(<UpdateNotice api={api} notify={() => {}} pending={() => ['기획서 12']} confirm={confirm} />); });
+    expect(await checkForUpdatesNow()).toEqual({ kind: 'latest' });
+    next = { version: '0.3.5', install };
+    let result;
+    await act(async () => { result = await checkForUpdatesNow(); });
+    expect(result).toEqual({ kind: 'available', version: '0.3.5' });
+    expect(screen.getByRole('status').textContent).toContain('0.3.5');
+    await act(async () => { await installUpdateNow(); });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('기획서 12'));
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('확인 실패는 error로 돌려준다', async () => {
+    const { api } = fakeApi({ check: async () => { throw new Error('timeout'); } });
+    await act(async () => { render(<UpdateNotice api={api} notify={() => {}} />); });
+    expect(await checkForUpdatesNow()).toEqual({ kind: 'error', message: 'timeout' });
   });
 });

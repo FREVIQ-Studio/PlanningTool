@@ -63,3 +63,18 @@
 .shell-help-group h4 { margin: 14px 0 6px; }
 .shell-help-table th { width: 42%; text-align: left; font-weight: 500; }
 .shell-help-table kbd { font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
+
+/* 프로필 메뉴 (v0.3.4): 오른쪽 위 한 곳 */
+.shell-profile-trigger { position: relative; display: inline-flex; }
+.shell-profile-dot { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); border: 2px solid var(--surface); }
+.shell-top-tools .ui-menu-pop { min-width: 190px; }
+.shell-top-tools .ui-menu-pop a, .shell-top-tools .ui-menu-pop .ui-button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
+.shell-top-tools .ui-menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+.shell-profile-head { padding: 6px 9px 2px; font-size: 13px; color: var(--muted); }
+
+/* 마우스 제스처 궤적 (v0.3.4) */
+.shell-gesture-layer { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+.shell-gesture-layer svg { position: absolute; inset: 0; }
+.shell-gesture-layer polyline { fill: none; stroke: var(--link); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.shell-gesture-label { position: absolute; padding: 4px 9px; border-radius: var(--r-pill); background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: 13px; white-space: nowrap; }

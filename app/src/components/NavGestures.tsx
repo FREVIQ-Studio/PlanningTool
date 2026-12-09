@@ -5,9 +5,10 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { IconButton } from './ui/index';
 import {
-  canScrollHorizontally, historyIndex, HistoryCursor, isEditingContext, keyDirection, mouseButtonDirection, SwipeTracker,
+  canScrollHorizontally, historyIndex, HistoryCursor, isEditingContext, mouseButtonDirection, SwipeTracker,
   type NavDirection,
 } from '../lib/navGestures';
+import { comboShort, getInputPrefs, matchesCombo, useInputPrefs } from '../lib/inputPrefs';
 
 export function useNavHistory() {
   const location = useLocation();
@@ -26,9 +27,11 @@ export function useNavHistory() {
 }
 
 export function NavButtons({ canBack, canForward, go }: ReturnType<typeof useNavHistory>) {
+  const prefs = useInputPrefs();
+  const hint = (a: 'back' | 'forward') => prefs.keysEnabled[a] && prefs.keys[a][0] ? ` (${comboShort(prefs.keys[a][0])})` : '';
   return <div className="shell-nav-buttons" role="group" aria-label="화면 이동">
-    <IconButton label="뒤로 (Alt+←)" disabled={!canBack} onClick={() => go('back')}><ArrowLeft size={17} /></IconButton>
-    <IconButton label="앞으로 (Alt+→)" disabled={!canForward} onClick={() => go('forward')}><ArrowRight size={17} /></IconButton>
+    <IconButton label={`뒤로${hint('back')}`} disabled={!canBack} onClick={() => go('back')}><ArrowLeft size={17} /></IconButton>
+    <IconButton label={`앞으로${hint('forward')}`} disabled={!canForward} onClick={() => go('forward')}><ArrowRight size={17} /></IconButton>
   </div>;
 }
 
@@ -44,17 +47,20 @@ export function NavGestureListener({ go }: { go: (direction: NavDirection) => vo
     const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(() => setHint(null), 250); };
 
     // 마우스 뒤로·앞으로: WebView 기본 동작(페이지 기록 이동)을 막고 앱 기록으로 옮긴다.
+    // 마우스 버튼을 끈 경우에도 WebView 기본 기록 이동은 막는다(앱 기록과 어긋나지 않게).
     const onMouseDown = (event: MouseEvent) => { if (mouseButtonDirection(event.button)) event.preventDefault(); };
     const onMouseUp = (event: MouseEvent) => {
       const direction = mouseButtonDirection(event.button);
       if (!direction) return;
       event.preventDefault();
-      goRef.current(direction);
+      if (getInputPrefs().mouseButtons) goRef.current(direction);
     };
     const onAuxClick = (event: MouseEvent) => { if (mouseButtonDirection(event.button)) event.preventDefault(); };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      const direction = keyDirection(event);
+      const p = getInputPrefs();
+      const direction: NavDirection | null = p.keysEnabled.back && matchesCombo(event, p.keys.back) ? 'back'
+        : p.keysEnabled.forward && matchesCombo(event, p.keys.forward) ? 'forward' : null;
       // 다른 화면 요소가 이미 처리한 키는 건드리지 않는다.
       if (!direction || event.defaultPrevented) return;
       // 편집 중에는 이동하지 않는다. WebView 기본 뒤로 가기도 막아 편집 화면을 지킨다.
@@ -64,6 +70,8 @@ export function NavGestureListener({ go }: { go: (direction: NavDirection) => vo
     };
 
     const onWheel = (event: WheelEvent) => {
+      const p = getInputPrefs();
+      if (!p.swipe) { swipe.reset(); return; }
       if (event.deltaX === 0 && !event.ctrlKey) {
         swipe.push({ deltaX: 0, deltaY: event.deltaY, deltaMode: event.deltaMode, timeStamp: event.timeStamp });
         return;
@@ -73,7 +81,7 @@ export function NavGestureListener({ go }: { go: (direction: NavDirection) => vo
         swipe.reset();
         return;
       }
-      const result = swipe.push({ deltaX: event.deltaX, deltaY: event.deltaY, deltaMode: event.deltaMode, ctrlKey: event.ctrlKey, timeStamp: event.timeStamp });
+      const result = swipe.push({ deltaX: event.deltaX, deltaY: event.deltaY, deltaMode: event.deltaMode, ctrlKey: event.ctrlKey, timeStamp: event.timeStamp }, p.swipeThreshold);
       if (result.direction) {
         setHint({ direction: result.direction, progress: 1 });
         hideSoon();

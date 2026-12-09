@@ -1,6 +1,8 @@
 // v0.3 멘션: "@이름"을 입력하면 자동완성 목록이 뜨고 ↑↓·Enter·Tab·클릭으로 고른다(슬랙 방식).
+// v0.3.4: 한글 조합 중(예: "@ㄱ", "@기")에도 후보를 찾는다(자모 단위 비교). 조합 중 ↑↓로 고를 수 있고,
+//         조합을 끝내는 Enter는 선택·전송으로 처리하지 않는다. 선택하면 "@검색어" 자리만 바꾼다(커서가 움직여도 글자를 잃지 않음).
 // 입력창에는 "@이름"만 보이고, 저장할 때 서버 규칙(@[이름](사용자 id))으로 바꾼다. 서버가 이 형식으로 알림 대상을 찾는다.
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Avatar } from '../components/ui/index';
 
 export interface Mentionable { id: string; display_name: string }
@@ -72,37 +74,103 @@ export function mentionQuery(text: string, caret: number): { start: number; quer
   return { start: caret - m[2].length - 1, query: m[2] };
 }
 
+// ── 한글 자모 비교 ──────────────────────────────────────────
+// 완성형 음절을 호환 자모로 풀어 "@ㄱ", "@기"(조합 중)도 "김민성"과 맞는다. 겹받침·겹모음도 낱자로 푼다.
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JUNG = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅗㅏ', 'ㅗㅐ', 'ㅗㅣ', 'ㅛ', 'ㅜ', 'ㅜㅓ', 'ㅜㅔ', 'ㅜㅣ', 'ㅠ', 'ㅡ', 'ㅡㅣ', 'ㅣ'];
+const JONG = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ', 'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const COMPOUND: Record<string, string> = {
+  ㄳ: 'ㄱㅅ', ㄵ: 'ㄴㅈ', ㄶ: 'ㄴㅎ', ㄺ: 'ㄹㄱ', ㄻ: 'ㄹㅁ', ㄼ: 'ㄹㅂ', ㄽ: 'ㄹㅅ', ㄾ: 'ㄹㅌ', ㄿ: 'ㄹㅍ', ㅀ: 'ㄹㅎ', ㅄ: 'ㅂㅅ',
+  ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅗㅣ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ',
+};
+
+export function toJamo(text: string): string {
+  let out = '';
+  for (const ch of text.normalize('NFC').toLocaleLowerCase()) {
+    const code = ch.charCodeAt(0) - 0xac00;
+    if (code >= 0 && code < 11172) {
+      out += CHO[Math.floor(code / 588)] + JUNG[Math.floor((code % 588) / 28)] + JONG[code % 28];
+    } else {
+      out += COMPOUND[ch] ?? ch;
+    }
+  }
+  return out;
+}
+
+const choseong = (text: string) => [...text.normalize('NFC')].map((ch) => {
+  const code = ch.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 ? CHO[Math.floor(code / 588)] : ch.toLocaleLowerCase();
+}).join('');
+const ONLY_CHO = /^[ㄱ-ㅎ]+$/;
+
+// 검색어와 이름이 맞으면 점수(작을수록 앞), 아니면 null. 앞부분 일치 → 중간 일치 → 초성 일치 순.
+export function mentionScore(name: string, query: string): number | null {
+  if (!query) return 0;
+  const n = toJamo(name);
+  const q = toJamo(query);
+  if (n.startsWith(q)) return 0;
+  if (n.includes(q)) return 1;
+  if (ONLY_CHO.test(query)) {
+    const c = choseong(name);
+    if (c.startsWith(query)) return 2;
+    if (c.includes(query)) return 3;
+  }
+  return null;
+}
+
+export function filterMentionables(members: Mentionable[], query: string, limit = 8): Mentionable[] {
+  return members
+    .map((m) => ({ m, score: mentionScore(m.display_name, query) }))
+    .filter((x): x is { m: Mentionable; score: number } => x.score !== null)
+    .sort((a, b) => a.score - b.score || a.m.display_name.localeCompare(b.m.display_name, 'ko'))
+    .slice(0, limit)
+    .map((x) => x.m);
+}
+
 export function MentionInput({ value, onChange, members, multiline = true, onSubmit, picked, onPick, label, ...rest }: {
   value: string; onChange: (v: string) => void; members: Mentionable[]; multiline?: boolean;
   onSubmit?: () => void; picked: Record<string, string>; onPick: (p: Record<string, string>) => void; label: string;
   rows?: number; placeholder?: string; maxLength?: number; disabled?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
   const [q, setQ] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
-  const options = useMemo(() => {
-    if (!q) return [];
-    const needle = q.query.toLocaleLowerCase();
-    return members.filter((m) => m.display_name.toLocaleLowerCase().includes(needle))
-      .sort((a, b) => Number(!a.display_name.toLocaleLowerCase().startsWith(needle)) - Number(!b.display_name.toLocaleLowerCase().startsWith(needle))
-        || a.display_name.localeCompare(b.display_name, 'ko'))
-      .slice(0, 8);
-  }, [q, members]);
+  const composing = useRef(false);
+  const composeEndAt = useRef(-Infinity);
+  const options = useMemo(() => (q ? filterMentionables(members, q.query) : []), [q, members]);
   const open = !!q && options.length > 0;
+  const current = open ? Math.min(active, options.length - 1) : 0;
+
+  // 고른 항목이 목록 밖에 있으면 보이게 스크롤
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${current}"]`);
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, current]);
 
   const sync = (text: string, caret: number) => {
     const next = mentionQuery(text, caret);
-    setQ(next);
-    if (!next || next.query !== q?.query) setActive(0);
+    setQ((prev) => {
+      if (!next || next.query !== prev?.query || next.start !== prev?.start) setActive(0);
+      return next;
+    });
+  };
+  const syncFromBox = () => {
+    const el = ref.current;
+    if (el) sync(el.value, el.selectionStart ?? el.value.length);
   };
 
   const choose = (m: Mentionable) => {
     if (!q) return;
     const name = cleanName(m.display_name) || '팀원';
     const el = ref.current;
-    const caret = el?.selectionStart ?? value.length;
-    const next = `${value.slice(0, q.start)}@${name} ${value.slice(caret)}`;
+    // "@검색어" 자리만 바꾼다. 조합 중 방향키로 커서가 움직였어도 뒤 글자를 잃지 않는다.
+    const text = el?.value ?? value;
+    const end = Math.min(text.length, q.start + 1 + q.query.length);
+    const tail = text.slice(end);
+    const next = `${text.slice(0, q.start)}@${name}${tail.startsWith(' ') ? '' : ' '}${tail}`;
     onChange(next);
     onPick({ ...picked, [name]: m.id });
     setQ(null);
@@ -111,13 +179,19 @@ export function MentionInput({ value, onChange, members, multiline = true, onSub
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    // 한글 조합 중 Enter는 조합 확정이므로 가로채지 않는다
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const imeBusy = composing.current || e.nativeEvent.isComposing || e.keyCode === 229;
+    // 조합 중에는 key가 "Process"로 오는 WebView가 있어 물리 키(code)로 본다
+    const key = e.key === 'Process' || e.key === 'Unidentified' ? e.nativeEvent.code : e.key;
     if (open) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % options.length); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(options[active]); return; }
-      if (e.key === 'Escape') { e.preventDefault(); setQ(null); return; }
+      // 조합 중이어도 ↑↓는 목록을 움직인다(첫 한글을 쓰는 중에 바로 고를 수 있게)
+      if (key === 'ArrowDown') { e.preventDefault(); setActive((current + 1) % options.length); return; }
+      if (key === 'ArrowUp') { e.preventDefault(); setActive((current - 1 + options.length) % options.length); return; }
+    }
+    // 한글 조합 중 Enter·Tab은 조합 확정이므로 가로채지 않는다. 조합이 막 끝난 직후 같은 키도 무시한다(WebView 차이).
+    if (imeBusy || e.timeStamp - composeEndAt.current < 30) return;
+    if (open) {
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(options[current]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setQ(null); return; }
     }
     if (onSubmit && e.key === 'Enter' && (!multiline ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); onSubmit(); }
   };
@@ -125,18 +199,22 @@ export function MentionInput({ value, onChange, members, multiline = true, onSub
   const common = {
     ref, value, 'aria-label': label, role: 'combobox', 'aria-expanded': open, 'aria-autocomplete': 'list' as const,
     'aria-controls': open ? listId : undefined,
-    'aria-activedescendant': open ? `${listId}-${active}` : undefined,
+    'aria-activedescendant': open ? `${listId}-${current}` : undefined,
     onChange: (e: { target: { value: string; selectionStart: number | null } }) => { onChange(e.target.value); sync(e.target.value, e.target.selectionStart ?? e.target.value.length); },
     onKeyDown,
+    // 조합 중 글자도 검색어로 쓴다(onChange가 늦는 환경 대비). 조합이 끝나면 확정 글자로 다시 맞춘다.
+    onCompositionStart: () => { composing.current = true; },
+    onCompositionUpdate: () => { requestAnimationFrame(syncFromBox); },
+    onCompositionEnd: (e: { timeStamp: number }) => { composing.current = false; composeEndAt.current = e.timeStamp; requestAnimationFrame(syncFromBox); },
     onClick: (e: { currentTarget: { value: string; selectionStart: number | null } }) => sync(e.currentTarget.value, e.currentTarget.selectionStart ?? 0),
     onBlur: () => setTimeout(() => setQ(null), 150),
     ...rest,
   };
   return <div className="v3-mention-wrap">
     {multiline ? <textarea {...common} /> : <input {...common} />}
-    {open && <ul className="v3-mention-pop" role="listbox" id={listId} aria-label="멘션할 팀원">
-      {options.map((m, i) => <li key={m.id} id={`${listId}-${i}`} role="option" aria-selected={i === active}
-        className={i === active ? 'v3-active' : ''} onMouseDown={(e) => { e.preventDefault(); choose(m); }} onMouseEnter={() => setActive(i)}>
+    {open && <ul className="v3-mention-pop" role="listbox" id={listId} aria-label="멘션할 팀원" ref={listRef}>
+      {options.map((m, i) => <li key={m.id} id={`${listId}-${i}`} data-index={i} role="option" aria-selected={i === current}
+        className={i === current ? 'v3-active' : ''} onMouseDown={(e) => { e.preventDefault(); choose(m); }} onMouseMove={() => { if (i !== current) setActive(i); }}>
         <Avatar name={m.display_name} /> <span>{m.display_name}</span>
       </li>)}
     </ul>}

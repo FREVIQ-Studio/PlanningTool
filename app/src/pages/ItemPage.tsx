@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useMarkSeen } from '../lib/seenMarks';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { useBuilds, useCategories, useChangeLog, useDocuments, useItem, useRefresh, useRevision, useRevisionByVersion, useRevisionList } from '../lib/queries';
@@ -29,6 +30,7 @@ export function ItemPage() {
   const cats = useCategories();
   const { canEdit, isAdmin, profile } = useAuth();
   const i = item.data;
+  useMarkSeen('item', i ? itemId : null, i?.updated_at);
   const pinned = useRevision(i?.pinned_revision_id);
   const sources = useQuery({
     queryKey: ['item-doc-history', itemId],
@@ -262,7 +264,7 @@ function PinPickDialog({ itemId, docId, current, onClose }: { itemId: number; do
         if (ok !== undefined) { refresh(); onClose(); }
       }}>고정</button></>}>
       <select size={8} className="full" value={rev} onChange={(e) => setRev(e.target.value)}>
-        {published.map((r) => <option key={r.id} value={r.id} disabled={r.id === current}>v{r.version_no} · {fmtDateTime(r.published_at)} · {r.publish_note}{r.id === current ? ' (현재)' : ''}</option>)}
+        {published.map((r) => <option key={r.id} value={r.id} disabled={r.id === current}>v{r.version_no} · {fmtDateTime(r.published_at)}{r.publish_note ? ` · ${r.publish_note}` : ''}{r.id === current ? ' (현재)' : ''}</option>)}
       </select>
       <label className="field"><span>사유<em className="req">*</em></span><textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
     </Modal>

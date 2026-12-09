@@ -10,8 +10,8 @@ select tests.put('vw', tests.create_user('viewer', 'viewer')::text);
 select tests.put('doc', tests.val_as(tests.u('ed'), $$select public.create_document(null, 'dev', '조사 시스템', '# v1 본문')$$));
 select is(tests.val_as(tests.u('ed'), format($$select publish_state from public.v_documents where id = %s$$, tests.id('doc'))),
   'draft', '새 기획서는 작성 중(draft)');
-select is(tests.try_as(tests.u('ed'), format($$select public.publish_document(%s, 1, '')$$, tests.id('doc'))), 'PT422',
-  '확정 사유가 없으면 거부');
+select is(tests.try_as(tests.u('ed'), format($$select public.publish_document(%s, 1, repeat('x', 1001))$$, tests.id('doc'))), 'PT422',
+  '확정 사유가 너무 길면 거부(v0.3.4부터 사유는 선택)');
 select is(tests.val_as(tests.u('ed'), format($$select public.publish_document(%s, 1, '첫 배포')->>'version_no'$$, tests.id('doc'))),
   '1', 'v1 확정');
 select tests.put('rev_v1', (select latest_published_rev_id::text from public.documents where id = tests.id('doc')::bigint));

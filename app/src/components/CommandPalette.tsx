@@ -6,6 +6,11 @@ import type { SearchRow } from '../lib/types';
 
 const KIND = { build: '빌드', item: '항목', document: '기획서', issue: '이슈' } as const;
 const SEARCH_PATH = { build: 'builds', item: 'items', document: 'docs', issue: 'issues' } as const;
+const PAGES = [
+  { path: '/settings', label: '설정', words: ['설정', 'settings', '업데이트', '알림 설정', '제스처', '단축키'] },
+  { path: '/me', label: '내 프로필', words: ['내 프로필', '프로필', '내 정보', '비밀번호'] },
+  { path: '/notifications', label: '알림함', words: ['알림함', '알림'] },
+];
 
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const nav = useNavigate();
@@ -14,6 +19,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
   const code = parseShareCode(q);
+  // 화면 바로 가기 (v0.3.4): "설정", "내 프로필", "알림"
+  const shortcuts = q.trim() ? PAGES.filter((p) => p.words.some((w) => w.startsWith(q.trim().toLowerCase()))) : [];
 
   useEffect(() => {
     if (code || q.trim().length < 1) { setRows([]); return; }
@@ -46,12 +53,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             if (e.key === 'Enter') {
               if (code) go(targetPath(code));
               else if (rows[sel]) open(rows[sel]);
+              else if (shortcuts[0]) go(shortcuts[0].path);
             }
           }} />
         <div className="palette-list">
           {code && <button className="palette-row sel" onClick={() => go(targetPath(code))}>코드로 열기 → <b>{q.trim()}</b></button>}
+          {!code && shortcuts.map((p) => <button key={p.path} className="palette-row" onClick={() => go(p.path)}>
+            <span className="kind">화면</span><span className="pr-title">{p.label}</span></button>)}
           {!code && busy && <div className="palette-hint">검색 중…</div>}
-          {!code && !busy && q.trim() && rows.length === 0 && <div className="palette-hint">결과가 없습니다.</div>}
+          {!code && !busy && q.trim() && rows.length === 0 && !shortcuts.length && <div className="palette-hint">결과가 없습니다.</div>}
           {rows.map((r, i) => (
             <button key={`${r.kind}-${r.id}`} className={`palette-row${i === sel ? ' sel' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => open(r)}>
               <span className={`kind k-${r.kind}`}>{KIND[r.kind]}</span>

@@ -18,6 +18,7 @@ import { UnassignedPage } from './pages/UnassignedPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminOpsPage } from './pages/AdminOpsPage';
 import { MePage } from './pages/MePage';
+import { SettingsPage } from './pages/SettingsPage';
 import { laneARoutes } from './routes/laneA';
 import { laneBRoutes } from './routes/laneB';
 import { v3Routes } from './routes/v3';
@@ -73,6 +74,7 @@ export function App() {
         <Route path="admin/users" element={<AdminUsersPage />} />
         <Route path="admin/ops" element={<AdminOpsPage />} />
         <Route path="me" element={<MePage />} />
+        <Route path="settings" element={<SettingsPage />} />
         {[...laneARoutes, ...laneBRoutes, ...v3Routes].map(({ path, element }) => <Route key={path} path={path} element={element} />)}
         <Route path="*" element={<div className="page"><h2>페이지를 찾을 수 없습니다</h2></div>} />
       </Route>

@@ -61,7 +61,7 @@ export class SwipeTracker {
   reset() { this.dx = 0; this.dy = 0; this.fired = false; }
 
   // 진행률(0~1, 방향 표시용)과 이동 방향(넘었을 때 한 번)을 돌려준다.
-  push(sample: WheelSample): { progress: number; direction: NavDirection | null; candidate: NavDirection | null } {
+  push(sample: WheelSample, threshold: number = SWIPE.THRESHOLD): { progress: number; direction: NavDirection | null; candidate: NavDirection | null } {
     if (sample.timeStamp - this.last > SWIPE.GAP_MS) this.reset();
     this.last = sample.timeStamp;
     // 핀치 확대(ctrl+휠)와 줄·페이지 단위 휠(일반 마우스 휠)은 스와이프가 아니다.
@@ -73,7 +73,7 @@ export class SwipeTracker {
     if (!horizontal) return { progress: 0, direction: null, candidate: null };
     // 손가락을 오른쪽으로 밀면(내용이 왼쪽으로 → deltaX 음수) 뒤로, 왼쪽으로 밀면 앞으로. 브라우저와 같다.
     const candidate: NavDirection = this.dx < 0 ? 'back' : 'forward';
-    const progress = Math.min(1, Math.abs(this.dx) / SWIPE.THRESHOLD);
+    const progress = Math.min(1, Math.abs(this.dx) / threshold);
     if (progress >= 1) {
       this.fired = true;
       return { progress: 1, direction: candidate, candidate };

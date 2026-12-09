@@ -5,6 +5,7 @@ import { rpc } from '../lib/api';
 import { PROFILE_DISCIPLINE, ROLE } from '../lib/format';
 import { useRun } from '../components/ui';
 import { ChangePasswordInline } from './MePassword';
+import { DesktopNotificationSettings } from '../v3/DesktopNotifier';
 
 export function MePage() {
   const { profile, session, refreshProfile } = useAuth();
@@ -30,6 +31,7 @@ export function MePage() {
           <p className="muted small">역할·직군은 관리자가 바꿉니다.</p>
         </section>
         <section className="card"><h3>비밀번호 변경</h3><ChangePasswordInline /></section>
+        <DesktopNotificationSettings />
       </div>
     </div>
   );

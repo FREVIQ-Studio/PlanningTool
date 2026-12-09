@@ -4,7 +4,7 @@ export const BUILD_STATUS: Record<BuildStatus, string> = { planned: '예정', ac
 export const ITEM_STATUS: Record<ItemStatus, string> = {
   todo: '진행 전', in_progress: '진행 중', done: '반영 완료', dropped: '제외', carried_over: '이관됨',
 };
-export const DISCIPLINE: Record<Discipline, string> = { dev: '개발', art3d: '3D 아트', common: '공통' };
+export const DISCIPLINE: Record<Discipline, string> = { planning: '기획', dev: '개발', art3d: '3D 아트', common: '공통' };
 export const PROFILE_DISCIPLINE: Record<ProfileDiscipline, string> = { planning: '기획', dev: '개발', art3d: '3D 아트' };
 export const KIND: Record<ItemKind, string> = { feature: '기능', resource: '리소스' };
 export const ROLE: Record<Role, string> = { admin: '관리자', editor: '작성자', viewer: '열람자', ai_drafter: 'AI 초안 작성' };

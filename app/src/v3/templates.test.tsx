@@ -73,10 +73,10 @@ describe('직군 표시 설정', () => {
       { code: 'art3d', label: '3D 아트', sort_order: 3, hidden: true },
       { code: 'planning', label: '기획팀', sort_order: 0, hidden: false },
     ]);
-    expect(Object.entries(DISCIPLINE)).toEqual([['common', '공용'], ['dev', '프로그래밍'], ['art3d', '3D 아트']]);
+    expect(Object.entries(DISCIPLINE)).toEqual([['planning', '기획팀'], ['common', '공용'], ['dev', '프로그래밍'], ['art3d', '3D 아트']]);
     expect(PROFILE_DISCIPLINE.planning).toBe('기획팀');
-    expect(disciplineChoices().map(([k]) => k)).toEqual(['common', 'dev']);
-    expect(disciplineChoices('art3d').map(([k]) => k)).toEqual(['common', 'dev', 'art3d']);
+    expect(disciplineChoices().map(([k]) => k)).toEqual(['planning', 'common', 'dev']);
+    expect(disciplineChoices('art3d').map(([k]) => k)).toEqual(['planning', 'common', 'dev', 'art3d']);
     applyDisciplineSettings(Object.entries(before).map(([code, label], i) => ({ code: code as 'dev', label, sort_order: i, hidden: false })));
   });
 });

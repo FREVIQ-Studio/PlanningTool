@@ -35,7 +35,7 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 2000 },
   test: {
     root: '.',
-    include: ['app/src/**/*.test.ts', 'app/src/**/*.test.tsx', 'scripts/**/*.test.mjs', 'supabase/functions/**/*.test.ts', 'tools/**/*.test.mjs'],
+    include: ['app/src/**/*.test.ts', 'app/src/**/*.test.tsx', 'scripts/**/*.test.mjs', 'supabase/functions/**/*.test.ts', 'cli/test/**/*.test.ts'],
     environment: 'jsdom',
   },
 } as never);

@@ -43,3 +43,27 @@ export function useDisciplineSettings(enabled = true) {
     queryFn: () => select<DisciplineSetting[]>((s) => s.from('discipline_settings').select('code, label, sort_order, hidden').order('sort_order')),
   });
 }
+
+// v0.4.0 통합 "내 할 일·검토함". 이전 서버(get_my_work 없음)면 담당 기획서만으로 만든다.
+export type MyWorkKind = 'doc' | 'issue' | 'review' | 'ack' | 'question';
+export interface MyWorkRow {
+  kind: MyWorkKind; id: number; title: string; due: string | null; path: string; sub: string; at: string;
+  discipline?: string | null; status?: string; priority?: string;
+}
+export function useMyWork(uid: string | null | undefined) {
+  return useQuery({
+    queryKey: ['my-work', uid],
+    enabled: !!uid,
+    queryFn: async () => {
+      try {
+        return await rpc<MyWorkRow[]>('get_my_work');
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== 'PGRST202' && code !== '42883') throw error;
+        const docs = await select<DocumentRow[]>((s) => s.from('v_documents').select('*').eq('assignee_id', uid!).is('deleted_at', null));
+        return docs.map((d): MyWorkRow => ({ kind: 'doc', id: d.id, title: d.title, due: d.due_date ?? null, path: `/docs/${d.id}`,
+          sub: `DOC-${d.id}`, at: d.updated_at }));
+      }
+    },
+  });
+}

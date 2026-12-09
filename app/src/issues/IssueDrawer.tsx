@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, Bell, BellOff, Copy, ExternalLink, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useBuilds, useChangeLog, useDocuments } from '../lib/queries';
+import { useBuildItems, useBuilds, useChangeLog, useDocuments } from '../lib/queries';
 import {
   ISSUE_PRIORITY_LABEL,
   ISSUE_STATUS_LABEL,
@@ -22,6 +22,10 @@ import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
 import { MarkdownView } from '../components/MarkdownView';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
+import { stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
+import { AttachmentThumbs } from '../v040/AttachmentThumbs';
+import { IssueDependencies } from '../v040/IssueDependencies';
+import { useRecordRecent } from '../v040/useRecent';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -38,7 +42,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const commentsQ = useIssueComments(issueId);
   const historyQ = useChangeLog({ limit: 50 });
   const builds = useBuilds();
-  const items = useAllItems();
+  const items = useBuildItems(issueQ.data?.build_id);
   const docs = useDocuments();
   const members = useMembers();
   const mentionable = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
@@ -48,6 +52,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const invalidate = useInvalidateLaneB();
 
   const issue = issueQ.data;
+  useRecordRecent(issue ? { kind: 'issue', path: `/issues/${issue.id}`, title: issue.title, sub: `ISSUE-${issue.id}` } : null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [labelsRaw, setLabelsRaw] = useState('');
@@ -58,6 +63,10 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const [commentBody, setCommentBody] = useState('');
   const [mentionPicks, setMentionPicks] = useState<Record<string, string>>({});
   const [linkDocId, setLinkDocId] = useState('');
+  // 설명은 줄을 바꿔, 한 줄짜리 댓글 입력은 띄어 쓰고 붙인다.
+  const appendTo = (set: (f: (v: string) => string) => void, sep: string) => (md: string) => set((v) => `${v}${v && !v.endsWith(sep) ? sep : ''}${md}${sep}`);
+  const descDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setDescription, '\n'), onError: (m) => toast(m, 'err') });
+  const commentDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setCommentBody, ' '), onError: (m) => toast(m, 'err') });
 
   useEffect(() => {
     if (!issue) return;
@@ -78,7 +87,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const canDelete = isAdmin || (!frozen && canParticipate && (canEdit || (profile?.id === issue.reporter_id && issue.status === 'todo')));
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
   const writableBuilds = (builds.data ?? []).filter((b) => b.status === 'planned' || b.status === 'active');
-  const buildItems = (items.data ?? []).filter((i) => issue.build_id && i.build_id === issue.build_id);
+  const buildItems = items.data ?? [];
   const publishedDocs = (docs.data ?? []).filter((d) => !d.deleted_at && d.latest_published_rev_id !== null);
   const issueHistory = (historyQ.data ?? []).filter((h) => h.entity_type === 'issue' && h.entity_id === String(issue.id));
 
@@ -257,9 +266,12 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         </div>
         {editingDesc ? (
           <div>
-            <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <div className={`v040-dropzone${descDrop.over ? ' v040-drop-over' : ''}`} {...descDrop.bind}>
+              <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <small className="muted">{descDrop.busy ? '이미지 올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요.'}</small>
+            </div>
             <div className="row gap" style={{ marginTop: 8 }}>
-              <Button variant="primary" onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
+              <Button variant="primary" disabled={descDrop.busy} onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
             </div>
           </div>
         ) : description ? <MarkdownView source={description} tableTools={false} /> : <p className="muted small">설명이 없습니다.</p>}
@@ -312,6 +324,8 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         )}
       </div>
 
+      <IssueDependencies issueId={issue.id} editable={canEditFields} />
+
       {/* 댓글 / 이력 탭 */}
       <div className="b-issue-section">
         <Segmented
@@ -328,17 +342,19 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
                   <strong>{c.profiles?.display_name ?? '팀원'}</strong>
                   <span>{fmtDateTime(c.created_at)}</span>
                 </div>
-                <div><MentionText body={c.body} /></div>
+                <div><MentionText body={stripImageRefs(c.body)} /></div>
+                <AttachmentThumbs body={c.body} />
               </div>
             ))}
             {canParticipate && (
               <div className="row gap" style={{ marginTop: 8 }}>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1 }} className={`v040-dropzone${commentDrop.over ? ' v040-drop-over' : ''}`} {...commentDrop.bind} title="스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요">
+                  {commentDrop.busy && <small className="muted">이미지 올리는 중…</small>}
                   <MentionInput multiline={false} label="댓글" value={commentBody} onChange={setCommentBody} members={mentionable}
                     picked={mentionPicks} onPick={setMentionPicks} placeholder="댓글 입력… (@이름으로 멘션)" maxLength={4000}
                     onSubmit={() => void addComment()} />
                 </div>
-                <Button variant="primary" disabled={!commentBody.trim()} onClick={addComment}>등록</Button>
+                <Button variant="primary" disabled={!commentBody.trim() || commentDrop.busy} onClick={addComment}>등록</Button>
               </div>
             )}
           </div>

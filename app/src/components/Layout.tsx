@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings, Shield, UserRound } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
@@ -26,6 +26,8 @@ import { UpdateNotice } from '../v3/UpdateNotice';
 import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
 import { useRealtimeSync, useUnreadBadge } from '../lib/notificationReads';
+import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
+import { QuickBugListener } from '../v040/QuickBug';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -130,6 +132,15 @@ export function Layout() {
   // 새 알림·변경을 Realtime으로 바로 받고, 안 읽은 개수를 트레이·작업 표시줄에도 보인다 (v0.3.4)
   useRealtimeSync(profile?.id ?? null, !!profile && !offline);
   useUnreadBadge(sync?.unread_notifications);
+  // 현재 빌드의 확정본을 12시간에 한 번 오프라인 캐시에 미리 받는다 (v0.4.0)
+  const qc = useQueryClient();
+  const synced = !!sync;
+  useEffect(() => {
+    const uid = profile?.id;
+    if (!uid || offline || !synced || !prefetchDue(uid)) return;
+    const timer = setTimeout(() => { markPrefetch(uid); void prefetchCurrentBuilds(qc).catch(() => {}); }, 15_000);
+    return () => clearTimeout(timer);
+  }, [profile?.id, offline, synced, qc]);
 
   return <div className="shell">
     <header className="shell-topbar">
@@ -192,6 +203,7 @@ export function Layout() {
     </div>
     <footer className="shell-statusbar">앱 {version}{meta && hasNewerVersion(version, meta.latest_app_version) ? ` · 최신 ${meta.latest_app_version}` : ''}</footer>
     {palette && <CommandPalette onClose={() => setPalette(false)} />}
+    <QuickBugListener />
     {help && <HelpDialog onClose={() => setHelp(false)} />}
     <NavGestureListener go={navHistory.go} />
     <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}

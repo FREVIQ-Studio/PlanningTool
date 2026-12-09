@@ -16,7 +16,7 @@ select is(
 
 select is(
   array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig collate "C"),
-  array['app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.my_role()', 'app.read_usage_level()', 'app.valid_attachment_path(text)'],
+  array['app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.like_prefix(text)', 'app.my_role()', 'app.read_usage_level()', 'app.title_rank(text, text)', 'app.valid_attachment_path(text)', 'app.valid_issue_attachment_path(text)'],
   'authenticated가 실행할 수 있는 app 함수는 RLS·검색·사용량 조회용'
 );
 
@@ -203,6 +203,21 @@ select is(
     ,('public.save_my_notification_prefs(jsonb)')
     ,('public.mark_notification_read(bigint)')
     ,('public.mark_entity_seen(text, bigint)')
+  -- end of section
+
+
+
+  -- v0.4.0
+    ,('public.request_revision_review(jsonb)')
+    ,('public.decide_revision_review(bigint, text, text)')
+    ,('public.cancel_revision_review(bigint)')
+    ,('public.get_my_work()')
+    ,('public.create_issues_from_revision(jsonb)')
+    ,('public.get_ack_roster(bigint, bigint)')
+    ,('public.register_issue_attachment(bigint, text, text)')
+    ,('public.search_v2(text, jsonb)')
+    ,('public.add_issue_dependency(bigint, bigint)')
+    ,('public.remove_issue_dependency(bigint, bigint)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

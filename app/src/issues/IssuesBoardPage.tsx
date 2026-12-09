@@ -11,7 +11,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { AlertTriangle, GripVertical, Link2, Plus, Users } from 'lucide-react';
+import { AlertTriangle, Ban, GripVertical, Link2, Plus, Users } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useBuilds } from '../lib/queries';
 import {
@@ -63,7 +63,6 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const [type, setType] = useState(search.get('type') ?? '');
   const [discipline, setDiscipline] = useState(search.get('discipline') ?? '');
   const [includeOldClosed, setIncludeOldClosed] = useState(false);
-  const [limit, setLimit] = useState(100);
   const [creating, setCreating] = useState(search.get('create') === '1');
   const [reassignOpen, setReassignOpen] = useState(search.get('reassign') === '1');
   const [drawerIssueId, setDrawerIssueId] = useState<number | null>(routeIssueId);
@@ -91,7 +90,7 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
     if (issueBuildId !== effectiveBuildId && !allBuilds) setSelectedBuild('all');
   };
 
-  const issuesQ = useIssues(filter, limit);
+  const issuesQ = useIssues(filter);
   const statsQ = useIssueStats(effectiveBuildId);
   const issues = issuesQ.data ?? [];
 
@@ -261,9 +260,11 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
         )
       )}
 
-      {issues.length >= limit && (
+      {issuesQ.hasNextPage && (
         <div style={{ textAlign: 'center', marginTop: 16 }}>
-          <Button onClick={() => setLimit((n) => n + 100)}>더 보기</Button>
+          <Button disabled={issuesQ.isFetchingNextPage} onClick={() => void issuesQ.fetchNextPage()}>
+            {issuesQ.isFetchingNextPage ? '불러오는 중…' : `더 보기 (지금 ${issues.length}개)`}
+          </Button>
         </div>
       )}
 
@@ -341,6 +342,7 @@ function SortableIssueCard({ issue, onOpen }: { issue: IssueDetailRow; onOpen: (
           ) : <span>미배정</span>}
         </span>
         <span className="row gap">
+          {(issue.open_blocker_count ?? 0) > 0 && <span className="b-blocked" title={`끝나지 않은 선행 이슈 ${issue.open_blocker_count}개`}><Ban size={12} /> 막힘</span>}
           {issue.spec_link_count > 0 && <span title="연결된 기획서"><Link2 size={12} /> {issue.spec_link_count}</span>}
           {issue.due_date && <span className={overdue ? 'b-overdue' : ''}>{fmtDate(issue.due_date)}</span>}
         </span>

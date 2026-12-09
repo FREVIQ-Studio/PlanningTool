@@ -55,7 +55,7 @@ export function CreateDocumentModal({ parent, onClose }: { parent: DocumentRow |
     setSaving(false);
     if (!id) return;
     onClose();
-    void refresh();
+    void refresh('document');
     nav(`/docs/${id}/edit`);
   };
 

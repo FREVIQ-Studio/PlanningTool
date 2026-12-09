@@ -2,13 +2,18 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { rpc } from '../lib/api';
 import { useBuilds } from '../lib/queries';
+import { useMembers } from '../lib/queries/laneB';
+import { DISCIPLINE } from '../lib/format';
+import { saveExport } from '../lib/native';
+import { filterCalendar, toIcs, type CalendarFilter } from '../lib/schedule';
+import { Timeline } from '../v040/Timeline';
 import { useCalendar } from '../lib/queries/v3';
 import type { CalendarColor, CalendarEntry, CalendarKind } from '../lib/types';
-import { ErrorBox, Loading, useAsk, useRun } from '../components/ui';
+import { ErrorBox, Loading, useAsk, useRun, useToast } from '../components/ui';
 import { Button, Card, IconButton, Segmented } from '../components/ui/index';
 import { covers, iso, monthGrid, shift, weekGrid, WEEKDAYS } from './calendarDates';
 import '../styles/v3/v3.css';
@@ -21,25 +26,35 @@ const COLORS: { value: CalendarColor; label: string }[] = [
 
 function entryClass(e: CalendarEntry) {
   if (e.kind === 'event') return `v3-cal-chip v3-color-${e.color ?? 'teal'}`;
-  return `v3-cal-chip v3-kind-${e.kind}`;
+  return `v3-cal-chip v3-kind-${e.kind}${e.blocked ? ' v040-blocked' : ''}`;
 }
 
 export function CalendarPage() {
   const { profile, canEdit, canParticipate } = useAuth();
-  const [mode, setMode] = useState<'month' | 'week'>('month');
+  const [mode, setMode] = useState<'month' | 'week' | 'timeline'>('month');
+  const [filter, setFilter] = useState<CalendarFilter>({});
   const [anchor, setAnchor] = useState(() => new Date());
   const [hidden, setHidden] = useState<Set<CalendarKind>>(new Set());
-  const days = mode === 'month' ? monthGrid(anchor) : weekGrid(anchor);
-  const from = iso(days[0]);
-  const to = iso(days[days.length - 1]);
+  const days = mode === 'week' ? weekGrid(anchor) : monthGrid(anchor);
+  // 타임라인은 그 달 1일~말일
+  const from = mode === 'timeline' ? iso(new Date(anchor.getFullYear(), anchor.getMonth(), 1)) : iso(days[0]);
+  const to = mode === 'timeline' ? iso(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0)) : iso(days[days.length - 1]);
   const cal = useCalendar(from, to);
   const builds = useBuilds();
+  const members = useMembers();
+  const toast = useToast();
   const ask = useAsk();
   const run = useRun();
   const qc = useQueryClient();
   const nav = useNavigate();
   const today = iso(new Date());
-  const entries = useMemo(() => (cal.data ?? []).filter((e) => !hidden.has(e.kind)), [cal.data, hidden]);
+  const entries = useMemo(() => filterCalendar((cal.data ?? []).filter((e) => !hidden.has(e.kind)), filter), [cal.data, hidden, filter]);
+  const exportIcs = async () => {
+    try {
+      const p = await saveExport(`기획툴 일정 ${from}_${to}.ics`, toIcs(entries, `기획툴 ${from} ~ ${to}`), 'text/calendar');
+      if (p) toast(`저장했습니다: ${p}`);
+    } catch (e) { toast((e as Error).message, 'err'); }
+  };
 
   const reload = () => void qc.invalidateQueries({ queryKey: ['calendar'] });
   const buildOptions = [{ value: '', label: '(없음)' }, ...(builds.data ?? []).filter((b) => b.status !== 'archived')
@@ -92,7 +107,7 @@ export function CalendarPage() {
     }
   };
 
-  const title = mode === 'month' ? `${anchor.getFullYear()}년 ${anchor.getMonth() + 1}월`
+  const title = mode !== 'week' ? `${anchor.getFullYear()}년 ${anchor.getMonth() + 1}월`
     : `${from.replace(/-/g, '.')} – ${to.slice(5).replace('-', '.')}`;
   const toggleKind = (k: CalendarKind) => setHidden((prev) => {
     const next = new Set(prev);
@@ -105,16 +120,17 @@ export function CalendarPage() {
       <div><h1 className="row gap"><CalendarDays size={22} /> 캘린더</h1>
         <p className="muted small">기획서 마감, 빌드 기간, 이슈 마감과 팀 일정을 한눈에 봅니다. 빈 날짜를 누르면 일정을 추가합니다.</p></div>
       <div className="actions">
-        <Segmented label="보기" options={[{ value: 'month', label: '월' }, { value: 'week', label: '주' }]} value={mode} onChange={setMode} />
+        <Segmented label="보기" options={[{ value: 'month', label: '월' }, { value: 'week', label: '주' }, { value: 'timeline', label: '타임라인' }]} value={mode} onChange={setMode} />
+        <Button onClick={() => void exportIcs()} disabled={!entries.length}><Download size={16} /> .ics</Button>
         {canParticipate && <Button variant="primary" onClick={() => void editEvent()}><Plus size={16} /> 일정 추가</Button>}
       </div>
     </div>
     <Card className="v3-cal-card">
       <div className="v3-cal-toolbar">
         <div className="row gap">
-          <IconButton label={mode === 'month' ? '이전 달' : '이전 주'} onClick={() => setAnchor(shift(anchor, mode, -1))}><ChevronLeft size={18} /></IconButton>
+          <IconButton label={mode !== 'week' ? '이전 달' : '이전 주'} onClick={() => setAnchor(shift(anchor, mode === 'week' ? 'week' : 'month', -1))}><ChevronLeft size={18} /></IconButton>
           <strong className="v3-cal-title" aria-live="polite">{title}</strong>
-          <IconButton label={mode === 'month' ? '다음 달' : '다음 주'} onClick={() => setAnchor(shift(anchor, mode, 1))}><ChevronRight size={18} /></IconButton>
+          <IconButton label={mode !== 'week' ? '다음 달' : '다음 주'} onClick={() => setAnchor(shift(anchor, mode === 'week' ? 'week' : 'month', 1))}><ChevronRight size={18} /></IconButton>
           <Button onClick={() => setAnchor(new Date())}>오늘</Button>
         </div>
         <div className="row gap wrap v3-cal-legend" role="group" aria-label="표시할 종류">
@@ -123,10 +139,27 @@ export function CalendarPage() {
             <span className={`v3-legend-dot v3-kind-${k}`} aria-hidden="true" /> {KIND_LABEL[k]}
           </label>)}
         </div>
+        <div className="row gap wrap v040-cal-filters" role="group" aria-label="일정 필터">
+          <select aria-label="직군" value={filter.discipline ?? ''} onChange={(e) => setFilter((f) => ({ ...f, discipline: e.target.value || undefined }))}>
+            <option value="">모든 직군</option>
+            {Object.entries(DISCIPLINE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select aria-label="담당자" value={filter.assignee ?? ''} onChange={(e) => setFilter((f) => ({ ...f, assignee: e.target.value || undefined }))}>
+            <option value="">모든 담당자</option>
+            {profile && <option value={profile.id}>나</option>}
+            <option value="none">미배정</option>
+            {(members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai && m.id !== profile?.id).map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+          </select>
+          <select aria-label="빌드" value={filter.build ?? ''} onChange={(e) => setFilter((f) => ({ ...f, build: e.target.value || undefined }))}>
+            <option value="">모든 빌드</option>
+            {(builds.data ?? []).filter((b) => b.status !== 'archived').map((b) => <option key={b.id} value={b.id}>Build {b.name}</option>)}
+          </select>
+        </div>
       </div>
       {cal.error && <ErrorBox error={cal.error} />}
       {cal.isLoading && <Loading />}
-      <div className={`v3-cal-grid v3-cal-${mode}`} role="grid" aria-label={title}>
+      {mode === 'timeline' && <Timeline entries={entries} from={from} to={to} today={today} onOpen={(e) => void open(e)} />}
+      {mode !== 'timeline' && <div className={`v3-cal-grid v3-cal-${mode}`} role="grid" aria-label={title}>
         {WEEKDAYS.map((w, i) => <div key={w} role="columnheader" className={`v3-cal-weekday${i === 0 ? ' v3-sun' : i === 6 ? ' v3-sat' : ''}`}>{w}</div>)}
         {days.map((d) => {
           const key = iso(d);
@@ -147,7 +180,7 @@ export function CalendarPage() {
               +{dayEntries.length - limit}개 더</button>}
           </div>;
         })}
-      </div>
+      </div>}
     </Card>
   </div>;
 }

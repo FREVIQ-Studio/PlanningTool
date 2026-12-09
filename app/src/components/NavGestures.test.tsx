@@ -1,5 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// 검색 팔레트(v0.4.0)는 빌드·항목·기획서 캐시와 로그인 정보를 읽는다
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ profile: null, offline: false }) }));
+vi.mock('../lib/queries', () => ({ useBuilds: () => ({ data: [] }), useAllItems: () => ({ data: [] }), useDocuments: () => ({ data: [] }) }));
 import { createHashRouter, Link, Outlet, RouterProvider, useBlocker, useLocation } from 'react-router';
 import { useState } from 'react';
 import { NavButtons, NavGestureListener, useNavHistory } from './NavGestures';

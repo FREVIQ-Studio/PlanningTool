@@ -212,7 +212,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
       setStatus(res.unchanged ? '변경 없음' : `저장됨 (r${res.rev_no})`);
       toast(res.unchanged ? '바뀐 내용이 없습니다.' : `캔버스를 저장했습니다 (r${res.rev_no}).`);
       if (!res.unchanged) emitAppEvent({ type: 'doc:saved', docId: doc.id, revNo: res.rev_no });
-      refresh();
+      refresh(['document', 'revision']);
       return res.rev_no;
     } catch (e) {
       const err = e as ApiError;
@@ -320,7 +320,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
               } catch (e) { toast((e as Error).message, 'err'); }
             }}>로컬 초안 복사</Button>
             <Button onClick={() => nav(`/docs/${doc.id}/revisions`)}>리비전 비교</Button>
-            <Button variant="primary" onClick={() => { setConflict(null); setDirty(false); refresh(); nav(0); }}>최신본 다시 열기</Button>
+            <Button variant="primary" onClick={() => { setConflict(null); setDirty(false); refresh(['document', 'revision']); nav(0); }}>최신본 다시 열기</Button>
           </>}
         >
           <p>{conflict.message}</p>

@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 
 // ── 단축키 ───────────────────────────────────────────────────
-export type KeyAction = 'back' | 'forward' | 'palette' | 'refresh' | 'help';
+export type KeyAction = 'back' | 'forward' | 'palette' | 'refresh' | 'help' | 'quickBug';
 
 export const KEY_ACTIONS: { action: KeyAction; label: string }[] = [
   { action: 'back', label: '뒤로' },
@@ -12,6 +12,8 @@ export const KEY_ACTIONS: { action: KeyAction; label: string }[] = [
   { action: 'palette', label: '검색 · 명령 팔레트' },
   { action: 'refresh', label: '새로 고침' },
   { action: 'help', label: '단축키·제스처 도움말' },
+  // v0.4.0: Windows 전역 단축키. 다른 프로그램을 쓰는 중에도 빠른 버그 신고 창을 연다.
+  { action: 'quickBug', label: '빠른 버그 신고 (Windows 전체)' },
 ];
 
 // "Ctrl+Shift+K", "Alt+ArrowLeft", "F5" 형식. 수정 키 순서는 Ctrl, Alt, Shift.
@@ -98,8 +100,8 @@ export const SWIPE_RANGE = { min: 60, max: 400, step: 20 } as const;
 export const GESTURE_DISTANCE_RANGE = { min: 15, max: 120, step: 5 } as const;
 
 export const DEFAULT_INPUT_PREFS: InputPrefs = {
-  keys: { back: ['Alt+ArrowLeft'], forward: ['Alt+ArrowRight'], palette: ['Ctrl+K'], refresh: ['F5'], help: ['F1', '?'] },
-  keysEnabled: { back: true, forward: true, palette: true, refresh: true, help: true },
+  keys: { back: ['Alt+ArrowLeft'], forward: ['Alt+ArrowRight'], palette: ['Ctrl+K'], refresh: ['F5'], help: ['F1', '?'], quickBug: ['Ctrl+Alt+N'] },
+  keysEnabled: { back: true, forward: true, palette: true, refresh: true, help: true, quickBug: true },
   tabKeys: true,
   mouseButtons: true,
   swipe: true,
@@ -152,6 +154,7 @@ export function normalizeInputPrefs(raw: unknown): InputPrefs {
 export function keyConflict(prefs: InputPrefs, action: KeyAction, combo: string): string | null {
   const reserved = RESERVED_COMBOS[combo];
   if (reserved) return `${comboLabel(combo)}는 "${reserved}"에 쓰는 키라 바꿀 수 없습니다.`;
+  if (action === 'quickBug' && !/^(Ctrl|Alt)\+/.test(combo)) return '전역 단축키는 다른 프로그램과 겹치지 않도록 Ctrl 또는 Alt를 함께 누르세요.';
   const plain = !/^(Ctrl|Alt)\+/.test(combo) && !/^F([1-9]|1[0-2])$/.test(combo);
   if (plain && combo !== '?') return '글자 입력과 겹치지 않도록 Ctrl·Alt를 함께 누르거나 F1~F12를 쓰세요.';
   for (const { action: other, label } of KEY_ACTIONS) {

@@ -51,7 +51,7 @@ export function CalendarPage() {
   const entries = useMemo(() => filterCalendar((cal.data ?? []).filter((e) => !hidden.has(e.kind)), filter), [cal.data, hidden, filter]);
   const exportIcs = async () => {
     try {
-      const p = await saveExport(`기획툴 일정 ${from}_${to}.ics`, toIcs(entries, `기획툴 ${from} ~ ${to}`), 'text/calendar');
+      const p = await saveExport(`Folio 일정 ${from}_${to}.ics`, toIcs(entries, `Folio ${from} ~ ${to}`), 'text/calendar');
       if (p) toast(`저장했습니다: ${p}`);
     } catch (e) { toast((e as Error).message, 'err'); }
   };

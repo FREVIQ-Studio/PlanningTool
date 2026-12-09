@@ -117,20 +117,20 @@ export function describeNotificationStatus(s: NotificationStatus): { lines: { te
   const lines: { text: string; ok: boolean }[] = [];
   let fix = '';
   switch (s.setting) {
-    case 'enabled': lines.push({ text: 'Windows 설정에서 기획툴 알림이 켜져 있습니다.', ok: true }); break;
-    case 'disabled_app': fix = 'Windows 설정 → 시스템 → 알림에서 "기획툴"(PlanningTool)을 켜세요.';
-      lines.push({ text: `Windows 설정에서 기획툴 알림이 꺼져 있습니다. ${fix}`, ok: false }); break;
+    case 'enabled': lines.push({ text: 'Windows 설정에서 Folio 알림이 켜져 있습니다.', ok: true }); break;
+    case 'disabled_app': fix = 'Windows 설정 → 시스템 → 알림에서 "Folio"를 켜세요.';
+      lines.push({ text: `Windows 설정에서 Folio 알림이 꺼져 있습니다. ${fix}`, ok: false }); break;
     case 'disabled_user': fix = 'Windows 설정 → 시스템 → 알림에서 맨 위 "알림"을 켜세요.';
       lines.push({ text: `이 PC의 Windows 알림이 모두 꺼져 있습니다. ${fix}`, ok: false }); break;
     case 'disabled_policy': fix = '회사 정책(그룹 정책)이 알림을 막고 있습니다. PC 관리자에게 문의하세요.';
       lines.push({ text: fix, ok: false }); break;
     case 'disabled_manifest':
-    case 'not_registered': fix = '시작 메뉴의 기획툴 바로 가기로 실행하거나, 최신 설치 파일로 다시 설치하세요.';
-      lines.push({ text: `Windows에 기획툴 알림이 등록되지 않았습니다. ${fix}`, ok: false }); break;
+    case 'not_registered': fix = '시작 메뉴의 Folio 바로 가기로 실행하거나, 최신 설치 파일로 다시 설치하세요.';
+      lines.push({ text: `Windows에 Folio 알림이 등록되지 않았습니다. ${fix}`, ok: false }); break;
     default: lines.push({ text: 'Windows 알림 설정을 확인하지 못했습니다. 테스트 알림으로 확인하세요.', ok: true });
   }
   if (s.mode === 'priority_only' || s.mode === 'alarms_only') {
-    const dnd = '방해 금지 또는 집중 모드가 켜져 있어 알림이 화면에 뜨지 않고 알림 센터에만 쌓입니다. 작업 표시줄 오른쪽 시계를 눌러 끄거나, 우선순위 알림에 기획툴을 추가하세요.';
+    const dnd = '방해 금지 또는 집중 모드가 켜져 있어 알림이 화면에 뜨지 않고 알림 센터에만 쌓입니다. 작업 표시줄 오른쪽 시계를 눌러 끄거나, 우선순위 알림에 Folio를 추가하세요.';
     lines.push({ text: dnd, ok: false });
     if (!fix) fix = dnd;
   } else if (s.mode === 'unrestricted') {

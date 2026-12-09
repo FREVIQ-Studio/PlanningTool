@@ -70,7 +70,7 @@ export const accountCommands = [
           });
         }
         const pair = await startPairing(new URL(p.url).host);
-        process.stderr.write(`\n기획툴 앱에서 승인 창을 확인하세요.\n페어링 코드: ${pair.code}\n앱에 같은 코드가 보일 때만 허용하세요. (60초)\n`);
+        process.stderr.write(`\nFolio 앱에서 승인 창을 확인하세요.\n페어링 코드: ${pair.code}\n앱에 같은 코드가 보일 때만 허용하세요. (60초)\n`);
         if (pairingTest) process.stderr.write(`PT_PAIRING ${JSON.stringify({ port: pair.port, state: pair.state, code: pair.code })}\n`);
         openUrl(pair.deepLink);
         const tokenHash = await pair.wait();

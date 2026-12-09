@@ -37,7 +37,7 @@ function napiVault(): Vault {
     mod = loadKeyringModule() as typeof mod;
   } catch {
     throw new PtError('INTERNAL', isSea()
-      ? `keyring.node를 불러오지 못했습니다(${join(dirname(process.execPath), 'keyring.node')}). 기획툴 앱을 다시 설치하세요.`
+      ? `keyring.node를 불러오지 못했습니다(${join(dirname(process.execPath), 'keyring.node')}). Folio 앱을 다시 설치하세요.`
       : '@napi-rs/keyring을 불러오지 못했습니다. 저장소에서 npm ci를 다시 실행하세요.');
   }
   const entry = (name: string) => new mod.Entry(SERVICE, name);

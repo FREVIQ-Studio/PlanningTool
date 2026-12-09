@@ -16,7 +16,7 @@ export function parseShareCode(input: string): ShareTarget | null {
     try { s = decodeURIComponent(link[1]).replace(/\/$/, ''); } catch { return null; }
   }
   else {
-    // "[기획툴] 제목 — ITEM-45@v2 planningtool://..." 같은 복사 텍스트에서 코드만 뽑기
+    // "[Folio] 제목 — ITEM-45@v2 planningtool://..." 같은 복사 텍스트에서 코드만 뽑기
     const m = /(?<![\w@-])(ITEM-\d+(?:@DOC-\d+)?(?:@v\d+)?|DOC-\d+(?:@v\d+)?|ISSUE-\d+|BUILD-[0-9][0-9.]*(?:-[A-Za-z0-9]+)?)(?![\w@-])/i.exec(s);
     if (m) s = m[1];
   }
@@ -47,7 +47,7 @@ export function shareCode(t: ShareTarget): string {
 export function shareText(title: string, t: ShareTarget): string {
   const code = shareCode(t);
   const v = 'version' in t && t.version ? ` v${t.version}` : '';
-  return `[기획툴] ${title}${v} — ${code}  planningtool://open/${code}`;
+  return `[Folio] ${title}${v} — ${code}  planningtool://open/${code}`;
 }
 
 export function targetPath(t: ShareTarget): string {

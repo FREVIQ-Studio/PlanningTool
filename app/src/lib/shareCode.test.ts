@@ -24,7 +24,7 @@ describe('parseShareCode', () => {
 describe('shareText', () => {
   it('코드와 딥링크를 함께 복사', () => {
     expect(shareText('조사 시스템', { kind: 'item', id: 45, version: 2 }))
-      .toBe('[기획툴] 조사 시스템 v2 — ITEM-45@v2  planningtool://open/ITEM-45@v2');
+      .toBe('[Folio] 조사 시스템 v2 — ITEM-45@v2  planningtool://open/ITEM-45@v2');
     expect(shareCode({ kind: 'build', name: '0.0.3' })).toBe('BUILD-0.0.3');
     expect(targetPath({ kind: 'issue', id: 18 })).toBe('/issues/18');
   });

@@ -8,6 +8,7 @@ import { rpc, select } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, fmtBytes, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
 import { publishTarget } from '../lib/docView';
+import { ancestors } from '../lib/docTree';
 import { BuildStatusBadge, DisciplineBadge, ErrorBox, Loading, PublishBadge, VersionBadge, useAsk, useReason, useRun, useToast } from '../components/ui';
 import { DocBody } from '../components/DocBody';
 import { AiRevisionNotice, DocExtras } from '../components/DocExtras';
@@ -78,7 +79,7 @@ function DocumentDetail() {
   const draft = specificDraftId ? specificDraft.data?.document_id === d.id ? specificDraft.data : undefined : head.data;
   const rev = version ? byVer.data : effectiveTab === 'draft' ? draft : published.data;
   const usedBy = items.data ?? [];
-  const parent = docs.data?.find((x) => x.id === d.parent_id);
+  const path = ancestors(docs.data ?? [], d);
 
   // 확정 대상은 화면에 보이는 초안 리비전뿐이다 (옛 버전·확정본을 보면서 최신 초안을 확정하지 않게, DESIGN-v2 B5)
   const target = publishTarget(d, { version, tab: effectiveTab, viewedRevNo: effectiveTab === 'draft' ? draft?.rev_no : undefined });
@@ -115,7 +116,7 @@ function DocumentDetail() {
 
   return (
     <div className="page a-doc-page">
-      <div className="crumbs"><Link to="/docs">기획서</Link>{parent && <> › <Link to={`/docs/${parent.id}`}>{parent.title}</Link></>} › {d.title}</div>
+      <nav className="crumbs" aria-label="기획서 경로"><Link to="/docs">기획서</Link>{path.map((p) => <span key={p.id}> › <Link to={`/docs/${p.id}`}>{p.title}</Link></span>)} › <span aria-current="page">{d.title}</span></nav>
       {d.deleted_at && <div className="banner err">삭제된 기획서입니다 ({fmtDateTime(d.deleted_at)}).</div>}
       {editor && !d.deleted_at && <div className="banner info" role="status"><b>{editor.holder_name ?? '다른 사용자'}</b>님이 지금 이 기획서를 편집 중입니다. 편집을 열면 읽기 전용으로 보입니다.</div>}
       <div className="page-head">

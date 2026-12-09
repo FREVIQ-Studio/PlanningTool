@@ -1,8 +1,75 @@
-; 기획툴 설치기 훅 (0.5.1): 앱에 들어 있는 CLI(bin\pt.exe)를 사용자 PATH에 등록·해제한다.
+; Folio 설치기 훅 (0.5.1): 앱에 들어 있는 CLI(bin\pt.exe)를 사용자 PATH에 등록·해제한다.
 ; bin\ 아래 파일은 scripts/tauri-build.mjs가 bundle.resources로 넣는다(scripts/build-cli-sea.mjs 결과).
 ; PATH 편집은 pt.exe __path가 한다(레지스트리 원문 유지, 변경 알림). NSIS 문자열 길이 제한을 피하려고 직접 고치지 않는다.
 
+; ── 0.5.2 이름 변경(PlanningTool → Folio) 이전 ────────────────────────
+; productName이 바뀌면 NSIS의 제거 등록·설치 위치 기억 키·바로 가기 이름이 달라져 예전 설치본이 옆에 남는다.
+; 새 설치 전에 예전 설치본을 조용히 제거하고, 같은 폴더(%LOCALAPPDATA%\PlanningTool)에 Folio를 설치한다.
+; 폴더를 유지하므로 bin\pt.exe 경로(사용자 PATH, AI 도구의 MCP 등록)가 바뀌지 않는다. 새로 설치하는 PC는 %LOCALAPPDATA%\Folio.
+; 자동 실행·바탕 화면 바로 가기는 새 이름으로 옮긴다.
+; 로그인 세션(자격 증명 PlanningTool), 웹뷰 데이터·첨부 캐시(%LOCALAPPDATA%\com.planningtool.desktop)는 identifier에 묶여 있어 그대로 남는다.
+; 예전 제거기는 /DELETEAPPDATA 없이 실행하므로 앱 데이터를 지우지 않는다.
+!define LEGACY_PRODUCT "PlanningTool"
+!define LEGACY_DIRKEY "Software\PlanningTool\PlanningTool"
+!define LEGACY_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PlanningTool"
+!define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+Var LegacyDir
+Var LegacyUninst
+Var LegacyAutostart
+Var LegacyDesktop
+Var LegacyFound
+
+!macro FOLIO_REMOVE_LEGACY
+  StrCpy $LegacyAutostart ""
+  StrCpy $LegacyDesktop 0
+  StrCpy $LegacyFound 0
+  ReadRegStr $LegacyDir HKCU "${LEGACY_DIRKEY}" ""
+  ${If} $LegacyDir == ""
+    StrCpy $LegacyDir "$LOCALAPPDATA\${LEGACY_PRODUCT}"
+  ${EndIf}
+  ; 실행 파일 이름(planning-tool.exe)은 Cargo 패키지 이름이라 바뀌지 않는다. 예전 제거 등록이 있는지로 판단한다.
+  ReadRegStr $LegacyUninst HKCU "${LEGACY_UNINSTKEY}" "UninstallString"
+  ${If} $LegacyDir != $INSTDIR
+  ${AndIf} $LegacyUninst != ""
+  ${AndIf} ${FileExists} "$LegacyDir\uninstall.exe"
+    StrCpy $LegacyFound 1
+    ReadRegStr $LegacyAutostart HKCU "${RUNKEY}" "${LEGACY_PRODUCT}"
+    ${If} ${FileExists} "$DESKTOP\${LEGACY_PRODUCT}.lnk"
+      StrCpy $LegacyDesktop 1
+    ${EndIf}
+    ; _?= : 제거기를 임시 폴더로 복사하지 않고 제자리에서 실행해 끝날 때까지 기다린다
+    ExecWait '"$LegacyDir\uninstall.exe" /S _?=$LegacyDir'
+    Delete "$LegacyDir\uninstall.exe"
+    DeleteRegKey HKCU "${LEGACY_DIRKEY}"
+    DeleteRegKey /ifempty HKCU "Software\${LEGACY_PRODUCT}"
+    ; 설치기가 먼저 만든 빈 새 폴더는 지우고 예전 폴더에 설치한다 (이후 업데이트는 Folio 설치 위치 키로 이 폴더를 찾는다)
+    RMDir "$INSTDIR"
+    StrCpy $INSTDIR $LegacyDir
+    SetOutPath $INSTDIR
+  ${EndIf}
+!macroend
+
+!macro FOLIO_RESTORE_LEGACY
+  ; 예전 설치본에서 Windows 시작 시 자동 실행을 켜 두었으면 새 이름으로 다시 등록한다 (앱의 autostart 플러그인과 같은 형식)
+  ${If} $LegacyAutostart != ""
+    WriteRegStr HKCU "${RUNKEY}" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
+  ${EndIf}
+  ; 앱 안 업데이트(/UPDATE)는 시작 메뉴 바로 가기를 새로 만들지 않는다. 예전 바로 가기는 제거기가 지웠으므로 새 이름으로 만든다.
+  ; 이 바로 가기의 AppUserModelID(identifier)가 있어야 Windows 알림이 뜬다.
+  ${If} $LegacyFound = 1
+  ${AndIfNot} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  ${EndIf}
+  ${If} $LegacyDesktop = 1
+  ${AndIfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+    CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro FOLIO_REMOVE_LEGACY
   ; 업데이트 중 pt.exe(예: AI 도구가 띄운 pt mcp serve)가 실행 중이면 덮어쓰기가 막힌다.
   ; 실행 중인 파일도 이름은 바꿀 수 있으므로 옆으로 치워 두고 새 파일을 쓴다.
   IfFileExists "$INSTDIR\bin\pt.exe" 0 +4
@@ -28,6 +95,7 @@ Function .onInstFailed
 FunctionEnd
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro FOLIO_RESTORE_LEGACY
   IfFileExists "$INSTDIR\bin\pt.exe" 0 +3
     nsExec::Exec '"$INSTDIR\bin\pt.exe" __path add "$INSTDIR\bin"'
     Pop $0

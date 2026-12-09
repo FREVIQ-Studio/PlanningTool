@@ -22,6 +22,9 @@ describe('앱 설치 파일의 CLI(pt.exe)', () => {
     expect(defaultServer({})).toBeNull();
     expect(() => defaultServer({ VITE_SUPABASE_URL: 'http://x', VITE_SUPABASE_PUBLISHABLE_KEY: 'k' })).toThrow(/https/);
     expect(() => defaultServer({ VITE_SUPABASE_URL: 'https://x', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_x' })).toThrow(/비밀/);
+    const jwt = (role) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role })).toString('base64url')}.c2ln`;
+    expect(defaultServer({ VITE_SUPABASE_URL: 'https://x', VITE_SUPABASE_PUBLISHABLE_KEY: jwt('anon') })).not.toBeNull();
+    expect(() => defaultServer({ VITE_SUPABASE_URL: 'https://x', VITE_SUPABASE_PUBLISHABLE_KEY: jwt('service_role') })).toThrow(/비밀/);
   });
 
   it('SEA 설정은 경고 없이 스냅숏·코드 캐시 없이 만든다', () => {

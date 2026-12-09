@@ -25,8 +25,12 @@ export function defaultServer(env) {
   const key = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
   if (!url || !key) return null;
   if (!/^https:\/\//.test(url)) throw new Error('VITE_SUPABASE_URL은 https:// 주소여야 합니다.');
-  if (/^sb_secret_|service_role/i.test(key)) throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY에 비밀 키가 들어 있습니다.');
+  if (/^sb_secret_|service_role/i.test(key) || (/^eyJ/.test(key) && jwtRole(key) !== 'anon')) throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY에 비밀 키가 들어 있습니다.');
   return { url, key };
+}
+
+function jwtRole(key) {
+  try { return JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8')).role ?? null; } catch { return null; }
 }
 
 async function main() {

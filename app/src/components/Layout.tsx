@@ -18,6 +18,7 @@ import { laneANav, NotificationSlot, useTreeBadgeRenderer } from '../nav/laneA';
 import { boardTab, laneBNav } from '../nav/laneB';
 import { v3Nav } from '../nav/v3';
 import { UpdateNotice } from '../v3/UpdateNotice';
+import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
 import logo from '../assets/logo.svg';
 
@@ -128,6 +129,7 @@ export function Layout() {
     </header>
     <div className="shell-warnings">
       <UpdateNotice />
+      <DesktopNotifier />
       {(offline || offlineSince !== null) && <div className="banner warn" role="status">
         {offlineSince ? `오프라인 · ${fmtDateTime(new Date(offlineSince).toISOString())} 기준` : '오프라인 · 인터넷 연결을 확인하세요.'}
         <span>저장된 자료를 읽을 수 있습니다. 인터넷 연결이 정상이라면 서버 상태를 확인하세요.</span>

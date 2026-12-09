@@ -2,12 +2,22 @@
 //! - 세션은 Windows 자격 증명 관리자(keyring)에 저장한다 (값이 길면 나눠 저장).
 //! - 첨부 캐시는 사용자별 폴더에 첨부 id로 저장한다 (첨부는 불변).
 //! - 딥링크 planningtool://open/<코드>, 단일 인스턴스, https 링크만 외부 브라우저로 연다.
+//! - v0.3.1: 창을 닫으면 트레이로 숨기고(트레이 메뉴: 열기·종료), 새 알림은 Windows 토스트로 띄운다.
+//!   토스트를 누르면 창을 앞으로 가져와 해당 화면으로 이동한다. Windows 시작 시 자동 실행은 설정에서 고른다.
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 
-const SERVICE: &str = "PlanningTool";
+// 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
+const SERVICE: &str = match option_env!("PLANNINGTOOL_KEYRING_SERVICE") {
+    Some(s) => s,
+    None => "PlanningTool",
+};
 // Windows 자격 증명 하나의 최대 크기(2560바이트)보다 작게 나눈다
 const CHUNK: usize = 1200;
 
@@ -240,6 +250,115 @@ fn save_export(app: AppHandle, name: String, content: String) -> Result<String, 
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ── 창·트레이·Windows 알림 (v0.3.1) ──────────────────────────────
+const AUTOSTART_ARG: &str = "--autostart";
+const OPEN_EVENT: &str = "desktop-notification-open";
+static TRAY_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// 토스트 글자: 제어 문자를 빼고 길이를 줄인다
+fn clean_text(s: &str, max: usize) -> String {
+    let t: String = s.chars().filter(|c| !c.is_control()).take(max).collect();
+    t.trim().to_string()
+}
+
+/// 앱 안 경로만 허용한다(예: /docs/12?tab=draft, /issues/3, /notifications)
+fn app_path_ok(p: &str) -> bool {
+    p.len() <= 300
+        && p.starts_with('/')
+        && !p.starts_with("//")
+        && p.chars().all(|c| c.is_ascii_alphanumeric() || "/-_?=&#.%".contains(c))
+}
+
+#[cfg(windows)]
+fn toast_app_id(app: &AppHandle) -> String {
+    // 설치본은 NSIS가 시작 메뉴 바로 가기에 identifier를 AppUserModelID로 붙인다.
+    // 개발 실행(tauri dev)은 등록된 바로 가기가 없어 PowerShell ID로 띄운다.
+    if cfg!(debug_assertions) {
+        tauri_winrt_notification::Toast::POWERSHELL_APP_ID.to_string()
+    } else {
+        app.config().identifier.clone()
+    }
+}
+
+#[cfg(windows)]
+fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
+    use tauri_winrt_notification::Toast;
+    let handle = app.clone();
+    Toast::new(&toast_app_id(app))
+        .title(title)
+        .text1(body)
+        .on_activated(move |_| {
+            show_main(&handle);
+            if let Some(p) = &path {
+                let _ = handle.emit_to("main", OPEN_EVENT, p.clone());
+            }
+            Ok(())
+        })
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn show_toast(_app: &AppHandle, _title: &str, _body: &str, _path: Option<String>) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> Result<(), String> {
+    if !app_path_ok(&path) {
+        return Err("잘못된 이동 경로".into());
+    }
+    let title = clean_text(&title, 100);
+    if title.is_empty() {
+        return Err("제목이 비었습니다".into());
+    }
+    show_toast(&app, &title, &clean_text(&body, 200), Some(path))
+}
+
+#[tauri::command]
+fn autostart_get(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autostart_set(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let l = app.autolaunch();
+    if enabled { l.enable() } else { l.disable() }.map_err(|e| e.to_string())
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "열기", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("기획툴")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// 업데이트 서명 공개 키가 설정됐을 때만 updater 플러그인을 켠다.
 /// 키가 비어 있으면(오너가 아직 키를 만들지 않은 빌드) 업데이트 확인을 건너뛴다.
@@ -262,15 +381,36 @@ pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            show_main(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
+        // X를 누르면 종료하지 않고 트레이로 숨긴다. 완전 종료는 트레이 메뉴의 "종료".
+        .on_window_event(|w, e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                if w.label() == "main" {
+                    api.prevent_close();
+                    let _ = w.hide();
+                    if !TRAY_HINT_SHOWN.swap(true, Ordering::SeqCst) {
+                        let _ = show_toast(w.app_handle(), "기획툴이 트레이에서 실행 중입니다",
+                            "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None);
+                    }
+                }
+            }
+        })
         .setup(|_app| {
+            build_tray(_app.handle())?;
+            // Windows 시작 시 자동 실행이면 창 없이 트레이로 시작한다
+            if std::env::args().any(|a| a == AUTOSTART_ARG) {
+                if let Some(w) = _app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             let enabled = updater_configured(_app.config().plugins.0.get("updater"));
             if enabled {
                 _app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -286,7 +426,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
-            offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled
+            offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
+            desktop_notify, autostart_get, autostart_set
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -326,6 +467,25 @@ mod tests {
         assert_eq!(safe_export_name("../../x.html").as_deref(), Some("_.._x.html"));
         assert_eq!(safe_export_name("a.exe"), None);
         assert_eq!(safe_export_name(".md"), None);
+    }
+
+    #[test]
+    fn toast_paths() {
+        assert!(app_path_ok("/docs/12?tab=draft"));
+        assert!(app_path_ok("/docs/3/v/2#comment-9"));
+        assert!(app_path_ok("/issues/41"));
+        assert!(app_path_ok("/notifications"));
+        assert!(!app_path_ok("https://evil.example"));
+        assert!(!app_path_ok("//evil.example"));
+        assert!(!app_path_ok("javascript:alert(1)"));
+        assert!(!app_path_ok("/docs/<script>"));
+        assert!(!app_path_ok(&format!("/{}", "a".repeat(400))));
+    }
+
+    #[test]
+    fn toast_text() {
+        assert_eq!(clean_text("  멘션 · 민재\n\u{7}  ", 100), "멘션 · 민재");
+        assert_eq!(clean_text(&"가".repeat(300), 100).chars().count(), 100);
     }
 
     #[test]

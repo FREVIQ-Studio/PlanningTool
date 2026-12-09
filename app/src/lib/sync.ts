@@ -27,7 +27,7 @@ export function useSyncPoll(uid: string | null, enabled: boolean) {
   const qc = useQueryClient();
   const queryKey = ['sync-state', uid];
   return useQuery({
-    queryKey, enabled, networkMode: 'always', retry: false, refetchInterval: 60_000, refetchOnReconnect: 'always',
+    queryKey, enabled, networkMode: 'always', retry: false, refetchInterval: 60_000, refetchIntervalInBackground: true, refetchOnReconnect: 'always',
     queryFn: async () => {
       const previous = qc.getQueryData<SyncState>(queryKey);
       try {

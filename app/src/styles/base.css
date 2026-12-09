@@ -6,6 +6,8 @@
 }
 :focus-visible { outline: var(--focus); outline-offset: 2px; }
 * { box-sizing: border-box; }
+/* hidden 속성은 버튼 등 display를 정한 규칙보다 앞선다 (빈 알약 버튼 방지) */
+[hidden] { display: none !important; }
 body { margin: 0; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -136,7 +138,8 @@ ul.plain { padding-left: 18px; margin: 0; }
 /* ── 배지 ── */
 .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: var(--line2); color: var(--muted); white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.dot-dev { background: var(--dev); } .dot-art3d { background: var(--art3d); } .dot-common { background: var(--common); }
+.dot-planning { background: var(--accent); } .dot-dev { background: var(--dev); } .dot-art3d { background: var(--art3d); } .dot-common { background: var(--common); }
+.badge.disc-planning { background: var(--accent-bg, var(--surface-2)); color: var(--accent); }
 .badge.disc-dev { background: #e6f0fc; color: #1d5fb3; }
 .badge.disc-art3d { background: var(--warn-bg); color: var(--warn); }
 .badge.disc-common { background: var(--surface-2); color: var(--muted); }

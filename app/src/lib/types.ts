@@ -1,6 +1,6 @@
 export type Role = 'admin' | 'editor' | 'viewer' | 'ai_drafter';
 export type UserStatus = 'pending' | 'active' | 'disabled';
-export type Discipline = 'dev' | 'art3d' | 'common';
+export type Discipline = 'planning' | 'dev' | 'art3d' | 'common';
 export type ProfileDiscipline = 'planning' | 'dev' | 'art3d';
 export type BuildStatus = 'planned' | 'active' | 'done' | 'archived';
 export type ItemStatus = 'todo' | 'in_progress' | 'done' | 'dropped' | 'carried_over';

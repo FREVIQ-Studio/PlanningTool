@@ -198,6 +198,9 @@ select is(
     ,('public.delete_doc_template(bigint)')
     ,('public.reorder_doc_templates(bigint[])')
     ,('public.save_discipline_settings(jsonb)')
+    ,('public.get_notifications_v2(bigint, integer)')
+    ,('public.get_my_notification_prefs()')
+    ,('public.save_my_notification_prefs(jsonb)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

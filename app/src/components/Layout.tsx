@@ -146,7 +146,7 @@ export function Layout() {
   return <div className="shell">
     <header className="shell-topbar">
       <NavButtons {...navHistory} />
-      <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? '기획툴'}</span></NavLink>
+      <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? 'Folio'}</span></NavLink>
       <PillTabs label="주요 화면">
         {areas.map(({ to, label, short, Icon, disabled }, index) => disabled
           ? <span key={to} className="shell-tab" aria-disabled="true" title="보드 준비 중"><Icon size={15} /><span>{label}</span></span>

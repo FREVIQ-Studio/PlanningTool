@@ -42,7 +42,7 @@ export function CliSettings({ load = loadCliInfo, desktop = isTauri }: { load?: 
 
   return <Card className="settings-cli">
     <h3><Terminal size={16} /> CLI (pt)</h3>
-    <p className="small muted">AI 에이전트(Claude Code, Codex 등)와 터미널에서 기획툴을 다루는 명령입니다. 앱을 설치·업데이트하면 함께 설치·갱신됩니다.</p>
+    <p className="small muted">AI 에이전트(Claude Code, Codex 등)와 터미널에서 Folio를 다루는 명령입니다. 앱을 설치·업데이트하면 함께 설치·갱신됩니다.</p>
     {!desktop && <p className="small" role="status">설치한 앱에서만 확인할 수 있습니다.</p>}
     {desktop && state.kind === 'loading' && <p className="small" role="status">확인 중…</p>}
     {desktop && state.kind === 'error' && <p className="small settings-error" role="alert">CLI 상태를 확인하지 못했습니다. ({state.message.slice(0, 160)})</p>}

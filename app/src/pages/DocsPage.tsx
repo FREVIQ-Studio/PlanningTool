@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { FileText, GripVertical, PenTool, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, GripVertical, PenTool, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useItemCounts, useDocuments, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -11,6 +11,7 @@ import { CreateDocumentModal } from '../components/CreateDocumentModal';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
 import { recentMarkFor, seenAtOf, useSeenMap } from '../lib/seenMarks';
 import type { Discipline, DocumentRow } from '../lib/types';
+import { ancestors, childMap, loadCollapsed, saveCollapsed } from '../lib/docTree';
 import { DisciplineDot, ErrorBox, Loading, PublishBadge, VersionBadge, useRun } from '../components/ui';
 import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/index';
 
@@ -25,12 +26,28 @@ export function DocsPage() {
   const [q, setQ] = useState('');
   const [search, setSearch] = useSearchParams();
   const [parent, setParent] = useState<DocumentRow | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<number>>(() => loadCollapsed());
   const run = useRun();
   const refresh = useRefresh();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  const create = (parentDoc: DocumentRow | null) => { setParent(parentDoc); setSearch({ create: '1' }); };
-  const close = () => setSearch({}, { replace: true });
+  // 카드 보기에서 들어간 폴더(상위 기획서). 주소에 남겨 뒤로 가기로 상위에 돌아간다.
+  const folderParam = search.get('folder');
+  const folderId = folderParam && /^[1-9]\d{0,14}$/.test(folderParam) ? Number(folderParam) : null;
+  const withParams = (patch: Record<string, string | null>, replace = false) => {
+    const next = new URLSearchParams(search);
+    for (const [k, v] of Object.entries(patch)) { if (v === null) next.delete(k); else next.set(k, v); }
+    setSearch(next, { replace });
+  };
+  const create = (parentDoc: DocumentRow | null) => { setParent(parentDoc); withParams({ create: '1' }); };
+  const close = () => withParams({ create: null }, true);
+  const openFolder = (id: number | null) => withParams({ folder: id === null ? null : String(id) });
+  const toggle = (id: number) => setCollapsed((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    saveCollapsed(next);
+    return next;
+  });
   const linked = useMemo(() => new Set((items.data ?? []).map((i) => i.document_id).filter(Boolean)), [items.data]);
   const all = docs.data ?? [];
   const match = (d: DocumentRow) =>
@@ -44,9 +61,14 @@ export function DocsPage() {
   if (docs.isLoading) return <Loading />;
   if (docs.error) return <ErrorBox error={docs.error} />;
 
-  const children = (pid: number | null) => all.filter((d) => d.parent_id === pid && !d.deleted_at).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const tree = childMap(all);
+  const byId = new Map(all.map((d) => [d.id, d] as const));
+  const children = (pid: number | null) => tree.get(pid) ?? [];
   const rootDocs = children(null);
   const rows = filtering ? all.filter(match) : rootDocs;
+  const pathOf = (d: DocumentRow) => ancestors(byId, d);
+  const folder = folderId !== null ? byId.get(folderId) ?? null : null;
+  const folderPath = folder ? [...pathOf(folder), folder] : [];
 
   const onRootDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -54,30 +76,56 @@ export function DocsPage() {
     const oldIdx = rootDocs.findIndex((d) => String(d.id) === active.id);
     const newIdx = rootDocs.findIndex((d) => String(d.id) === over.id);
     if (oldIdx < 0 || newIdx < 0) return;
-    const nextIds = arrayMove(rootDocs, oldIdx, newIdx).map((d) => d.id);
+    // 상위가 삭제돼 최상위에 보이는 하위는 순서 바꾸기에서 뺀다 (실제 상위가 따로 있다)
+    const nextIds = arrayMove(rootDocs, oldIdx, newIdx).filter((d) => d.parent_id === null).map((d) => d.id);
     const res = await run(() => rpc('reorder_documents', { p_parent_id: null, p_ids: nextIds }), '기획서 순서를 바꿨습니다.');
     if (res !== undefined) refresh('document');
   };
 
   const KindIcon = ({ kind }: { kind?: string }) => kind === 'canvas' ? <PenTool size={14} aria-label="캔버스" /> : <FileText size={14} aria-label="마크다운" />;
 
-  const Row = ({ d, depth }: { d: DocumentRow; depth: number }) => {
+  const KindOrFolder = ({ d, open }: { d: DocumentRow; open?: boolean }) => {
+    const n = children(d.id).length;
+    if (!n) return <KindIcon kind={d.kind} />;
+    return open ? <FolderOpen size={14} className="b-tree-folder" aria-label="하위 기획서 있음" /> : <Folder size={14} className="b-tree-folder" aria-label="하위 기획서 있음" />;
+  };
+  const PathHint = ({ d }: { d: DocumentRow }) => {
+    const path = pathOf(d);
+    return path.length ? <span className="b-tree-path small muted" title={path.map((p) => p.title).join(' › ')}>{path.map((p) => p.title).join(' › ')} ›</span> : null;
+  };
+
+  // guides[i]: i번째 상위 단계의 세로선을 이 행에서도 이어 그릴지 (그 단계에 아래 형제가 남아 있으면 true)
+  const Row = ({ d, depth, guides, last }: { d: DocumentRow; depth: number; guides: boolean[]; last: boolean }) => {
     const mark = recentMarkFor(d.created_at, d.updated_at, seenAtOf(seen, 'document', d.id));
-    const sortable = useSortable({ id: String(d.id), disabled: !canEdit || Boolean(filtering) || depth > 0 });
+    const draggable = depth === 0 && d.parent_id === null;
+    const sortable = useSortable({ id: String(d.id), disabled: !canEdit || Boolean(filtering) || !draggable });
     const style = depth === 0 ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition } : undefined;
+    const kids = filtering ? [] : children(d.id);
+    const open = kids.length > 0 && !collapsed.has(d.id);
     return (
       <>
-        <tr ref={depth === 0 ? sortable.setNodeRef : undefined} style={style}>
-          <td style={{ paddingLeft: 8 + depth * 20 }}>
-            <span className="row gap">
-              {canEdit && !filtering && depth === 0 && (
+        <tr ref={depth === 0 ? sortable.setNodeRef : undefined} style={style} className={depth > 0 ? 'b-tree-child' : undefined}>
+          <td className="b-tree-cell">
+            <span className="b-tree-line">
+              {/* 끌기 손잡이 자리를 하위 행에도 두어 안내선이 상위의 화살표 아래에서 내려오게 맞춘다 */}
+              {canEdit && !filtering && !draggable && <span className="b-tree-handle-space" aria-hidden />}
+              {guides.map((g, i) => <span key={i} className={`b-tree-guide${g ? ' on' : ''}`} aria-hidden />)}
+              {depth > 0 && <span className={`b-tree-elbow${last ? ' last' : ''}`} aria-hidden />}
+              {canEdit && !filtering && draggable && (
                 <button type="button" className="b-drag-handle" aria-label={`${d.title} 순서 이동`} {...sortable.attributes} {...sortable.listeners}>
                   <GripVertical size={14} />
                 </button>
               )}
+              {kids.length > 0
+                ? <button type="button" className="b-tree-toggle" aria-expanded={open} aria-label={`${d.title} 하위 ${open ? '접기' : '펼치기'}`} onClick={() => toggle(d.id)}>
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </button>
+                : !filtering && <span className="b-tree-toggle-space" aria-hidden />}
               <DisciplineDot d={d.discipline} />
-              <KindIcon kind={d.kind} />
-              <Link to={`/docs/${d.id}`}>{d.title}</Link>
+              {filtering ? <KindIcon kind={d.kind} /> : <KindOrFolder d={d} open={open} />}
+              {filtering && <PathHint d={d} />}
+              <Link to={`/docs/${d.id}`} className={kids.length ? 'b-tree-folder-title' : undefined}>{d.title}</Link>
+              {kids.length > 0 && <span className="b-tree-count muted small">({kids.length})</span>}
               {d.is_ai_author && <Badge tone="info">AI</Badge>}
               {mark && <span className={`mark m-${mark}`}>{mark}</span>}
             </span>
@@ -89,10 +137,50 @@ export function DocsPage() {
           <td className="small muted">{fmtDateTime(d.updated_at)} {d.updated_by_name ?? d.created_by_name}</td>
           <td>{canEdit && !filtering && <button className="link" onClick={() => create(d)}>+ 하위</button>}</td>
         </tr>
-        {!filtering && children(d.id).map((c) => <Row key={c.id} d={c} depth={depth + 1} />)}
+        {open && kids.map((c, i) => <Row key={c.id} d={c} depth={depth + 1} guides={depth > 0 ? [...guides, !last] : guides} last={i === kids.length - 1} />)}
       </>
     );
   };
+
+  const DocCard = ({ d }: { d: DocumentRow }) => {
+    const n = filtering ? 0 : children(d.id).length;
+    const head: ReactNode = (
+      <div className="b-build-card-head">
+        <span className="row gap"><DisciplineDot d={d.discipline} />{n ? <Folder size={14} className="b-tree-folder" aria-hidden /> : <KindIcon kind={d.kind} />}<span className="muted small">DOC-{d.id}</span></span>
+        <div className="row gap">
+          {d.is_ai_author && <Badge tone="info">AI</Badge>}
+          <PublishBadge s={d.publish_state} />
+        </div>
+      </div>
+    );
+    if (n) {
+      return (
+        <Card className="b-doc-card b-folder-card">
+          {head}
+          <button type="button" className="b-folder-open" onClick={() => openFolder(d.id)} aria-label={`${d.title} 폴더 열기, 하위 ${n}개`}>
+            <span className="b-folder-title">{d.title}</span> <span className="muted small">하위 {n}개 ›</span>
+          </button>
+          <div className="row gap" style={{ justifyContent: 'space-between' }}>
+            <Link to={`/docs/${d.id}`} className="small">문서 열기</Link>
+            <span className="muted small">{fmtDateTime(d.updated_at)}</span>
+          </div>
+        </Card>
+      );
+    }
+    return (
+      <Card className="b-doc-card">
+        {head}
+        {filtering && <PathHint d={d} />}
+        <Link to={`/docs/${d.id}`} style={{ fontWeight: 700, fontSize: 15 }}>{d.title}</Link>
+        <div className="row gap" style={{ justifyContent: 'space-between' }}>
+          <VersionBadge v={d.latest_version_no} draft />
+          <span className="muted small">{fmtDateTime(d.updated_at)}</span>
+        </div>
+      </Card>
+    );
+  };
+
+  const cardRows = filtering ? rows : folder ? children(folder.id) : rootDocs;
 
   return (
     <div className="page">
@@ -118,26 +206,20 @@ export function DocsPage() {
         </select>
       </div>
 
-      {rows.length === 0 ? (
+      {viewMode === 'cards' && !filtering && folder && (
+        <nav className="crumbs b-folder-crumbs" aria-label="폴더 경로">
+          <button type="button" className="link" onClick={() => openFolder(null)}>전체</button>
+          {folderPath.map((p, i) => <span key={p.id}> › {i === folderPath.length - 1
+            ? <b aria-current="location">{p.title}</b>
+            : <button type="button" className="link" onClick={() => openFolder(p.id)}>{p.title}</button>}</span>)}
+          {canEdit && <> · <button type="button" className="link" onClick={() => create(folder)}>+ 이 폴더에 하위</button></>}
+        </nav>
+      )}
+      {(viewMode === 'cards' ? cardRows.length === 0 : rows.length === 0) ? (
         <EmptyState>표시할 기획서가 없습니다.</EmptyState>
       ) : viewMode === 'cards' ? (
         <div className="b-doc-grid">
-          {(filtering ? rows : all.filter((d) => !d.deleted_at)).map((d) => (
-            <Card key={d.id} className="b-doc-card">
-              <div className="b-build-card-head">
-                <span className="row gap"><DisciplineDot d={d.discipline} /><KindIcon kind={d.kind} /><span className="muted small">DOC-{d.id}</span></span>
-                <div className="row gap">
-                  {d.is_ai_author && <Badge tone="info">AI</Badge>}
-                  <PublishBadge s={d.publish_state} />
-                </div>
-              </div>
-              <Link to={`/docs/${d.id}`} style={{ fontWeight: 700, fontSize: 15 }}>{d.title}</Link>
-              <div className="row gap" style={{ justifyContent: 'space-between' }}>
-                <VersionBadge v={d.latest_version_no} draft />
-                <span className="muted small">{fmtDateTime(d.updated_at)}</span>
-              </div>
-            </Card>
-          ))}
+          {cardRows.map((d) => <DocCard key={d.id} d={d} />)}
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => void onRootDragEnd(e)}>
@@ -145,7 +227,7 @@ export function DocsPage() {
             <div className="ui-table-wrap">
               <table className="table">
                 <thead><tr><th>제목</th><th>코드</th><th>상태</th><th>최신 확정</th><th>빌드</th><th>마지막 수정</th><th /></tr></thead>
-                <tbody>{rows.map((d) => <Row key={d.id} d={d} depth={0} />)}</tbody>
+                <tbody>{rows.map((d, i) => <Row key={d.id} d={d} depth={0} guides={[]} last={i === rows.length - 1} />)}</tbody>
               </table>
             </div>
           </SortableContext>

@@ -133,10 +133,10 @@ export function DesktopNotificationSettings() {
             const s = await recheck();
             const d = describeNotificationStatus(s);
             try {
-              await showDesktopToast({ title: '기획툴 알림 테스트', body: '이렇게 표시됩니다. 누르면 알림함이 열립니다.', path: '/notifications' });
+              await showDesktopToast({ title: 'Folio 알림 테스트', body: '이렇게 표시됩니다. 누르면 알림함이 열립니다.', path: '/notifications' });
               setTestResult(d.blocked
                 ? `테스트 알림을 보냈지만 Windows가 막고 있어 표시되지 않습니다. ${d.fix}`
-                : '테스트 알림을 보냈습니다. 화면 오른쪽 아래에 보이지 않으면 방해 금지·집중 모드와 Windows 설정의 "기획툴" 알림을 확인하세요.');
+                : '테스트 알림을 보냈습니다. 화면 오른쪽 아래에 보이지 않으면 방해 금지·집중 모드와 Windows 설정의 "Folio" 알림을 확인하세요.');
             } catch (e) {
               setTestResult(`테스트 알림을 보내지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
             }

@@ -23,7 +23,7 @@ function AuthCard({ title, children }: { title: string; children: React.ReactNod
   return (
     <div className="center-page a-auth">
       <Card className="a-auth-card">
-        <div className="a-auth-brand"><img src={logo} alt="기획툴" /></div>
+        <div className="a-auth-brand"><img src={logo} alt="Folio" /></div>
         <div className="a-auth-fields"><h1>{title}</h1>{children}</div>
       </Card>
     </div>

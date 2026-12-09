@@ -1,4 +1,4 @@
-//! 기획툴 데스크톱 셸.
+//! Folio(옛 이름 기획툴·PlanningTool) 데스크톱 셸.
 //! - 세션은 Windows 자격 증명 관리자(keyring)에 저장한다 (값이 길면 나눠 저장).
 //! - 첨부 캐시는 사용자별 폴더에 첨부 id로 저장한다 (첨부는 불변).
 //! - 딥링크 planningtool://open/<코드>, 단일 인스턴스, https 링크만 외부 브라우저로 연다.
@@ -15,6 +15,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
+// 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
 const SERVICE: &str = match option_env!("PLANNINGTOOL_KEYRING_SERVICE") {
     Some(s) => s,
     None => "PlanningTool",
@@ -511,9 +512,9 @@ fn open_notification_settings() -> Result<(), String> {
 /// 안 읽은 알림 수: 트레이 툴팁과 작업 표시줄 겹침 아이콘(빨간 점)에 보인다
 fn badge_tooltip(count: u32) -> String {
     match count {
-        0 => "기획툴".to_string(),
-        n if n > 99 => "기획툴 · 읽지 않은 알림 99개 이상".to_string(),
-        n => format!("기획툴 · 읽지 않은 알림 {n}개"),
+        0 => "Folio".to_string(),
+        n if n > 99 => "Folio · 읽지 않은 알림 99개 이상".to_string(),
+        n => format!("Folio · 읽지 않은 알림 {n}개"),
     }
 }
 
@@ -560,7 +561,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("기획툴")
+        .tooltip("Folio")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
@@ -713,7 +714,7 @@ pub fn run() {
                     api.prevent_close();
                     let _ = w.hide();
                     if !TRAY_HINT_SHOWN.swap(true, Ordering::SeqCst) {
-                        let _ = show_toast(w.app_handle(), "기획툴이 트레이에서 실행 중입니다",
+                        let _ = show_toast(w.app_handle(), "Folio가 트레이에서 실행 중입니다",
                             "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None);
                     }
                 }
@@ -749,7 +750,7 @@ pub fn run() {
             preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info
         ])
         .run(tauri::generate_context!())
-        .expect("기획툴을 시작하지 못했습니다");
+        .expect("Folio를 시작하지 못했습니다");
 }
 
 #[cfg(test)]
@@ -851,9 +852,9 @@ mod tests {
 
     #[test]
     fn badge_text() {
-        assert_eq!(badge_tooltip(0), "기획툴");
-        assert_eq!(badge_tooltip(3), "기획툴 · 읽지 않은 알림 3개");
-        assert_eq!(badge_tooltip(150), "기획툴 · 읽지 않은 알림 99개 이상");
+        assert_eq!(badge_tooltip(0), "Folio");
+        assert_eq!(badge_tooltip(3), "Folio · 읽지 않은 알림 3개");
+        assert_eq!(badge_tooltip(150), "Folio · 읽지 않은 알림 99개 이상");
         let dot = badge_dot();
         assert_eq!((dot.width(), dot.height(), dot.rgba().len()), (16, 16, 16 * 16 * 4));
     }

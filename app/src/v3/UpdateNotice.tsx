@@ -57,7 +57,7 @@ export const tauriUpdater: UpdaterApi = {
 const TOASTED_KEY = 'pt-update-toasted';
 export async function notifyUpdate(version: string): Promise<void> {
   try { if (localStorage.getItem(TOASTED_KEY) === version) return; localStorage.setItem(TOASTED_KEY, version); } catch { /* 저장 못 해도 알림은 띄움 */ }
-  await showDesktopToast({ title: `기획툴 새 버전 ${version}`, body: '앱 위쪽의 "지금 업데이트"를 누르면 설치하고 다시 시작합니다.', path: '' }).catch(() => {});
+  await showDesktopToast({ title: `Folio 새 버전 ${version}`, body: '앱 위쪽의 "지금 업데이트"를 누르면 설치하고 다시 시작합니다.', path: '' }).catch(() => {});
 }
 
 // v0.3.4 설정 화면의 "업데이트 확인": 배너(UpdateNotice)가 등록한 함수를 불러 같은 상태·설치 흐름을 쓴다.

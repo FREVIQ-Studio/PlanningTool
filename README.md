@@ -1,4 +1,6 @@
-# 기획툴 (PlanningTool)
+# Folio
+
+> 0.5.2부터 앱 이름이 **Folio**입니다(옛 이름 기획툴·PlanningTool). 저장소 주소, 업데이트 주소, 공유 링크(`planningtool://`), 로그인 세션은 그대로입니다.
 
 팀 공용 기획툴. 빌드 버전(예: 0.0.3)마다 기능·리소스 항목을 배정하고, 항목에 기획서를 연결한다.
 
@@ -157,7 +159,7 @@ npm run build
 ```
 
 1. `.env*` 비밀 키 검사 → 2. 앱 빌드 → 3. Tauri 릴리스 빌드 → 4. **설치 파일·번들 비밀 키 검사**.
-결과: `src-tauri\target\release\bundle\nsis\PlanningTool_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
+결과: `src-tauri\target\release\bundle\nsis\Folio_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
 
 ### 배포 및 캔버스 활성화
 
@@ -200,8 +202,8 @@ https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.js
    npm run release:build -- --notes "0.3.0 변경 요약"
    ```
 5. **릴리스**: `src-tauri\target\release\bundle\nsis\`에 있는 다음 세 파일을 GitHub Release `v<버전>`에 올린다.
-   - `PlanningTool_<버전>_x64-setup.exe`
-   - `PlanningTool_<버전>_x64-setup.exe.sig`
+   - `Folio_<버전>_x64-setup.exe` (0.5.1까지는 `PlanningTool_<버전>_x64-setup.exe`)
+   - `Folio_<버전>_x64-setup.exe.sig`
    - `latest.json`
 
    `latest`로 표시된 릴리스의 `latest.json`을 앱이 읽는다.
@@ -215,7 +217,7 @@ https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.js
 
 ### 팀원 사용 흐름
 
-1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `PlanningTool_<버전>_x64-setup.exe`를 받고 실행한다. 0.3.2 이상을 설치하면 이후 새 버전은 앱이 알려 주고 앱 안에서 설치한다(0.3.1 이하에서는 0.3.2를 직접 설치).
+1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `Folio_<버전>_x64-setup.exe`를 받고 실행한다. 0.3.2 이상을 설치하면 이후 새 버전은 앱이 알려 주고 앱 안에서 설치한다(0.3.1 이하에서는 0.3.2를 직접 설치).
 2. 앱에서 **가입**: 이메일·이름·직군·비밀번호·**가입 코드**(관리자에게 받음).
 3. "승인 대기" 화면 → 관리자가 사용자 관리에서 본인 확인 후 승인 → [다시 확인].
 4. 비밀번호를 잊으면 관리자에게 요청 → 관리자가 재설정하고 임시 비밀번호를 직접 전달 → 첫 로그인 때 새 비밀번호로 변경.
@@ -269,13 +271,13 @@ try {
 
 사람과 AI 에이전트(Claude Code, Codex 등)가 앱의 모든 기능을 명령줄과 MCP로 다룹니다. 설계: [DESIGN-ai-cli](docs/DESIGN-ai-cli.md) · 에이전트 규칙: [cli/AGENTS.md](cli/AGENTS.md)
 
-**팀원 설치** (0.5.1부터): 기획툴 앱을 설치하거나 업데이트하면 `pt`가 함께 설치됩니다. Node·npm·저장소는 필요 없습니다.
+**팀원 설치** (0.5.1부터): Folio 앱을 설치하거나 업데이트하면 `pt`가 함께 설치됩니다. Node·npm·저장소는 필요 없습니다.
 
 1. 앱 업데이트(또는 설치) 후 **새** PowerShell 창을 엽니다(이미 열려 있던 창은 PATH가 바뀌기 전이라 `pt`를 못 찾습니다).
 2. `pt auth login` → 앱에 뜬 승인 창에서 페어링 코드가 같으면 허용.
 3. `pt auth whoami`로 확인. AI 도구 연결은 앱 **설정 → CLI** 칸의 명령을 복사해 실행합니다.
 
-`pt`는 설치 폴더 `%LOCALAPPDATA%\PlanningTool\bin\pt.exe`이고, 설치기가 이 폴더를 사용자 PATH에 넣습니다. 안 되면 설정 → CLI에서 "PATH에 등록"을 누르고 새 창을 엽니다.
+`pt`는 설치 폴더의 `bin\pt.exe`(새 설치 `%LOCALAPPDATA%\Folio\bin\pt.exe`, 0.5.1 이하에서 업데이트한 PC는 `%LOCALAPPDATA%\PlanningTool\bin\pt.exe` 그대로)이고, 설치기가 이 폴더를 사용자 PATH에 넣습니다. 안 되면 설정 → CLI에서 "PATH에 등록"을 누르고 새 창을 엽니다.
 
 **개발자 설치** (저장소, Windows, Node 22.18 이상)
 
@@ -290,11 +292,11 @@ npm.cmd run cli:install   # cli:build + cli:link
 - `npm`이 아니라 `npm.cmd`로 적은 이유: Windows PowerShell의 기본 실행 정책(Restricted)은 `npm.ps1`을 막아 "스크립트 실행이 사용하지 않도록 설정되어 있으므로 … npm.ps1을(를) 로드할 수 없습니다" 오류가 납니다. `npm.cmd`는 실행 정책과 무관합니다. 실행 정책을 이미 바꿨거나 cmd를 쓰면 `npm`도 됩니다.
 - `cli:install`(= `cli:build` 뒤 `cli:link`)은 `npm link`로 `pt`·`planningtool`을 연결하고, Windows에서는 같은 이유로 npm이 만든 `pt.ps1`을 지워 PowerShell도 `pt.cmd`를 쓰게 합니다.
 - `npm link`가 막히면(전역 폴더 권한 등) `%LOCALAPPDATA%\PlanningTool\bin`에 `pt.cmd` 심을 만들고 그 폴더를 사용자 PATH에 더합니다. 직접 하려면 `node scripts/cli-link.mjs --shim`.
-- `npm ci`의 `ERESOLVE overriding peer dependency`·`deprecated` 경고는 오류가 아닙니다(끝에 `added … packages`가 나오면 성공). 앱이나 `npm run dev`가 이 폴더의 `node_modules`를 쓰는 중이면 `EPERM`/`EBUSY`가 날 수 있으니 끄고 다시 실행합니다(설치된 기획툴 앱은 상관없음).
+- `npm ci`의 `ERESOLVE overriding peer dependency`·`deprecated` 경고는 오류가 아닙니다(끝에 `added … packages`가 나오면 성공). 앱이나 `npm run dev`가 이 폴더의 `node_modules`를 쓰는 중이면 `EPERM`/`EBUSY`가 날 수 있으니 끄고 다시 실행합니다(설치된 Folio 앱은 상관없음).
 
 **로그인**
 
-- 기본은 **앱 승인**입니다. 기획툴 앱에 로그인한 상태에서 `pt auth login`(앱 설치본은 서버 주소가 기본으로 들어 있음, 저장소 빌드는 `--url https://<ref>.supabase.co --key <공개 키>`)을 실행하면 앱에 승인 창이 뜹니다. 터미널과 앱에 보이는 **페어링 코드가 같을 때만 허용**하세요(60초, 이 컴퓨터 127.0.0.1로만 전달).
+- 기본은 **앱 승인**입니다. Folio 앱에 로그인한 상태에서 `pt auth login`(앱 설치본은 서버 주소가 기본으로 들어 있음, 저장소 빌드는 `--url https://<ref>.supabase.co --key <공개 키>`)을 실행하면 앱에 승인 창이 뜹니다. 터미널과 앱에 보이는 **페어링 코드가 같을 때만 허용**하세요(60초, 이 컴퓨터 127.0.0.1로만 전달).
 - 앱이 없거나 비대화형이면 비밀번호: `pt auth login --url … --key … --email <이메일> --password-stdin`.
 - 토큰은 Windows 자격 증명 관리자(`planningtool-cli`)에 저장되고 설정 파일에는 URL·공개 키만 남습니다. `pt auth logout`으로 지웁니다.
 
@@ -302,7 +304,7 @@ npm.cmd run cli:install   # cli:build + cli:link
 
 **MCP 등록** (도구: `pt_describe`, `pt_query`, `pt_mutate`, `pt_danger`, `pt_admin`):
 
-- 앱 설치본: `claude mcp add planningtool --scope user -- "%LOCALAPPDATA%\PlanningTool\bin\pt.exe" mcp serve` (Codex: `codex mcp add planningtool -- "<같은 경로>" mcp serve`). 설정 → CLI 칸에 실제 경로가 들어간 명령이 있습니다.
+- 앱 설치본: `claude mcp add planningtool --scope user -- "<설치 폴더>\bin\pt.exe" mcp serve` (Codex: `codex mcp add planningtool -- "<같은 경로>" mcp serve`). 설정 → CLI 칸에 실제 경로가 들어간 명령이 있습니다.
 - 저장소: `claude mcp add planningtool --scope user -- node C:\경로\PlanningTool\cli\bin\pt.mjs mcp serve`.
 
 명령 전체: `pt help` · 기계용: `pt help --json`.

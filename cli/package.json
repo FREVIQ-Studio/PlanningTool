@@ -1,6 +1,6 @@
 {
   "name": "planningtool-cli",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "기획툴 CLI·MCP (AI 에이전트용). 저장소에서 npm run cli:build && npm run cli:link",
   "type": "module",

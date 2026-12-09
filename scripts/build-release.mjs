@@ -47,7 +47,8 @@ if (checkOnly) process.exit(0);
 const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const run = (cmd, cmdArgs, withSecrets) => {
-  const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit', env: withSecrets ? env : process.env, shell: process.platform === 'win32' });
+  // npm.cmd만 셸로 실행한다. node 경로(C:\Program Files\…)와 --notes 문장을 셸에 넘기면 공백에서 잘린다.
+  const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit', env: withSecrets ? env : process.env, shell: process.platform === 'win32' && cmd === npm });
   if (r.status !== 0) fail(`${[cmd, ...cmdArgs].join(' ')} 실패 (코드 ${r.status})`);
 };
 run(npm, ['run', 'build'], true);

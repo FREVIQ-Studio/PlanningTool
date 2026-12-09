@@ -313,14 +313,15 @@ fn show_toast(_app: &AppHandle, _title: &str, _body: &str, _path: Option<String>
 
 #[tauri::command]
 fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> Result<(), String> {
-    if !app_path_ok(&path) {
+    // 빈 경로는 창만 앞으로 가져온다(업데이트 알림 등)
+    if !path.is_empty() && !app_path_ok(&path) {
         return Err("잘못된 이동 경로".into());
     }
     let title = clean_text(&title, 100);
     if title.is_empty() {
         return Err("제목이 비었습니다".into());
     }
-    show_toast(&app, &title, &clean_text(&body, 200), Some(path))
+    show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) })
 }
 
 #[tauri::command]

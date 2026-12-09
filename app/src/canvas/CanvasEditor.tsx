@@ -2,6 +2,7 @@ import './initExcalidrawAssets';
 import '@excalidraw/excalidraw/index.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
+import { useUnsavedGuard } from '../lib/unsaved';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { AlertTriangle, Lock, Save, ShieldAlert } from 'lucide-react';
@@ -158,6 +159,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
   }, [doc.id, canEdit, toast]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saving && currentLocation.pathname !== nextLocation.pathname);
+  useUnsavedGuard(dirty, `캔버스 '${title || '제목 없음'}'`);
 
   const takeOver = async () => {
     const why = await reason('편집 권한 인수', '다른 창이나 사용자의 편집 임대를 인수합니다. 이전 편집자의 저장은 차단됩니다.', '인수 사유');

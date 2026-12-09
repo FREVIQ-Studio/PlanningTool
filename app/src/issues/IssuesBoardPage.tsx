@@ -34,6 +34,10 @@ import { IssueCreateDialog } from './IssueCreateDialog';
 import { IssueDrawer } from './IssueDrawer';
 import { ReassignIssuesDialog } from './ReassignIssuesDialog';
 
+function initialView(v: string | null): 'board' | 'backlog' | 'list' {
+  return v === 'backlog' || v === 'list' ? v : 'board';
+}
+
 export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: boolean }) {
   const { id } = useParams();
   const [search, setSearch] = useSearchParams();
@@ -48,8 +52,11 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const routeIssueId = !routeBuildMode && id ? Number(id) : null;
   const activeBuild = (builds.data ?? []).find((b) => b.status === 'active') ?? builds.data?.[0] ?? null;
 
-  const [view, setView] = useState<'board' | 'backlog' | 'list'>(search.get('view') === 'backlog' ? 'backlog' : 'board');
-  const [selectedBuild, setSelectedBuild] = useState<string>(routeBuildId ? String(routeBuildId) : (search.get('build') ?? ''));
+  const [view, setView] = useState<'board' | 'backlog' | 'list'>(initialView(search.get('view')));
+  // '' = 진행 중 빌드(기본), 'all' = 모든 빌드와 백로그, 숫자 = 그 빌드.
+  // 내 이슈·담당자 필터로 들어오면 빌드와 상관없이 모두 보여 준다(홈 "내 미완료 이슈" 수와 목록이 같아야 한다).
+  const [selectedBuild, setSelectedBuild] = useState<string>(routeBuildId ? String(routeBuildId)
+    : (search.get('build') ?? (search.get('assignee') ? 'all' : '')));
   const [q, setQ] = useState(search.get('q') ?? '');
   const [assignee, setAssignee] = useState(search.get('assignee') ?? '');
   const [priority, setPriority] = useState(search.get('priority') ?? '');
@@ -61,7 +68,9 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const [reassignOpen, setReassignOpen] = useState(search.get('reassign') === '1');
   const [drawerIssueId, setDrawerIssueId] = useState<number | null>(routeIssueId);
 
-  const effectiveBuildId = routeBuildId ?? (view === 'backlog' ? null : selectedBuild ? Number(selectedBuild) : (activeBuild?.id ?? null));
+  const allBuilds = !routeBuildId && view !== 'backlog' && selectedBuild === 'all';
+  const effectiveBuildId = routeBuildId ?? (view === 'backlog' || allBuilds ? null
+    : selectedBuild ? Number(selectedBuild) : (activeBuild?.id ?? null));
 
   const filter = useMemo<IssueFilter>(() => {
     const f: IssueFilter = {};
@@ -75,6 +84,12 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
     if (view === 'board' && !includeOldClosed) f.recent_closed_only = true;
     return f;
   }, [view, effectiveBuildId, q, assignee, priority, type, discipline, includeOldClosed]);
+
+  // 만든 이슈가 지금 보는 범위(빌드·백로그) 밖이면 보이도록 범위를 넓힌다
+  const showCreated = (issueBuildId: number | null) => {
+    if (routeBuildId || view === 'backlog') return;
+    if (issueBuildId !== effectiveBuildId && !allBuilds) setSelectedBuild('all');
+  };
 
   const issuesQ = useIssues(filter, limit);
   const statsQ = useIssueStats(effectiveBuildId);
@@ -114,6 +129,9 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
       beforeId = overIssue.id;
     }
 
+    // 여러 빌드를 함께 볼 때는 다른 빌드 카드가 이웃일 수 있으므로 열 끝으로 옮긴다
+    const sameBuild = (id: number | null) => id === null || issues.find((x) => x.id === id)?.build_id === dragged.build_id;
+    if (!sameBuild(afterId) || !sameBuild(beforeId)) { afterId = null; beforeId = null; }
     const res = await run(() => rpc('move_issue', {
       p_id: dragged.id,
       p_expected_version: dragged.version,
@@ -137,10 +155,10 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
 
   return (
-    <div className="page">
+    <div className="page page-full">
       <div className="b-board-head">
         <div>
-          <h1>{view === 'backlog' ? '백로그' : curBuildObj ? `Build ${curBuildObj.name} 보드` : '이슈 보드'}</h1>
+          <h1>{view === 'backlog' ? '백로그' : curBuildObj ? `Build ${curBuildObj.name} ${view === 'list' ? '이슈 목록' : '보드'}` : view === 'list' ? '이슈 목록' : '이슈 보드'}</h1>
           <p className="muted small">
             {view === 'backlog' ? '빌드에 배정되지 않은 작업 목록입니다.' : '카드를 끌어 상태와 우선순위를 정리하세요. 완료 열은 기본으로 최근 14일만 표시합니다.'}
           </p>
@@ -168,8 +186,9 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
       {/* 필터 막대 */}
       <div className="b-filter-bar">
         {!routeBuildId && view !== 'backlog' && (
-          <select aria-label="빌드 선택" value={selectedBuild || (effectiveBuildId ? String(effectiveBuildId) : '')} onChange={(e) => setSelectedBuild(e.target.value)}>
-            <option value="">전체 빌드</option>
+          <select aria-label="빌드 선택" value={allBuilds ? 'all' : selectedBuild || (effectiveBuildId ? String(effectiveBuildId) : 'all')}
+            onChange={(e) => setSelectedBuild(e.target.value)}>
+            <option value="all">모든 빌드·백로그</option>
             {(builds.data ?? []).filter((b) => b.status !== 'archived').map((b) => (
               <option key={b.id} value={b.id}>Build {b.name} ({b.status})</option>
             ))}
@@ -252,7 +271,7 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
         <IssueCreateDialog
           defaultBuildId={view === 'backlog' ? null : effectiveBuildId}
           onClose={() => setCreating(false)}
-          onCreated={(newId) => openIssue(newId)}
+          onCreated={(newId, buildId) => { showCreated(buildId ?? null); openIssue(newId); }}
         />
       )}
       {drawerIssueId !== null && <IssueDrawer issueId={drawerIssueId} onClose={closeDrawer} />}

@@ -16,6 +16,7 @@ import type { Build, BuildItem, Category, Discipline, ItemStatus } from '../lib/
 import { BuildStatusBadge, DisciplineBadge, Empty, ErrorBox, ItemStatusBadge, Loading, Modal, VersionBadge, useAsk, useReason, useRun, useToast } from '../components/ui';
 import { Button, Card, Dialog } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
+import { useConfirmDelete } from '../v3/deleteFlow';
 
 export function BuildDetailPage() {
   const { id, cid } = useParams();
@@ -35,6 +36,7 @@ export function BuildDetailPage() {
   const ask = useAsk();
   const reason = useReason();
   const run = useRun();
+  const confirmDelete = useConfirmDelete();
   const refresh = useRefresh();
   const invalidateB = useInvalidateLaneB();
   const toast = useToast();
@@ -114,10 +116,7 @@ export function BuildDetailPage() {
     refresh();
   };
   const deleteBuild = async () => {
-    const r = await ask({ title: `Build ${b.name} 삭제`, message: '항목·이슈가 없는 빌드만 삭제할 수 있습니다.', confirm: '삭제', danger: true });
-    if (!r) return;
-    const ok = await run(() => rpc('delete_build', { p_id: b.id }), '삭제했습니다.');
-    if (ok !== undefined) { refresh(); nav('/builds'); }
+    if (await confirmDelete('build', b.id, `Build ${b.name}`)) { refresh(); nav('/builds'); }
   };
   const addCategory = async () => {
     const r = await ask({ title: '카테고리 추가', fields: [{ name: 'name', label: '이름', required: true }] });
@@ -132,10 +131,7 @@ export function BuildDetailPage() {
     refresh();
   };
   const deleteCategory = async (cid2: number, name: string) => {
-    const r = await ask({ title: `카테고리 "${name}" 삭제`, message: '항목이 없는 카테고리만 삭제할 수 있습니다.', confirm: '삭제', danger: true });
-    if (!r) return;
-    await run(() => rpc('delete_category', { p_id: cid2 }), '삭제했습니다.');
-    refresh();
+    if (await confirmDelete('category', cid2, name)) refresh();
   };
 
   const onCategoryDragEnd = async (event: DragEndEvent) => {
@@ -241,6 +237,7 @@ function SortableCategoryBlock({
   onRename: (id: number, name: string) => void; onDelete: (id: number, name: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: cat ? `cat:${cat.id}` : 'cat:none', disabled: !cat || !writable });
+  const isAdminUser = useAuth().isAdmin;
   const style = { transform: CSS.Transform.toString(transform), transition };
   return (
     <section ref={setNodeRef} style={style} className="cat-block">
@@ -252,8 +249,8 @@ function SortableCategoryBlock({
         )}
         {cat ? <Link to={`/builds/${build.id}/categories/${cat.id}`}>{cat.name}</Link> : <span className="muted">카테고리 없음</span>}
         <span className="muted small"> {items.length}개</span>
-        {writable && cat && <span className="cat-actions">
-          <button className="link" onClick={() => onRename(cat.id, cat.name)}>이름 변경</button>
+        {(writable || isAdminUser) && cat && <span className="cat-actions">
+          {writable && <button className="link" onClick={() => onRename(cat.id, cat.name)}>이름 변경</button>}
           <button className="link" onClick={() => onDelete(cat.id, cat.name)}>삭제</button>
         </span>}
       </h3>

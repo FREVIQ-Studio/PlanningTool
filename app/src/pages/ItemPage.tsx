@@ -16,6 +16,7 @@ import { Acknowledgment } from '../components/laneA/Acknowledgment';
 import { CommentThreads } from '../components/laneA/CommentThreads';
 import { ItemExternalLink } from '../components/laneA/ItemExternalLink';
 import { Button, PillTabs } from '../components/ui/index';
+import { useConfirmDelete } from '../v3/deleteFlow';
 
 export function ItemPage() {
   const { id, ver } = useParams();
@@ -44,6 +45,7 @@ export function ItemPage() {
   const ask = useAsk();
   const reason = useReason();
   const run = useRun();
+  const confirmDelete = useConfirmDelete();
   const refresh = useRefresh();
   const toast = useToast();
   const nav = useNavigate();
@@ -108,10 +110,7 @@ export function ItemPage() {
     refresh();
   };
   const del = async () => {
-    const r = await reason(`"${i.title}" 삭제`, '진행 전·제외 상태이고 이관 기록이 없는 항목만 삭제할 수 있습니다. 그 외에는 "제외"로 바꾸세요.', '삭제 사유');
-    if (!r) return;
-    const ok = await run(() => rpc('delete_item', { p_id: i.id, p_reason: r }), '삭제했습니다.');
-    if (ok !== undefined) { refresh(); nav(i.build_id ? `/builds/${i.build_id}` : '/unassigned'); }
+    if (await confirmDelete('item', i.id, i.title)) { refresh(); nav(i.build_id ? `/builds/${i.build_id}` : '/unassigned'); }
   };
 
   return (
@@ -151,7 +150,7 @@ export function ItemPage() {
           )}
           {writable && i.build_id && (active || i.status === 'dropped') && <button onClick={unassignBuild}>미배정으로</button>}
           {canEdit && !i.build_id && <button onClick={assignBuild}>빌드에 배정</button>}
-          {writable && (i.status === 'todo' || i.status === 'dropped') && <button className="danger" onClick={del}>삭제</button>}
+          {(isAdmin || (writable && (i.status === 'todo' || i.status === 'dropped'))) && <button className="danger" onClick={del}>삭제</button>}
         </div>
       </div>
 

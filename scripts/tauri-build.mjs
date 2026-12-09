@@ -1,18 +1,21 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
 import { cspFor } from './gen-csp.mjs';
+import { updaterBuildConfig } from './lib/updater.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { VITE_SUPABASE_URL } = loadEnv(root);
 const csp = cspFor(VITE_SUPABASE_URL);
+const updater = updaterBuildConfig(JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')), process.env);
+if (updater.warning) console.warn(updater.warning);
 const work = mkdtempSync(join(tmpdir(), 'planningtool-csp-'));
 try {
   const config = join(work, 'tauri.conf.json');
-  writeFileSync(config, JSON.stringify({ app: { security: { csp } } }));
+  writeFileSync(config, JSON.stringify({ app: { security: { csp } }, ...(updater.bundle ? { bundle: updater.bundle } : {}) }));
   const tauri = join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
   const result = spawnSync(process.execPath, [tauri, 'build', '--config', config, ...process.argv.slice(2)], {
     cwd: root, env: { ...process.env, PLANNINGTOOL_CSP_URL: VITE_SUPABASE_URL }, stdio: 'inherit',

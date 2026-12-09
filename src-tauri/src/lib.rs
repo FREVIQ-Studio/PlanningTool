@@ -241,6 +241,23 @@ fn save_export(app: AppHandle, name: String, content: String) -> Result<String, 
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// 업데이트 서명 공개 키가 설정됐을 때만 updater 플러그인을 켠다.
+/// 키가 비어 있으면(오너가 아직 키를 만들지 않은 빌드) 업데이트 확인을 건너뛴다.
+fn updater_configured(config: Option<&serde_json::Value>) -> bool {
+    config
+        .and_then(|c| c.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
+struct UpdaterEnabled(bool);
+
+#[tauri::command]
+fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
+    state.0
+}
+
 pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
@@ -252,7 +269,13 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|_app| {
+            let enabled = updater_configured(_app.config().plugins.0.get("updater"));
+            if enabled {
+                _app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            _app.manage(UpdaterEnabled(enabled));
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
             {
@@ -263,7 +286,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
-            offline_get, offline_put, offline_remove, offline_clear, save_export
+            offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -272,6 +295,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updater_needs_pubkey() {
+        assert!(!updater_configured(None));
+        assert!(!updater_configured(Some(&serde_json::json!({ "pubkey": "" }))));
+        assert!(!updater_configured(Some(&serde_json::json!({ "pubkey": "  " }))));
+        assert!(updater_configured(Some(&serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ=" }))));
+    }
 
     #[test]
     fn uuid_check() {

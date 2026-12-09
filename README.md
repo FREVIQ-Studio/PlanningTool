@@ -6,7 +6,19 @@
 
 - 앱: Windows 설치형 (Tauri 2 + React). 웹 호스팅 없음.
 - 서버: Supabase Free (Postgres + Auth + Storage). 모든 규칙은 DB(RLS·RPC·트리거)가 보장한다.
-- 설계: [1차](docs/DESIGN.md) · [2차](docs/DESIGN-v2.md) · [화면](docs/screenshots/)
+- 설계: [1차](docs/DESIGN.md) · [2차](docs/DESIGN-v2.md) · [v0.3](docs/DESIGN-v3.md) · [화면](docs/screenshots/)
+
+## 0.3.0에서 추가된 기능
+
+- **블록 편집**: 기획서를 노션처럼 편집합니다. `/`를 누르면 제목, 목록, 체크리스트, 표, 이미지, 코드, 인용, 구분선을 넣을 수 있습니다. 블록 왼쪽 손잡이를 끌거나 Alt+Shift+↑↓를 누르면 블록을 옮깁니다. 저장은 지금처럼 마크다운으로 하고, 편집 화면 위쪽에서 "마크다운" 편집으로 바꿀 수 있습니다.
+- **업데이트 알림**: 새 버전이 나오면 앱 위쪽에 안내가 뜹니다. 누르면 설치하고 앱을 다시 시작합니다. 0.3.0부터 적용되며, 0.2.0에서 0.3.0으로는 한 번 직접 설치해야 합니다.
+- **캘린더**: 기획서 마감, 빌드 기간, 이슈 마감과 직접 넣은 일정을 월간·주간으로 봅니다.
+- **내 할 일**: 내가 담당자인 기획서를 마감일 순으로 봅니다. 기획서의 "담당·마감"에서 지정합니다.
+- **@멘션**: 댓글에 `@이름`을 입력하면 자동완성이 뜨고, 멘션한 사람에게 알림이 갑니다.
+- **삭제**: 관리자는 연관(링크, 참조, 이슈, 확정본, 빌드 고정)이 있어도 확인 한 번으로 지울 수 있습니다. 관리자가 아니면 기존 권한 규칙을 따릅니다.
+- **사용자 삭제**: 관리자가 사용자 관리에서 계정을 지웁니다. 그 사람이 쓴 문서와 댓글은 "삭제된 사용자"로 남습니다.
+- **템플릿·직군 설정**: 새 기획서 창이 카드형으로 바뀌고 목차를 미리 보여 줍니다. 관리자는 "템플릿·직군" 메뉴에서 템플릿을 추가·수정·삭제하고 끌어서 순서를 바꿉니다. 직군의 표시 이름과 순서도 여기서 바꿉니다.
+- **넓은 화면**: 편집기, 캔버스, 보드, 캘린더가 창 폭을 모두 씁니다.
 
 ## 0.2.0에서 추가된 기능
 
@@ -67,6 +79,7 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
    ```powershell
    npx supabase login                       # 브라우저에서 Supabase 계정으로 로그인 (액세스 토큰 발급)
    npx supabase functions deploy admin-reset-password --project-ref <SUPABASE_PROJECT_REF>
+   npx supabase functions deploy admin-delete-user --project-ref <SUPABASE_PROJECT_REF>
    ```
    service 키는 Supabase가 함수 실행 환경에 자동으로 넣는다. 저장소·앱·PC에 service 키를 두지 않는다.
 
@@ -106,6 +119,8 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 | `npm run test:concurrency` | 연결 2개 동시 쓰기 (직렬화·교착 없음). 커밋하지 않는다 |
 | `npm test` | 앱 단위 테스트 (마크다운 XSS 차단, 공유 코드, 비밀 키 탐지) |
 | `npm run check-secrets` | `.env*`의 VITE_ 값에 secret/service_role 키가 섞였는지 검사 |
+| `node scripts/compat-v2-http.mjs` | 원격 개발 서버가 v0.2 앱 요청(조회와 무변경 저장)을 그대로 받는지 확인 |
+| `node scripts/screenshots-v3.mjs` | v0.3 화면과 반응형(960×600, 2560×1440) 캡처. `npm run web:dev`를 먼저 실행한다 |
 
 ## 4. 설치 파일 만들기·배포
 
@@ -119,11 +134,44 @@ npm run build
 ### 배포 및 캔버스 활성화
 
 1. `package.json`·`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`·`Cargo.lock`, `app/src/lib/native.ts`의 앱 버전을 맞춘 뒤 `npm run build`로 설치 파일을 만든다.
-2. 팀원에게 [비공개 GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 버전이 붙은 설치 파일을 받도록 안내한다. 기존 사용자는 앱을 종료하고 새 설치 파일을 실행한다.
+2. 팀원에게 [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 버전이 붙은 설치 파일을 받도록 안내한다. 기존 사용자는 앱을 종료하고 새 설치 파일을 실행한다.
 3. 관리자 계정으로 `update_app_meta_v2`에 `{"min_app_version":"0.2.0","latest_app_version":"0.2.0"}`을 보낸다. 구버전이 업데이트 안내를 표시하고 읽기 전용으로 전환되는 것을 확인한다.
 4. 이어서 `update_app_meta_v2`에 `{"features":{"canvas":true}}`를 별도로 보내고 기존 문서와 새 캔버스 저장을 확인한다.
 
 되돌릴 때는 `{"features":{"canvas":false}}`를 먼저 적용해 캔버스의 생성과 편집 저장을 끈다. 이미 저장된 캔버스는 계속 읽을 수 있다. 구버전의 쓰기를 다시 열어야 한다면 기존 캔버스를 구버전이 JSON으로 표시한다는 점을 확인한 뒤, 별도 요청으로 `min_app_version`을 이전 값으로 되돌린다.
+
+### 업데이트 서명 키와 릴리스 (0.3.0부터)
+
+설치된 앱은 다음 주소에서 새 버전을 확인한다.
+
+```
+https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.json
+```
+
+이 파일과 설치 파일의 서명(`.sig`)은 오너만 가진 서명 키로 만든다. 키는 저장소, 앱, 설치 파일 어디에도 넣지 않는다.
+
+1. **키 만들기 (오너, 한 번)**: PowerShell에서 아래 명령을 실행하고, 물으면 비밀번호를 정한다.
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.tauri" | Out-Null
+   npx tauri signer generate -w "$env:USERPROFILE\.tauri\planningtool.key"
+   ```
+   개인 키(`planningtool.key`)와 비밀번호는 비밀번호 관리자 등 저장소 밖에 보관하고, 따로 백업해 둔다. 키를 잃어버리면 기존 설치본에 업데이트를 보낼 수 없어서 수동 설치로 되돌아간다.
+2. **공개 키 넣기**: `planningtool.key.pub`의 내용을 `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`에 넣고 커밋한다. 공개 키는 공개해도 된다.
+3. **빌드**: 같은 PowerShell 7 창에서 개인 키와 비밀번호를 환경 변수로 넣고 빌드한다. 비밀번호를 명령줄 인자로 넘기지 않는다.
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:USERPROFILE\.tauri\planningtool.key"
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host -AsSecureString "서명 키 비밀번호" | ConvertFrom-SecureString -AsPlainText
+   npm run build
+   npm run release:latest-json -- --notes "0.3.0 변경 요약"
+   ```
+4. **릴리스**: `src-tauri\target\release\bundle\nsis\`에 있는 다음 세 파일을 GitHub Release `v<버전>`에 올린다.
+   - `PlanningTool_<버전>_x64-setup.exe`
+   - `PlanningTool_<버전>_x64-setup.exe.sig`
+   - `latest.json`
+
+   `latest`로 표시된 릴리스의 `latest.json`을 앱이 읽는다.
+
+공개 키가 비어 있으면 앱은 업데이트를 확인하지 않는다. 서명 키 없이 빌드하면 `.sig`와 `latest.json`이 만들어지지 않는다.
 
 ### SmartScreen 경고
 
@@ -132,7 +180,7 @@ npm run build
 
 ### 팀원 사용 흐름
 
-1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `PlanningTool_0.2.0_x64-setup.exe`를 받고 실행한다.
+1. [GitHub Releases](https://github.com/FREVIQ-Studio/PlanningTool/releases/latest)에서 `PlanningTool_<버전>_x64-setup.exe`를 받고 실행한다. 0.3.0부터는 새 버전이 나오면 앱이 알려 준다.
 2. 앱에서 **가입**: 이메일·이름·직군·비밀번호·**가입 코드**(관리자에게 받음).
 3. "승인 대기" 화면 → 관리자가 사용자 관리에서 본인 확인 후 승인 → [다시 확인].
 4. 비밀번호를 잊으면 관리자에게 요청 → 관리자가 재설정하고 임시 비밀번호를 직접 전달 → 첫 로그인 때 새 비밀번호로 변경.
@@ -177,6 +225,7 @@ try {
 ## 6. 비밀 관리 규칙
 
 - 앱·설치 파일에 들어가는 값은 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` 둘뿐이다 (공개 값).
+- 업데이트 서명 개인 키와 비밀번호는 오너 PC에만 둔다. 앱에는 공개 키만 들어간다.
 - secret/service_role 키는 **어디에도 두지 않는다** (Edge Function은 Supabase가 주입한 값을 쓴다). `npm run build`가 빌드 전후로 검사한다.
 - DB 연결 설정은 운영 PC에서만 관리한다. 백업 암호는 Windows 자격 증명 관리자에 별도로 등록한다.
 - 앱의 로그인 세션은 Windows 자격 증명 관리자에 저장된다 (항목 이름 `PlanningTool`). 로그아웃하면 지워지고, 그 사용자의 첨부 캐시도 지워진다.

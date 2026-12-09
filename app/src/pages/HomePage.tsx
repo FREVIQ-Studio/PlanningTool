@@ -11,6 +11,7 @@ import { AccentCard, Badge, Card, EmptyState, IconButton, ProgressBar, StatNumbe
 import { ChangeList } from './HistoryPage';
 import { laneACards } from '../dashboard/laneA';
 import { DashboardActionB, laneBCards } from '../dashboard/laneB';
+import { v3Cards } from '../v3/MyTasks';
 
 export function HomePage() {
   const home = useHome();
@@ -32,7 +33,7 @@ export function HomePage() {
   const total = Object.values(counts).reduce((sum, value) => sum + (value ?? 0), 0);
   const done = (counts.done ?? 0) + (counts.dropped ?? 0) + (counts.carried_over ?? 0);
   const backupDays = badges.data?.last_backup_at ? (Date.now() - Date.parse(badges.data.last_backup_at)) / 86400000 : null;
-  const cards = [...laneACards, ...laneBCards].filter((card) => !card.roles || (profile && card.roles.includes(profile.role)))
+  const cards = [...v3Cards, ...laneACards, ...laneBCards].filter((card) => !card.roles || (profile && card.roles.includes(profile.role)))
     .sort((a, b) => a.order - b.order);
   const render = (area: DashboardCardSpec['area']) => cards.filter((card) => card.area === area)
     .map(({ id, Component }) => <Component key={id} buildId={current?.id ?? null} />);

@@ -89,6 +89,27 @@ export function AdminUsersPage() {
     setTemp({ name: data.display_name ?? u.display_name, pw: data.temp_password });
     reload();
   };
+  // v0.3: 계정 삭제. Auth 계정은 Edge Function(admin-delete-user, service role)이 지운다.
+  // 그 사람이 쓴 문서·댓글·이력은 남고 작성자는 "삭제된 사용자"로 보인다.
+  const deleteUser = async (u: AdminUser) => {
+    const r = await ask({ title: `${u.display_name} 계정 삭제`, danger: true, confirm: '삭제',
+      message: <>로그인 계정을 지웁니다. 되돌릴 수 없습니다.<br />이 사람이 쓴 기획서·댓글·이력은 남고 작성자는 "삭제된 사용자"로 표시됩니다. 담당 중인 열린 이슈와 기획서는 담당 해제됩니다.</>,
+      fields: [{ name: 'reason', label: '사유', type: 'textarea', required: true },
+        { name: 'confirm', label: `확인을 위해 이름 "${u.display_name}"을 입력`, required: true }] });
+    if (!r) return;
+    if (String(r.confirm).trim() !== u.display_name.trim()) { toast('이름이 일치하지 않아 취소했습니다.', 'err'); return; }
+    const { error } = await supabase.functions.invoke('admin-delete-user', { body: { user_id: u.id, reason: r.reason } });
+    if (error) {
+      let msg = error.message;
+      try { const body = await (error as { context?: Response }).context?.json(); if (body?.message) msg = body.message; } catch { /* */ }
+      if (/Failed to send|not found|404/i.test(msg)) msg = '사용자 삭제 함수(admin-delete-user)가 배포되지 않았거나 연결할 수 없습니다. README의 Edge Function 배포 안내를 확인하세요.';
+      toast(msg, 'err');
+      reload();
+      return;
+    }
+    toast('사용자를 삭제했습니다.');
+    reload();
+  };
   const signupCode = async () => {
     const r = await ask({ title: '가입 코드 설정', message: '새로 가입할 팀원에게 알려 줄 코드입니다. 코드는 해시로만 저장되어 다시 볼 수 없습니다. 비워 두면 가입 코드 없이 가입할 수 있게 됩니다(권장하지 않음).',
       fields: [{ name: 'code', label: '새 가입 코드 (6자 이상)' }] });
@@ -122,6 +143,7 @@ export function AdminUsersPage() {
                   {u.status === 'active' ? <button onClick={() => changeStatus(u, 'disabled')}>비활성화</button> : <button onClick={() => changeStatus(u, 'active')}>활성화</button>}
                   <button onClick={() => resetPassword(u)}>비밀번호 재설정</button>
                 </>}
+                {isAdmin && u.id !== profile?.id && <button className="danger" onClick={() => void deleteUser(u)}>삭제</button>}
               </td>
             </tr>
           ))}

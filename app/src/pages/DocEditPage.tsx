@@ -16,6 +16,14 @@ import { DocEditor } from '../components/DocEditor';
 import { AiRevisionNotice } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
 import { Button } from '../components/ui/index';
+import type { BlockEditorApi } from '../editor/BlockEditor';
+import { useBlockModule } from '../editor/lazy';
+
+type EditorMode = 'block' | 'markdown';
+const MODE_KEY = 'pt:editor-mode';
+function preferredMode(): EditorMode {
+  try { return localStorage.getItem(MODE_KEY) === 'markdown' ? 'markdown' : 'block'; } catch { return 'block'; }
+}
 
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
@@ -47,17 +55,28 @@ function DocumentEdit() {
   const [preview, setPreview] = useState(true);
   const [restoreOffer, setRestoreOffer] = useState<{ title: string; content: string } | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const blockApi = useRef<BlockEditorApi | null>(null);
+  const filePick = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<EditorMode>(preferredMode);
+  const [blockKey, setBlockKey] = useState(0);
+  const [lossy, setLossy] = useState(false);
+  const blockMod = useBlockModule();
+  const block = blockMod && blockMod !== 'failed' ? blockMod : null;
   const plainPaste = useRef(false);
   const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
   const dirty = title !== orig.title || content !== orig.content;
 
   // 처음 열 때 최신 리비전을 기준으로 잡는다
   useEffect(() => {
-    if (base !== null || !head.data || !doc.data) return;
+    if (base !== null || !head.data || !doc.data || !blockMod) return;
     setBase(head.data.rev_no);
     setTitle(head.data.title);
     setContent(head.data.content);
     setOrig({ title: head.data.title, content: head.data.content });
+    // 블록 편집기로 열면 보이는 결과가 바뀌는 문서(HTML 등)는 마크다운 모드로 연다
+    if (!block) setMode('markdown');
+    else if (preferredMode() === 'block' && !block.isBlockSafe(head.data.content)) { setMode('markdown'); setLossy(true); }
+    setBlockKey((k) => k + 1);
     try {
       const saved = localStorage.getItem(`draft:${uid}:${docId}:${head.data.rev_no}`);
       if (saved) {
@@ -69,7 +88,7 @@ function DocumentEdit() {
     if (head.data.created_by !== uid && Date.now() - new Date(head.data.created_at).getTime() < 10 * 60 * 1000) {
       toast(`${doc.data.updated_by_name ?? '다른 사람'}님이 방금(${fmtDateTime(head.data.created_at)}) 이 기획서를 수정했습니다.`, 'err');
     }
-  }, [head.data, doc.data, base, uid, docId, toast]);
+  }, [head.data, doc.data, base, uid, docId, toast, blockMod, block]);
 
   // 자동 임시 저장 (계정·문서·기준 리비전별)
   useEffect(() => {
@@ -129,7 +148,18 @@ function DocumentEdit() {
     return () => window.removeEventListener('keydown', k);
   }, [base, canEdit, saving, save]);
 
+  const switchMode = (next: EditorMode, force = false) => {
+    if (next === mode) return;
+    if (next === 'block' && !block) return;
+    if (next === 'block' && !force && !block!.isBlockSafe(content)) { setLossy(true); return; }
+    setLossy(false);
+    setMode(next);
+    setBlockKey((k) => k + 1);
+    try { localStorage.setItem(MODE_KEY, next); } catch { /* 무시 */ }
+  };
+
   const insert = (text: string) => {
+    if (mode === 'block' && blockApi.current) { blockApi.current.insertMarkdown(text); return; }
     const el = ta.current;
     if (!el) { setContent((c) => c + text); return; }
     const s = el.selectionStart, e2 = el.selectionEnd;
@@ -174,8 +204,12 @@ function DocumentEdit() {
         <input className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" maxLength={200} />
         <div className="actions">
           <span className="muted small">기준 r{base} · {status}{dirty && !status ? '저장 안 됨' : ''}</span>
-          <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>
-          <label className="btn">이미지·PDF 첨부<input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
+          <div className="v3-editor-mode" role="group" aria-label="편집 방식">
+            <button type="button" aria-pressed={mode === 'block'} disabled={!block} title={block ? undefined : '블록 편집기를 불러오지 못했습니다'} onClick={() => switchMode('block')}>블록 편집</button>
+            <button type="button" aria-pressed={mode === 'markdown'} onClick={() => switchMode('markdown')}>마크다운</button>
+          </div>
+          {mode === 'markdown' && <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>}
+          <label className="btn">이미지·PDF 첨부<input ref={filePick} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
           <Button variant="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
           <Button disabled={saving || !title.trim()} onClick={saveAndPublish}>저장 후 확정</Button>
           <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>
@@ -186,11 +220,21 @@ function DocumentEdit() {
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
-          <button className="small-btn" onClick={() => { setTitle(restoreOffer.title); setContent(restoreOffer.content); setRestoreOffer(null); }}>불러오기</button>
+          <button className="small-btn" onClick={() => { setTitle(restoreOffer.title); setContent(restoreOffer.content); setRestoreOffer(null); setBlockKey((k) => k + 1); }}>불러오기</button>
           <button className="small-btn" onClick={() => { try { localStorage.removeItem(`draft:${uid}:${docId}:${base}`); } catch { /* */ } setRestoreOffer(null); }}>버리기</button>
         </div>
       )}
-      <DocEditor doc={doc.data} markdown={<div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
+      {lossy && (
+        <div className="banner info">이 기획서에는 블록 편집기가 그대로 보여 주지 못하는 서식(HTML 등)이 있어 마크다운으로 편집합니다.
+          <button className="small-btn" onClick={() => switchMode('block', true)}>그래도 블록 편집 (일부 서식이 바뀔 수 있음)</button>
+          <button className="small-btn" onClick={() => setLossy(false)}>닫기</button>
+        </div>
+      )}
+      <DocEditor doc={doc.data} markdown={mode === 'block' && block ? (
+        <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi}
+          onChange={setContent} onUpload={upload} onPickImage={() => filePick.current?.click()}
+          onSheetPaste={(truncated) => toast(truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', truncated ? 'err' : 'ok')} />
+      ) : <div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
         <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
           onPaste={(e) => {
             const pasteAsText = plainPaste.current;

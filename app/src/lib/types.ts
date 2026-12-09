@@ -282,3 +282,47 @@ export interface MemberOption {
   status: UserStatus;
   is_ai: boolean;
 }
+
+// v0.3 (편집기·캘린더·담당·삭제·업데이트)
+export interface DocumentRow {
+  assignee_id?: string | null;
+  assignee_name?: string | null;
+  due_date?: string | null;
+}
+export interface Build {
+  start_date?: string | null;
+}
+export type CalendarKind = 'event' | 'doc_due' | 'build' | 'issue_due';
+export type CalendarColor = 'teal' | 'blue' | 'violet' | 'amber' | 'rose' | 'gray';
+export interface CalendarEntry {
+  kind: CalendarKind;
+  id: number;
+  title: string;
+  start: string;
+  end: string | null;
+  color?: CalendarColor;
+  description?: string;
+  build_id?: number | null;
+  created_by?: string;
+  created_by_name?: string | null;
+  assignee_id?: string | null;
+  assignee_name?: string | null;
+  status?: string;
+  has_start?: boolean;
+}
+export type DeleteTarget = 'document' | 'item' | 'build' | 'category' | 'issue';
+export type DeleteImpact = Record<string, number | string | string[] | null>;
+// v0.3 템플릿·직군 표시 (관리자 설정)
+export interface DocTemplate {
+  id: number;
+  name: string;
+  icon: string;
+  description: string;
+  kind: DocKind;
+  body: string;
+  default_discipline: Discipline | null;
+  sort_order: number;
+  hidden: boolean;
+  builtin_key: string | null;
+}
+export interface DisciplineSetting { code: Discipline | ProfileDiscipline; label: string; sort_order: number; hidden: boolean }

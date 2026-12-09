@@ -1,0 +1,46 @@
+/* v0.3 화면: 캘린더, 내 할 일, 삭제 확인, 멘션, 업데이트 알림. 접두어 v3- */
+.v3-task-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
+.v3-task-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.v3-task-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-plan-badges .ui-badge { display: inline-flex; align-items: center; gap: 4px; }
+.v3-delete-impact ul { margin: var(--sp-2) 0; padding-left: 1.2em; display: grid; gap: 4px; }
+
+/* 캘린더 */
+.v3-cal-card { padding: var(--sp-4); }
+.v3-cal-toolbar { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.v3-cal-title { font-size: 1.1rem; min-width: 9em; text-align: center; }
+.v3-cal-legend label { display: inline-flex; align-items: center; gap: 4px; }
+.v3-legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.v3-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--line); gap: 1px; }
+.v3-cal-weekday { background: var(--surface-2); color: var(--muted); font-size: .8rem; font-weight: 600; text-align: center; padding: 6px 0; }
+.v3-sun { color: var(--danger); }
+.v3-sat { color: var(--info); }
+.v3-cal-day { background: var(--surface); min-height: 108px; padding: 4px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; }
+.v3-cal-week .v3-cal-day { min-height: 360px; }
+.v3-cal-day.v3-out { background: var(--surface-2); }
+.v3-cal-day.v3-out .v3-cal-date { color: var(--muted); opacity: .7; }
+.v3-cal-date { align-self: flex-start; border: 0; background: transparent; color: var(--text); font-size: .82rem; font-weight: 600; width: 26px; height: 26px; border-radius: var(--r-pill); cursor: pointer; padding: 0; }
+.v3-cal-date:hover:not(:disabled) { background: var(--accent-weak); }
+.v3-cal-date:disabled { cursor: default; }
+.v3-today .v3-cal-date { background: var(--accent); color: var(--on-primary); }
+.v3-cal-chip { display: block; width: 100%; text-align: left; border: 0; border-left: 3px solid transparent; border-radius: 6px; padding: 2px 6px; font-size: .76rem; line-height: 1.35; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); background: var(--surface-2); }
+.v3-cal-week .v3-cal-chip { white-space: normal; }
+.v3-cal-chip:focus-visible, .v3-cal-date:focus-visible, .v3-cal-more:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.v3-cal-more { border: 0; background: none; color: var(--link); font-size: .75rem; cursor: pointer; text-align: left; padding: 0 4px; }
+.v3-kind-build { background: var(--accent-weak); border-left-color: var(--accent); color: var(--text); }
+.v3-kind-doc_due { background: color-mix(in srgb, var(--planning) 16%, var(--surface)); border-left-color: var(--planning); }
+.v3-kind-issue_due { background: var(--info-bg); border-left-color: var(--info); }
+.v3-kind-event, .v3-color-teal { background: var(--accent-weak); border-left-color: var(--accent-strong); }
+.v3-color-blue { background: var(--info-bg); border-left-color: var(--info); }
+.v3-color-violet { background: color-mix(in srgb, var(--planning) 16%, var(--surface)); border-left-color: var(--planning); }
+.v3-color-amber { background: var(--warn-bg); border-left-color: var(--warn); }
+.v3-color-rose { background: var(--danger-bg); border-left-color: var(--danger); }
+.v3-color-gray { background: var(--surface-2); border-left-color: var(--common); }
+.v3-legend-dot.v3-kind-event { background: var(--accent-strong); }
+.v3-legend-dot.v3-kind-build { background: var(--accent); }
+.v3-legend-dot.v3-kind-doc_due { background: var(--planning); }
+.v3-legend-dot.v3-kind-issue_due { background: var(--info); }
+@media (max-width: 720px) {
+  .v3-cal-day { min-height: 72px; }
+  .v3-cal-chip { font-size: .68rem; padding: 1px 3px; }
+}

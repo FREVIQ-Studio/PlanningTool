@@ -7,8 +7,7 @@ import { useComments, useMembers } from '../../lib/queries/laneA';
 import type { CommentRow, CommentTarget } from '../../lib/types';
 import { ErrorBox, Loading, useAsk, useRun } from '../ui';
 import { Badge, Button, Card, EmptyState } from '../ui/index';
-
-const mention = /@\[([^\]\r\n]{1,200})\]\([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\)/gi;
+import { MentionInput, MentionText, decodeMentions, encodeMentions } from '../../v3/Mention';
 
 export function CommentThreads({ target, id, owner, readOnly = false }: {
   target: CommentTarget; id: number; owner?: string; readOnly?: boolean;
@@ -24,6 +23,8 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
   const [kind, setKind] = useState<'comment' | 'question'>('comment');
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const mentionable = members.data ?? [];
 
   useEffect(() => {
     if (comments.data && /^#comment-\d+$/.test(hash)) {
@@ -39,19 +40,20 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
     setPending(true);
     try {
       const added = await run(() => rpc<number>('add_comment', {
-        p_target_type: target, p_target_id: id, p_body: body, p_kind: replyTo ? 'comment' : kind,
+        p_target_type: target, p_target_id: id, p_body: encodeMentions(body, mentionable, picks), p_kind: replyTo ? 'comment' : kind,
         p_parent_id: replyTo, p_anchor: null,
       }));
-      if (added !== undefined) { setBody(''); setReplyTo(null); await comments.refetch(); }
+      if (added !== undefined) { setBody(''); setPicks({}); setReplyTo(null); await comments.refetch(); }
     } finally { setPending(false); }
   };
   const change = async (row: CommentRow, action: 'edit' | 'delete' | 'resolve') => {
     if (action === 'edit') {
+      const decoded = decodeMentions(row.body);
       const answer = await ask({ title: '댓글 수정', fields: [
-        { name: 'body', label: '내용', type: 'textarea', initial: row.body, required: true },
+        { name: 'body', label: '내용 (@이름은 멘션으로 저장됩니다)', type: 'textarea', initial: decoded.text, required: true },
       ] });
       if (!answer) return;
-      await run(() => rpc('edit_comment', { p_id: row.id, p_body: answer.body }));
+      await run(() => rpc('edit_comment', { p_id: row.id, p_body: encodeMentions(String(answer.body), mentionable, decoded.picked) }));
     } else if (action === 'delete') {
       if (!await ask({ title: '댓글 삭제', message: '이 댓글을 삭제할까요?', danger: true })) return;
       await run(() => rpc('delete_comment', { p_id: row.id }));
@@ -67,7 +69,7 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
         <span className="muted small">{fmtDateTime(row.created_at)}{row.edited_at && ' · 수정됨'}</span>
         {row.kind === 'question' && <Badge tone={row.resolved_at ? 'ok' : 'warn'}>{row.resolved_at ? '해결됨' : '질문'}</Badge>}
       </header>
-      <p>{row.deleted_at ? '삭제된 댓글입니다.' : row.body.replace(mention, '@$1')}</p>
+      <p>{row.deleted_at ? '삭제된 댓글입니다.' : <MentionText body={row.body} />}</p>
       {canWrite && !row.deleted_at && <div className="row gap wrap">
         {isRoot && <Button onClick={() => setReplyTo(row.id)}>답글</Button>}
         {own && Date.now() - Date.parse(row.created_at) < 900000 && <Button onClick={() => void change(row, 'edit')}>수정</Button>}
@@ -92,18 +94,11 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
         <label className="field">종류 <select value={kind} onChange={(event) => setKind(event.target.value === 'question' ? 'question' : 'comment')}>
           <option value="comment">댓글</option><option value="question">질문</option>
         </select></label>}
-      <label className="field">내용<textarea rows={3} maxLength={4000} value={body} onChange={(event) => setBody(event.target.value)} /></label>
+      <label className="field"><span>내용 <small className="muted">@이름을 입력하면 팀원을 멘션할 수 있습니다</small></span>
+        <MentionInput label="댓글 내용" rows={3} maxLength={4000} value={body} onChange={setBody} members={mentionable}
+          picked={picks} onPick={setPicks} onSubmit={() => void save()} placeholder="댓글을 입력하세요. Ctrl+Enter로 등록" />
+      </label>
       <div className="row gap wrap">
-        <select aria-label="팀원 멘션" value="" onChange={(event) => {
-          const user = members.data?.find((member) => member.id === event.target.value);
-          if (!user) return;
-          const name = user.display_name.replace(/[\[\]\r\n]/g, ' ').trim();
-          const text = `@[${name || '팀원'}](${user.id}) `;
-          if (body.length + text.length + 1 <= 4000) setBody((previous) => previous ? `${previous.trimEnd()} ${text}` : text);
-        }}>
-          <option value="">@ 팀원 멘션</option>
-          {members.data?.map((member) => <option key={member.id} value={member.id}>{member.display_name} ({member.id.slice(0, 8)})</option>)}
-        </select>
         <Button type="submit" variant="primary" disabled={pending || !body.trim()}>{replyTo ? '답글 등록' : '등록'}</Button>
       </div>
     </form>}

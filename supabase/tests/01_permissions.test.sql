@@ -178,6 +178,27 @@ select is(
     ,('public.reorder_items(bigint, bigint, bigint[])')
     ,('public.reorder_documents(bigint, bigint[])')
   -- end of section
+
+
+
+  -- v0.3
+    ,('public.update_document_meta_v2(jsonb)')
+    ,('public.update_build_v2(jsonb)')
+    ,('public.create_calendar_event(jsonb)')
+    ,('public.update_calendar_event(bigint, jsonb)')
+    ,('public.delete_calendar_event(bigint)')
+    ,('public.get_calendar(date, date)')
+    ,('public.get_delete_impact(text, bigint)')
+    ,('public.delete_document_v2(bigint, text)')
+    ,('public.delete_item_v2(bigint, text)')
+    ,('public.delete_category_v2(bigint)')
+    ,('public.delete_build_v2(bigint, text)')
+    ,('public.delete_issue_v2(bigint, text)')
+    ,('public.save_doc_template(jsonb)')
+    ,('public.delete_doc_template(bigint)')
+    ,('public.reorder_doc_templates(bigint[])')
+    ,('public.save_discipline_settings(jsonb)')
+  -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'
 );

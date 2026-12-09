@@ -16,7 +16,7 @@ export function IssueCreateDialog({
   defaultBuildId?: number | null;
   defaultItemId?: number | null;
   onClose: () => void;
-  onCreated?: (id: number) => void;
+  onCreated?: (id: number, buildId: number | null) => void;
 }) {
   const { canEdit, profile } = useAuth();
   const builds = useBuilds();
@@ -65,7 +65,7 @@ export function IssueCreateDialog({
     setSaving(false);
     if (id) {
       invalidate(id);
-      onCreated?.(id);
+      onCreated?.(id, buildId ? Number(buildId) : null);
       onClose();
     }
   };

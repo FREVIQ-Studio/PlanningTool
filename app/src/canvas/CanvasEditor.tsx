@@ -41,6 +41,16 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
   const nav = useNavigate();
 
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  // 창·패널 크기가 바뀌면 Excalidraw가 화면 위치를 다시 잰다 (넓은 화면에서 캔버스가 컨테이너를 꽉 채우도록, v0.3)
+  const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || !api || typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => api.refresh()); });
+    ro.observe(el);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [api]);
   const [hydrated, setHydrated] = useState<HydratedScene | null>(null);
   const [title, setTitle] = useState(doc.title);
   const [note, setNote] = useState('');
@@ -270,7 +280,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
         </div>
       )}
 
-      <div className="b-canvas-stage">
+      <div className="b-canvas-stage" ref={stageRef}>
         <Excalidraw
           excalidrawAPI={(a) => setApi(a)}
           viewModeEnabled={!lease.acquired}

@@ -1,0 +1,61 @@
+/* v0.3 새 기획서 템플릿 고르기 + 관리자 템플릿 설정. 접두어 v3-tpl- */
+.ui-dialog.modal.wide:has(.v3-tpl) { width: min(980px, calc(100vw - 32px)); }
+.v3-tpl { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--sp-5); }
+.v3-tpl-pick { display: grid; gap: var(--sp-4); align-content: start; min-width: 0; }
+.v3-tpl-section { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-size: .82rem; color: var(--muted); font-weight: 700; letter-spacing: .02em; }
+.v3-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--sp-2); }
+.v3-tpl-card { position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); text-align: left; padding: var(--sp-3); min-height: 74px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--text); cursor: pointer; transition: border-color .12s, background .12s, box-shadow .12s; }
+.v3-tpl-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow-card); }
+.v3-tpl-card:focus-visible { outline: var(--focus); outline-offset: 2px; }
+.v3-tpl-card.on { border: 2px solid var(--accent); background: var(--accent-weak); padding: calc(var(--sp-3) - 1px); }
+.v3-tpl-icon { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--accent-strong); border: 1px solid var(--line); }
+.v3-tpl-card.on .v3-tpl-icon { background: var(--surface); border-color: var(--accent); }
+.v3-tpl-text { display: grid; gap: 2px; min-width: 0; padding-right: 14px; }
+.v3-tpl-text b { font-size: .9rem; font-weight: 650; }
+.v3-tpl-text small { color: var(--muted); font-size: .76rem; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.v3-tpl-check { position: absolute; top: 8px; right: 8px; color: var(--accent-strong); }
+.v3-tpl-side { display: grid; gap: var(--sp-4); align-content: start; }
+.v3-tpl-preview { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); padding: var(--sp-3) var(--sp-4); max-height: 300px; overflow-y: auto; }
+.v3-tpl-preview-head { display: flex; gap: var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
+.v3-tpl-preview-head b { display: block; }
+.v3-tpl-preview-head small { color: var(--muted); font-size: .75rem; }
+.v3-tpl-toc-title { margin: var(--sp-2) 0 4px; font-size: .75rem; font-weight: 700; color: var(--muted); }
+.v3-tpl-toc { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 3px; font-size: .84rem; }
+.v3-tpl-toc li { position: relative; padding-left: 12px; }
+.v3-tpl-toc li::before { content: ''; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.v3-tpl-toc li.lv1 { font-weight: 650; }
+.v3-tpl-toc li.lv3 { margin-left: 14px; color: var(--muted); }
+.v3-tpl-toc li.lv3::before { background: var(--line); }
+.v3-tpl-form { display: grid; gap: var(--sp-3); }
+.v3-tpl-form .field input, .v3-tpl-form .field select { width: 100%; }
+.v3-tpl-note { display: flex; align-items: center; gap: 4px; margin: 0; }
+.v3-tpl-hint { margin-right: auto; color: var(--muted); font-size: .82rem; align-self: center; }
+.modal-foot .ui-button:disabled, .modal-foot button:disabled { opacity: 1; background: var(--surface-2); color: var(--muted); border-color: var(--line); cursor: not-allowed; box-shadow: none; }
+@media (max-width: 820px) {
+  .v3-tpl { grid-template-columns: 1fr; }
+  .v3-tpl-preview { max-height: 180px; }
+}
+
+/* 관리자 템플릿 설정 */
+.v3-tpl-admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.v3-tpl-admin-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.v3-tpl-admin-row.hidden-tpl { opacity: .65; }
+.v3-tpl-admin-row.dragging { box-shadow: var(--shadow-pop); z-index: 2; position: relative; }
+.v3-tpl-admin-grip { cursor: grab; border: 0; background: none; color: var(--muted); padding: 4px; border-radius: 4px; display: inline-grid; }
+.v3-tpl-admin-grip:focus-visible { outline: var(--focus); }
+.v3-tpl-admin-name { display: grid; gap: 2px; min-width: 0; }
+.v3-tpl-admin-name b { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.v3-tpl-admin-name small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-tpl-admin-actions { display: flex; gap: var(--sp-1); }
+.v3-tpl-icon-pick { display: grid; grid-template-columns: repeat(auto-fill, 40px); gap: 6px; }
+.v3-tpl-icon-pick button { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text); cursor: pointer; }
+.v3-tpl-icon-pick button[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-weak); color: var(--accent-strong); }
+.v3-tpl-edit { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--sp-4); }
+.v3-tpl-edit textarea { width: 100%; min-height: 280px; font-family: 'D2Coding', Consolas, monospace; font-size: 13px; }
+.v3-tpl-edit .field { display: grid; gap: 4px; }
+@media (max-width: 820px) { .v3-tpl-edit { grid-template-columns: 1fr; } }
+.v3-disc-table { width: 100%; border-collapse: collapse; }
+.v3-disc-table th, .v3-disc-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.v3-disc-table input[type="text"] { width: 100%; max-width: 220px; }

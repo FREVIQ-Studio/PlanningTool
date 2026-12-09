@@ -19,7 +19,8 @@ import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
 import { useRecordRecent } from '../v040/useRecent';
-import { DocCheckButton } from '../v053/docChecks';
+import { DocCheckButton, descendantIds } from '../v053/docChecks';
+import { ChangeHighlight } from '../v054/changeHighlight';
 
 export function DocPage() {
   const { id } = useParams();
@@ -126,7 +127,7 @@ function DocumentDetail() {
           <div className="row gap wrap"><span className="muted">DOC-{d.id}</span><DisciplineBadge d={d.discipline} /><PublishBadge s={d.publish_state} /><VersionBadge v={d.latest_version_no} draft /><DocPlanBadges doc={d} /></div>
         </div>
         <div className="actions">
-          {!d.deleted_at && <DocCheckButton docId={d.id} />}
+          {!d.deleted_at && <DocCheckButton docId={d.id} tree={descendantIds(docs.data, d.id)} />}
           <button onClick={copyCode}>코드 복사</button>
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}
@@ -162,7 +163,9 @@ function DocumentDetail() {
           {rev ? <div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
             <div className={`a-doc-reading${d.title === rev.title ? ' a-reading-same-title' : ''}`}>
               <AiRevisionNotice doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
-              <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+              <ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
+                <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+              </ChangeHighlight>
             </div>
             <DocExtras doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
           </div> : (version ? byVer.error : effectiveTab === 'draft' ? specificDraftId ? !specificDraft.isPending : head.error : published.error) || offline

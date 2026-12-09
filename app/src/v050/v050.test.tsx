@@ -50,13 +50,14 @@ describe('HTML 미리보기 격리', () => {
   it('렌더된 iframe은 sandbox=""이고 스크립트 실행 버튼이 없다(데스크톱 아님)', () => {
     if (!HTMLDialogElement.prototype.showModal) HTMLDialogElement.prototype.showModal = vi.fn();
     if (!HTMLDialogElement.prototype.close) HTMLDialogElement.prototype.close = vi.fn();
-    const { container, queryByText } = render(<HtmlPreview attId="0f8fad5b-d9cb-469f-a165-70867728950e" name="r.html" html="<p>안녕</p>" onClose={() => {}} />);
+    const { container, queryByText, queryByLabelText } = render(<HtmlPreview attId="0f8fad5b-d9cb-469f-a165-70867728950e" name="r.html" html="<p>안녕</p>" onClose={() => {}} />);
     const frame = container.ownerDocument.querySelector('iframe.html-preview-frame')!;
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('<p>안녕</p>');
-    expect(queryByText('스크립트 실행')).toBeNull();
-    expect(queryByText('다운로드')).not.toBeNull();
-    expect(queryByText('외부 브라우저로 열기')).not.toBeNull();
+    expect(queryByLabelText('스크립트 실행')).toBeNull();
+    expect(queryByLabelText('다운로드')).not.toBeNull();
+    expect(queryByLabelText('외부 브라우저로 열기')).not.toBeNull();
+    expect(queryByText('안전 보기')).not.toBeNull();
   });
 });
 

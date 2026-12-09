@@ -37,3 +37,4 @@
 .ui-menu-pop a { color: var(--text); padding: 7px 9px; border-radius: var(--r-sm); }
 .ui-menu-pop a:hover { background: var(--surface-2); }
 .ui-toast { min-width: 140px; padding: 11px 16px; border-radius: var(--r-md); box-shadow: var(--shadow-pop); border: 1px solid var(--line); }
+.ui-toast .toast-action { margin-left: 12px; min-height: 0; padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid currentColor; background: transparent; color: inherit; font-weight: 700; cursor: pointer; }

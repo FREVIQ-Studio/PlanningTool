@@ -8,8 +8,11 @@ import { AskProvider, ToastProvider } from './components/ui';
 import { startDeepLinks } from './lib/native';
 import './styles.css';
 import { initTheme } from './components/ui/index';
+import { startAppZoom } from './v054/zoom';
 
 initTheme();
+// 화면 배율(Ctrl+휠, Ctrl+=/-/0)은 로그인 전부터 (v0.5.4)
+startAppZoom();
 
 // 딥링크는 로그인 전부터 듣는다 (로그인 뒤 화면이 받아 연다)
 startDeepLinks().catch(() => {});

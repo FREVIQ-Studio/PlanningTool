@@ -41,20 +41,25 @@ export function Empty({ children }: { children: ReactNode }) {
 export const Modal = Dialog;
 
 // ── 토스트 ─────────────────────────────────────────────
-type Toast = { id: number; text: string; kind: 'ok' | 'err' };
-const ToastCtx = createContext<(text: string, kind?: 'ok' | 'err') => void>(() => {});
+// action: 토스트 안의 버튼(예: 실행 취소). 누르면 토스트를 닫고 run을 부른다. 버튼이 있으면 더 오래 보인다.
+export interface ToastAction { label: string; run: () => void }
+type Toast = { id: number; text: string; kind: 'ok' | 'err'; action?: ToastAction };
+const ToastCtx = createContext<(text: string, kind?: 'ok' | 'err', action?: ToastAction) => void>(() => {});
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<Toast[]>([]);
   const seq = useRef(0);
-  const push = useCallback((text: string, kind: 'ok' | 'err' = 'ok') => {
+  const drop = useCallback((id: number) => setList((l) => l.filter((t) => t.id !== id)), []);
+  const push = useCallback((text: string, kind: 'ok' | 'err' = 'ok', action?: ToastAction) => {
     const id = ++seq.current;
-    setList((l) => [...l, { id, text, kind }]);
-    setTimeout(() => setList((l) => l.filter((t) => t.id !== id)), kind === 'err' ? 6000 : 3000);
-  }, []);
+    setList((l) => [...l, { id, text, kind, action }]);
+    setTimeout(() => drop(id), action ? 10000 : kind === 'err' ? 6000 : 3000);
+  }, [drop]);
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="toasts">{list.map((t) => <ToastSurface key={t.id} kind={t.kind}>{t.text}</ToastSurface>)}</div>
+      <div className="toasts">{list.map((t) => <ToastSurface key={t.id} kind={t.kind}>{t.text}
+        {t.action && <button type="button" className="toast-action" onClick={() => { drop(t.id); t.action!.run(); }}>{t.action.label}</button>}
+      </ToastSurface>)}</div>
     </ToastCtx.Provider>
   );
 }

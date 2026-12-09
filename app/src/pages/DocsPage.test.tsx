@@ -56,3 +56,26 @@ it('카드 보기에서 폴더 카드를 누르면 안으로 들어가고 경로
   fireEvent.click(within(screen.getByRole('navigation', { name: '폴더 경로' })).getByRole('button', { name: '전체' }));
   expect(screen.getByRole('button', { name: '회의록 폴더 열기, 하위 1개' })).toBeTruthy();
 });
+
+// v0.5.4: 목록 조작으로 다시 그려도 행이 새로 만들어지지 않아 스크롤이 튀지 않는다
+it('접기·펼치기 등으로 다시 그려도 다른 행 요소는 그대로다', () => {
+  mount();
+  const row = screen.getByRole('link', { name: '전투 기획' }).closest('tr')!;
+  fireEvent.click(screen.getByRole('button', { name: '회의록 하위 접기' }));
+  fireEvent.change(screen.getByPlaceholderText('제목으로 찾기'), { target: { value: '' } });
+  expect(screen.getByRole('link', { name: '전투 기획' }).closest('tr')).toBe(row);
+});
+
+it('기획서를 열었다가 돌아오면 목록 스크롤 위치를 되살린다', () => {
+  const mountIn = () => render(<div style={{ overflowY: 'auto', height: '200px' }} data-testid="scroller">
+    <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={['/docs']}>
+      <Routes><Route path="/docs" element={<DocsPage />} /></Routes>
+    </MemoryRouter></QueryClientProvider></div>);
+  mountIn();
+  const sc = screen.getByTestId('scroller');
+  sc.scrollTop = 321;
+  fireEvent.scroll(sc);
+  cleanup();
+  mountIn();
+  expect(screen.getByTestId('scroller').scrollTop).toBe(321);
+});

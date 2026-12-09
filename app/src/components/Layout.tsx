@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
+import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -12,6 +12,9 @@ import { parseShareCode, targetPath } from '../lib/shareCode';
 import { Sidebar } from './Sidebar';
 import { TreeBadgeProvider } from './TreeBadgeProvider';
 import { CommandPalette } from './CommandPalette';
+import { HelpDialog } from './HelpDialog';
+import { NavButtons, NavGestureListener, useNavHistory } from './NavGestures';
+import { isEditingContext } from '../lib/navGestures';
 import { useAsk, useToast } from './ui';
 import { Avatar, Button, IconButton, Menu, PillTabs, ThemeToggle } from './ui/index';
 import { laneANav, NotificationSlot, useTreeBadgeRenderer } from '../nav/laneA';
@@ -40,6 +43,8 @@ export function Layout() {
   const ask = useAsk();
   const treeBadges = useTreeBadgeRenderer();
   const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
+  const navHistory = useNavHistory();
   const offlineSince = useSyncExternalStore(onOfflineState, offlineState);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('ui-panel') ?? '{}') ?? {}; } catch { return {}; }
@@ -75,6 +80,10 @@ export function Layout() {
       } else if (event.key === 'F5') {
         event.preventDefault();
         void refresh();
+      } else if (event.key === 'F1' || (event.key === '?' && !event.ctrlKey && !event.altKey && !event.metaKey && !isEditingContext(event.target))) {
+        if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        setHelp(true);
       }
     };
     window.addEventListener('keydown', key);
@@ -106,6 +115,7 @@ export function Layout() {
 
   return <div className="shell">
     <header className="shell-topbar">
+      <NavButtons {...navHistory} />
       <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? '기획툴'}</span></NavLink>
       <PillTabs label="주요 화면">
         {areas.map(({ to, label, short, Icon, disabled }, index) => disabled
@@ -118,6 +128,7 @@ export function Layout() {
       <div className="shell-top-tools">
         <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span><kbd>Ctrl K</kbd></Button>
         <IconButton label="새로 고침 (F5)" onClick={() => void refresh()}><RefreshCw size={17} /></IconButton>
+        <IconButton label="단축키와 제스처 (?)" onClick={() => setHelp(true)}><CircleHelp size={18} /></IconButton>
         <ThemeToggle />
         <NotificationSlot unread={sync?.unread_notifications ?? 0} />
         <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<Avatar name={profile?.display_name ?? ''} />}>
@@ -159,5 +170,7 @@ export function Layout() {
     </div>
     <footer className="shell-statusbar">앱 {version}{meta && hasNewerVersion(version, meta.latest_app_version) ? ` · 최신 ${meta.latest_app_version}` : ''}</footer>
     {palette && <CommandPalette onClose={() => setPalette(false)} />}
+    {help && <HelpDialog onClose={() => setHelp(false)} />}
+    <NavGestureListener go={navHistory.go} />
   </div>;
 }

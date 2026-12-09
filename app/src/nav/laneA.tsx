@@ -17,12 +17,17 @@ export function NotificationSlot({ unread }: { unread: number }) {
     const outside = (event: MouseEvent) => {
       if (!anchor.current?.contains(event.target as Node)) setOpen(false);
     };
+    // Esc는 포커스 위치와 상관없이 닫는다(열린 대화상자가 있으면 대화상자가 먼저 닫힌다).
+    const esc = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      setOpen(false);
+      anchor.current?.querySelector('button')?.focus();
+    };
     document.addEventListener('click', outside);
-    return () => document.removeEventListener('click', outside);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); };
   }, [open]);
-  return <div className="a-notification-anchor" ref={anchor} onKeyDown={(event) => {
-    if (event.key === 'Escape' && open) { setOpen(false); anchor.current?.querySelector('button')?.focus(); }
-  }}>
+  return <div className="a-notification-anchor" ref={anchor}>
     <IconButton label={unread ? `알림 ${unread}개 읽지 않음` : '알림'} aria-expanded={open} onClick={() => setOpen(!open)}><Bell size={18} /></IconButton>
     {unread > 0 && <span className="a-notification-dot" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
     {open && <div className="a-notification-popover"><NotificationFeed compact onNavigate={() => setOpen(false)} /></div>}

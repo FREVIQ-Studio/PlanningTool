@@ -1,6 +1,6 @@
 // 동시성 테스트 (DESIGN 14.2). 연결 2개로 같은 대상에 동시에 쓰기를 보내 직렬화·교착 없음을 확인한다.
 //
-//   npm run test:concurrency        (개발 DB, 시드 데이터 필요: npm run seed:dev)
+//   npm run test:concurrency        (작성자 2명 이상 필요. 로컬 Supabase라면 npm run seed:dev로 준비)
 //
 // 개발 DB에 흔적을 남기지 않도록 어떤 트랜잭션도 커밋하지 않는다:
 //   A가 먼저 쓰기를 실행(행·advisory 잠금 보유) → B가 같은 대상에 쓰기 → B가 기다리는지 확인
@@ -41,7 +41,7 @@ try {
   const users = (await ro.query(`select id, role from public.profiles where role in ('editor','admin') and status = 'active' order by role, created_at`)).rows;
   const editors = users.filter((u) => u.role === 'editor');
   const admins = users.filter((u) => u.role === 'admin');
-  if (editors.length < 2) throw new Error('활성 작성자가 2명 이상 필요합니다. npm run seed:dev 후 실행하세요.');
+  if (editors.length < 2) throw new Error('활성 작성자가 2명 이상 필요합니다. 로컬 Supabase에서 npm run seed:dev 후 실행하세요.');
   const [e1, e2] = editors.map((u) => u.id);
   const doc = (await ro.query(`select id, head_rev_no from public.documents where deleted_at is null order by id limit 1`)).rows[0];
   const src = (await ro.query(`select id from public.builds where status = 'active' order by id limit 1`)).rows[0];

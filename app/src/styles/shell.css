@@ -51,3 +51,15 @@
   .shell-dashboard { padding-inline: 15px; }
   .shell-dashboard-grid > * { grid-column: 1 / -1; }
 }
+
+/* 뒤로/앞으로 (v0.3.3) */
+.shell-nav-buttons { display: inline-flex; gap: 2px; margin-right: -6px; }
+.shell-nav-buttons .ui-icon-button:disabled { opacity: .35; cursor: default; }
+.shell-swipe-hint { position: fixed; top: 50%; z-index: 70; display: grid; place-items: center; width: 44px; height: 44px; margin-top: -22px;
+  border-radius: 50%; background: var(--surface); color: var(--link); border: 1px solid var(--line); box-shadow: var(--shadow-pop); pointer-events: none; transition: opacity .1s; }
+.shell-swipe-back { left: 16px; }
+.shell-swipe-forward { right: 16px; }
+.shell-help-note { color: var(--muted); margin: 0 0 12px; }
+.shell-help-group h4 { margin: 14px 0 6px; }
+.shell-help-table th { width: 42%; text-align: left; font-weight: 500; }
+.shell-help-table kbd { font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }

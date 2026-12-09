@@ -251,7 +251,11 @@ export async function startLite({ accessTtl = 3600 } = {}) {
     }
     if (req.method === 'DELETE' && path === '/storage/v1/object/attachments') {
       const { prefixes } = JSON.parse(body.toString('utf8'));
-      const out = await asUser(c.uid, req.headers, (tx) => tx.query(`delete from storage.objects where bucket_id = 'attachments' and name = any($1::text[]) returning name`, [prefixes]));
+      // Storage API 경로만 직접 삭제 보호를 푼다(실제 Supabase와 같다)
+      const out = await asUser(c.uid, req.headers, async (tx) => {
+        await tx.query(`select set_config('storage.allow_delete_query', 'true', true)`);
+        return tx.query(`delete from storage.objects where bucket_id = 'attachments' and name = any($1::text[]) returning name`, [prefixes]);
+      });
       for (const r of out.rows) objects.delete(r.name);
       return json(res, 200, out.rows);
     }

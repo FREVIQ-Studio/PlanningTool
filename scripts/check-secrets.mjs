@@ -1,6 +1,6 @@
 // 빌드 전(--env)과 설치 파일·번들 생성 후(--bundle)에 비밀 키가 섞였는지 검사한다.
 //   --env    : 앱 번들에 들어갈 환경 파일(.env, .env.local, .env.production)의 VITE_ 값
-//   --bundle : dist/ 와 src-tauri/target/release/bundle/ 아래 모든 파일
+//   --bundle : dist/ 와 src-tauri/target/release/bundle/ 아래 모든 파일, 앱 exe, CLI 번들(cli/dist-sea/pt.cjs)
 // 값은 출력하지 않고 파일과 위치만 알린다.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -43,7 +43,7 @@ if (mode === '--env') {
   const cli = join(root, 'cli');
   if (existsSync(cli)) {
     for (const name of readdirSync(cli, { recursive: true })) {
-      if (/^(?:dist|node_modules)(?:[\\/]|$)/.test(name)) continue;
+      if (/^(?:dist|dist-sea|node_modules)(?:[\\/]|$)/.test(name)) continue;
       const file = join(cli, name);
       if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml|md|ps1)$/.test(name)) continue;
       checked++;
@@ -64,6 +64,9 @@ if (mode === '--env') {
   };
   dirs.forEach(walk);
   if (existsSync(exe)) files.push(exe);
+  // 앱에 들어가는 CLI(pt.exe)의 JS 본체. 공개 값(URL·publishable 키)만 있어야 한다.
+  const cliBundle = join(root, 'cli', 'dist-sea', 'pt.cjs');
+  if (existsSync(cliBundle)) files.push(cliBundle);
   for (const f of files) {
     checked++;
     // 바이너리도 latin1로 읽어 ASCII 문자열을 찾는다 (NSIS 설치 파일은 압축돼 있어 exe 본체를 따로 검사)

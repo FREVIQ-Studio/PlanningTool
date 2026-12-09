@@ -80,7 +80,8 @@ Supabase PostgREST·Auth·Storage·Edge (RLS, SECURITY DEFINER RPC, 쓰기 게�
 ### 4.1 배포 [결정 O4·O5]
 
 - `cli/`를 vite(SSR 번들)로 `cli/dist/pt.mjs` 한 파일로 만든다. 순수 JS 의존성은 번들에 넣고, 네이티브 모듈(`@napi-rs/keyring`)만 외부로 둔다.
-- 설치: 저장소에서 `npm.cmd ci; npm.cmd run cli:install`(`cli:install` = `cli:build` + `cli:link`; PowerShell 기본 실행 정책이 `npm.ps1`을 막으므로 `npm.cmd`). `cli:link`는 `npm link`를 쓰고 Windows에서는 npm이 만든 `pt.ps1`·`planningtool.ps1`을 지워 `.cmd`만 남긴다. 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`에 `planningtool.cmd`·`pt.cmd` 심을 만들고 그 폴더를 사용자 PATH에 더한다.
+- 설치(0.5.1, 팀원): 앱 설치 파일에 `bin\pt.exe`(Node SEA, `scripts/build-cli-sea.mjs`)·`keyring.node`·`planningtool.cmd`가 들어간다. NSIS 훅(`src-tauri/windows/hooks.nsh`)이 설치 때 `pt.exe __path add`로 사용자 PATH에 등록하고 제거 때 해제한다. 업데이트 중 실행 중인 `pt.exe`는 `.old`로 이름을 바꿔 비켜 둔다. 앱 설치본 `pt`는 앱의 서버 URL·publishable 키를 기본값으로 넣어 `pt auth login`만으로 로그인한다. 앱 설정 → CLI 칸이 상태(Rust `cli_info`)를 보인다.
+- 설치(개발자): 저장소에서 `npm.cmd ci; npm.cmd run cli:install`(`cli:install` = `cli:build` + `cli:link`; PowerShell 기본 실행 정책이 `npm.ps1`을 막으므로 `npm.cmd`). `cli:link`는 `npm link`를 쓰고 Windows에서는 npm이 만든 `pt.ps1`·`planningtool.ps1`을 지워 `.cmd`만 남긴다. 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`에 `planningtool.cmd`·`pt.cmd` 심을 만들고 그 폴더를 사용자 PATH에 더한다.
 - Node 22.18 이상. Windows 우선. 다른 `pt`가 PATH에 있으면 `planningtool`을 쓴다.
 
 ### 4.2 명령 체계

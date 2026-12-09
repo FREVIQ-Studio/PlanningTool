@@ -13,6 +13,7 @@ import { checkForUpdatesNow, installUpdateNow, type ManualCheckResult } from '..
 import { Button, Card } from '../components/ui/index';
 import { useAsk } from '../components/ui';
 import { OfflinePrefetchCard } from '../v040/OfflinePrefetchCard';
+import { CliSettings } from '../v050/CliSettings';
 
 export function SettingsPage() {
   return <div className="page settings-page">
@@ -23,6 +24,7 @@ export function SettingsPage() {
       <DesktopNotificationSettings />
       <InputSettings />
       <OfflinePrefetchCard />
+      <CliSettings />
     </div>
   </div>;
 }

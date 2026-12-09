@@ -6,16 +6,21 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
 import { cspFor } from './gen-csp.mjs';
 import { updaterBuildConfig } from './lib/updater.mjs';
+import { cliResources } from './lib/cli-bundle.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { VITE_SUPABASE_URL } = loadEnv(root);
 const csp = cspFor(VITE_SUPABASE_URL);
 const updater = updaterBuildConfig(JSON.parse(readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')), process.env);
 if (updater.warning) console.warn(updater.warning);
+// 앱에 넣을 CLI(pt.exe)를 먼저 만든다 (scripts/build-cli-sea.mjs)
+const sea = spawnSync(process.execPath, [join(root, 'scripts', 'build-cli-sea.mjs')], { cwd: root, stdio: 'inherit' });
+if (sea.status !== 0) { console.error('pt.exe(CLI 단일 실행 파일)를 만들지 못했습니다.'); process.exit(sea.status ?? 1); }
+const bundle = { ...(updater.bundle ?? {}), resources: cliResources(root) };
 const work = mkdtempSync(join(tmpdir(), 'planningtool-csp-'));
 try {
   const config = join(work, 'tauri.conf.json');
-  writeFileSync(config, JSON.stringify({ app: { security: { csp } }, ...(updater.bundle ? { bundle: updater.bundle } : {}) }));
+  writeFileSync(config, JSON.stringify({ app: { security: { csp } }, bundle }));
   const tauri = join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
   const result = spawnSync(process.execPath, [tauri, 'build', '--config', config, ...process.argv.slice(2)], {
     cwd: root, env: { ...process.env, PLANNINGTOOL_CSP_URL: VITE_SUPABASE_URL }, stdio: 'inherit',

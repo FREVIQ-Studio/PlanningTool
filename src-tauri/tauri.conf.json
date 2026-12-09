@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "PlanningTool",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "identifier": "com.planningtool.desktop",
   "build": {
     "beforeDevCommand": "npm run web:dev",
@@ -36,7 +36,8 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["Korean"],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   },

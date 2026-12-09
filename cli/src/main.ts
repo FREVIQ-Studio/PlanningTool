@@ -4,12 +4,25 @@ import { failure, CLI_VERSION } from './core/envelope';
 import { renderTable } from './core/output';
 import { PtError } from './core/errors';
 import { runCommand } from './run';
+import { pathCommand } from './core/winpath';
+import { keyringSelfTest } from './core/keyring';
 
 function write(text: string): Promise<void> {
   return new Promise((resolve) => { if (!process.stdout.write(text)) process.stdout.once('drain', resolve); else resolve(); });
 }
 
 export async function main(argv: string[]): Promise<number> {
+  if (argv[0] === '__path') {
+    const r = pathCommand(argv.slice(1));
+    await write(JSON.stringify(r.out) + '\n');
+    return r.exit;
+  }
+  if (argv[0] === '__selftest') {
+    // 설치본 점검: 자격 증명 저장소(keyring.node)를 실제로 열어 시험 항목을 쓰고 지운다
+    const r = keyringSelfTest();
+    await write(JSON.stringify({ cli_version: CLI_VERSION, ...r }) + '\n');
+    return r.ok ? 0 : 1;
+  }
   let parsed;
   try {
     parsed = parseArgv(argv);

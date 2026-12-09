@@ -1,0 +1,8 @@
+/* v0.5.1 설정 → CLI 칸 */
+.settings-cli-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
+.settings-cli-facts dt { color: var(--muted, inherit); }
+.settings-cli-facts dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.settings-cli-facts code, .settings-cli-cmds code { word-break: break-all; }
+.settings-cli-cmds { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.settings-cli-cmds li { display: grid; gap: 2px; }
+.settings-cli-cmds .row { align-items: center; }

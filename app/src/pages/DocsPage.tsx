@@ -14,14 +14,16 @@ import type { Discipline, DocumentRow } from '../lib/types';
 import { ancestors, childMap, loadCollapsed, saveCollapsed } from '../lib/docTree';
 import { DisciplineDot, ErrorBox, Loading, PublishBadge, VersionBadge, useRun } from '../components/ui';
 import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/index';
+import { DocCheckToggle, docCheckInfo, needsMyCheck, useDocChecks } from '../v053/docChecks';
 
 export function DocsPage() {
   const docs = useDocuments();
   const items = useItemCounts();
   const seen = useSeenMap();
-  const { canEdit, isAdmin } = useAuth();
+  const checks = useDocChecks();
+  const { canEdit, isAdmin, profile } = useAuth();
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
-  const [state, setState] = useState<'all' | 'draft' | 'changes' | 'unlinked' | 'deleted'>('all');
+  const [state, setState] = useState<'all' | 'draft' | 'changes' | 'unlinked' | 'unchecked' | 'deleted'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
   const [q, setQ] = useState('');
   const [search, setSearch] = useSearchParams();
@@ -55,7 +57,8 @@ export function DocsPage() {
     && (state === 'deleted' ? !!d.deleted_at : !d.deleted_at)
     && (state !== 'draft' || d.publish_state === 'draft')
     && (state !== 'changes' || d.publish_state === 'published_with_changes')
-    && (state !== 'unlinked' || !linked.has(d.id));
+    && (state !== 'unlinked' || !linked.has(d.id))
+    && (state !== 'unchecked' || needsMyCheck(docCheckInfo(checks.data, d.id, profile?.id)));
   const filtering = disc !== 'all' || q || state !== 'all';
 
   if (docs.isLoading) return <Loading />;
@@ -130,6 +133,7 @@ export function DocsPage() {
               {mark && <span className={`mark m-${mark}`}>{mark}</span>}
             </span>
           </td>
+          <td className="v053-check-col"><DocCheckToggle docId={d.id} title={d.title} map={checks.data} /></td>
           <td className="muted small">DOC-{d.id}</td>
           <td><PublishBadge s={d.publish_state} /></td>
           <td><VersionBadge v={d.latest_version_no} draft /></td>
@@ -148,6 +152,7 @@ export function DocsPage() {
       <div className="b-build-card-head">
         <span className="row gap"><DisciplineDot d={d.discipline} />{n ? <Folder size={14} className="b-tree-folder" aria-hidden /> : <KindIcon kind={d.kind} />}<span className="muted small">DOC-{d.id}</span></span>
         <div className="row gap">
+          <DocCheckToggle docId={d.id} title={d.title} map={checks.data} />
           {d.is_ai_author && <Badge tone="info">AI</Badge>}
           <PublishBadge s={d.publish_state} />
         </div>
@@ -202,7 +207,7 @@ export function DocsPage() {
         </select>
         <select value={state} onChange={(e) => setState(e.target.value as typeof state)}>
           <option value="all">전체</option><option value="draft">확정 전 초안</option><option value="changes">작성 중 변경 있음</option>
-          <option value="unlinked">빌드 연결 없음</option>{isAdmin && <option value="deleted">삭제된 기획서</option>}
+          <option value="unlinked">빌드 연결 없음</option>{!checks.error && <option value="unchecked">확인 안 함</option>}{isAdmin && <option value="deleted">삭제된 기획서</option>}
         </select>
       </div>
 
@@ -226,7 +231,7 @@ export function DocsPage() {
           <SortableContext items={rootDocs.map((d) => String(d.id))} strategy={verticalListSortingStrategy}>
             <div className="ui-table-wrap">
               <table className="table">
-                <thead><tr><th>제목</th><th>코드</th><th>상태</th><th>최신 확정</th><th>빌드</th><th>마지막 수정</th><th /></tr></thead>
+                <thead><tr><th>제목</th><th title="내 확인 여부 · 확인한 팀원 수">확인</th><th>코드</th><th>상태</th><th>최신 확정</th><th>빌드</th><th>마지막 수정</th><th /></tr></thead>
                 <tbody>{rows.map((d, i) => <Row key={d.id} d={d} depth={0} guides={[]} last={i === rows.length - 1} />)}</tbody>
               </table>
             </div>

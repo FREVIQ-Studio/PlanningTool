@@ -19,6 +19,7 @@ import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
 import { useRecordRecent } from '../v040/useRecent';
+import { DocCheckButton } from '../v053/docChecks';
 
 export function DocPage() {
   const { id } = useParams();
@@ -125,6 +126,7 @@ function DocumentDetail() {
           <div className="row gap wrap"><span className="muted">DOC-{d.id}</span><DisciplineBadge d={d.discipline} /><PublishBadge s={d.publish_state} /><VersionBadge v={d.latest_version_no} draft /><DocPlanBadges doc={d} /></div>
         </div>
         <div className="actions">
+          {!d.deleted_at && <DocCheckButton docId={d.id} />}
           <button onClick={copyCode}>코드 복사</button>
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}

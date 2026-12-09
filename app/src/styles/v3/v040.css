@@ -84,3 +84,7 @@ details.v040-roster ul { list-style: none; padding: 0; margin: var(--sp-2) 0 0; 
 .v040-roster-names { display: flex; flex-wrap: wrap; gap: 4px var(--sp-2); width: 100%; }
 .v040-roster-done { color: var(--ok, inherit); }
 .v040-roster-wait { color: var(--muted, inherit); }
+/* #4 댓글 썸네일 */
+button.v040-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
+button.v040-thumb.zoom img { max-width: 100%; max-height: none; cursor: zoom-out; }
+span.v040-thumb { display: inline-block; min-width: 80px; min-height: 48px; font-size: 12px; color: var(--muted, inherit); }

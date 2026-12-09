@@ -12,6 +12,7 @@ import { DesktopNotificationSettings } from '../v3/DesktopNotifier';
 import { checkForUpdatesNow, installUpdateNow, type ManualCheckResult } from '../v3/UpdateNotice';
 import { Button, Card } from '../components/ui/index';
 import { useAsk } from '../components/ui';
+import { OfflinePrefetchCard } from '../v040/OfflinePrefetchCard';
 
 export function SettingsPage() {
   return <div className="page settings-page">
@@ -21,6 +22,7 @@ export function SettingsPage() {
       <UpdateSettings />
       <DesktopNotificationSettings />
       <InputSettings />
+      <OfflinePrefetchCard />
     </div>
   </div>;
 }

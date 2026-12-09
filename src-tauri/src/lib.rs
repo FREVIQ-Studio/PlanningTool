@@ -12,6 +12,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 const SERVICE: &str = match option_env!("PLANNINGTOOL_KEYRING_SERVICE") {
@@ -216,7 +217,7 @@ fn offline_clear(app: AppHandle, user_id: String) -> Result<(), String> {
 // 다운로드 폴더에 저장하고 탐색기에서 보여 준다. 파일 이름은 안전한 글자로 바꾸고 확장자는 md/html/csv만.
 fn safe_export_name(name: &str) -> Option<String> {
     let (stem, ext) = name.rsplit_once('.')?;
-    if !matches!(ext, "md" | "html" | "csv") {
+    if !matches!(ext, "md" | "html" | "csv" | "json" | "ics") {
         return None;
     }
     let stem: String = stem
@@ -472,6 +473,43 @@ fn updater_configured(config: Option<&serde_json::Value>) -> bool {
 
 struct UpdaterEnabled(bool);
 
+/// 빠른 버그 신고 전역 단축키 (v0.4.0). 다른 앱을 쓰는 중에도 눌리므로 Ctrl 또는 Alt를 반드시 함께 쓴다.
+struct QuickBugShortcut(std::sync::Mutex<Option<Shortcut>>);
+
+fn parse_quick_bug(combo: &str) -> Result<Shortcut, String> {
+    let t = combo.trim();
+    if t.is_empty() || t.len() > 40 {
+        return Err("잘못된 단축키".into());
+    }
+    let upper = t.to_uppercase();
+    let parts: Vec<&str> = upper.split('+').map(str::trim).collect();
+    if parts.len() < 2 || !parts.iter().any(|p| matches!(*p, "CTRL" | "CONTROL" | "ALT")) {
+        return Err("전역 단축키는 Ctrl 또는 Alt와 함께 눌러야 합니다".into());
+    }
+    t.parse::<Shortcut>().map_err(|_| "이 키는 전역 단축키로 쓸 수 없습니다".to_string())
+}
+
+#[tauri::command]
+fn set_quick_bug_shortcut(app: AppHandle, state: tauri::State<'_, QuickBugShortcut>, combo: Option<String>) -> Result<(), String> {
+    let next = match combo.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(parse_quick_bug(c)?),
+        None => None,
+    };
+    let mut cur = state.0.lock().map_err(|_| "단축키 상태를 읽지 못했습니다".to_string())?;
+    if *cur == next {
+        return Ok(());
+    }
+    let gs = app.global_shortcut();
+    if let Some(old) = cur.take() {
+        let _ = gs.unregister(old);
+    }
+    if let Some(s) = next {
+        gs.register(s).map_err(|_| "다른 프로그램이 이미 쓰는 단축키입니다. 다른 키를 고르세요".to_string())?;
+        *cur = Some(s);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
     state.0
@@ -486,6 +524,15 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
+        // 전역 단축키를 누르면 창을 앞으로 가져오고 빠른 버그 신고 창을 연다
+        .plugin(tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    show_main(app);
+                    let _ = app.emit_to("main", "quick-bug", ());
+                }
+            })
+            .build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_ARG]),
@@ -516,6 +563,7 @@ pub fn run() {
                 _app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
             _app.manage(UpdaterEnabled(enabled));
+            _app.manage(QuickBugShortcut(std::sync::Mutex::new(None)));
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
             {
@@ -528,7 +576,7 @@ pub fn run() {
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
-            set_unread_badge
+            set_unread_badge, set_quick_bug_shortcut
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -537,6 +585,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_bug_shortcut_needs_modifier() {
+        assert!(parse_quick_bug("Ctrl+Alt+N").is_ok());
+        assert!(parse_quick_bug("Alt+Shift+B").is_ok());
+        assert!(parse_quick_bug("N").is_err());
+        assert!(parse_quick_bug("Shift+N").is_err());
+        assert!(parse_quick_bug("").is_err());
+        assert!(parse_quick_bug("Ctrl+Alt+NotAKey").is_err());
+    }
 
     #[test]
     fn updater_needs_pubkey() {
@@ -567,6 +625,8 @@ mod tests {
         assert_eq!(safe_export_name("Build 0.0.3 기준.md").as_deref(), Some("Build 0.0.3 기준.md"));
         assert_eq!(safe_export_name("../../x.html").as_deref(), Some("_.._x.html"));
         assert_eq!(safe_export_name("a.exe"), None);
+        assert_eq!(safe_export_name("DT_Skills v3.json").as_deref(), Some("DT_Skills v3.json"));
+        assert_eq!(safe_export_name("일정.ics").as_deref(), Some("일정.ics"));
         assert_eq!(safe_export_name(".md"), None);
     }
 

@@ -27,6 +27,7 @@ import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
 import { useRealtimeSync, useUnreadBadge } from '../lib/notificationReads';
 import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
+import { QuickBugListener } from '../v040/QuickBug';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -202,6 +203,7 @@ export function Layout() {
     </div>
     <footer className="shell-statusbar">앱 {version}{meta && hasNewerVersion(version, meta.latest_app_version) ? ` · 최신 ${meta.latest_app_version}` : ''}</footer>
     {palette && <CommandPalette onClose={() => setPalette(false)} />}
+    <QuickBugListener />
     {help && <HelpDialog onClose={() => setHelp(false)} />}
     <NavGestureListener go={navHistory.go} />
     <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}

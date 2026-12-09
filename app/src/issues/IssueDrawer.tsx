@@ -22,6 +22,8 @@ import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
 import { MarkdownView } from '../components/MarkdownView';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
+import { stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
+import { AttachmentThumbs } from '../v040/AttachmentThumbs';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -58,6 +60,10 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const [commentBody, setCommentBody] = useState('');
   const [mentionPicks, setMentionPicks] = useState<Record<string, string>>({});
   const [linkDocId, setLinkDocId] = useState('');
+  // 설명은 줄을 바꿔, 한 줄짜리 댓글 입력은 띄어 쓰고 붙인다.
+  const appendTo = (set: (f: (v: string) => string) => void, sep: string) => (md: string) => set((v) => `${v}${v && !v.endsWith(sep) ? sep : ''}${md}${sep}`);
+  const descDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setDescription, '\n'), onError: (m) => toast(m, 'err') });
+  const commentDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setCommentBody, ' '), onError: (m) => toast(m, 'err') });
 
   useEffect(() => {
     if (!issue) return;
@@ -257,9 +263,12 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         </div>
         {editingDesc ? (
           <div>
-            <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <div className={`v040-dropzone${descDrop.over ? ' v040-drop-over' : ''}`} {...descDrop.bind}>
+              <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <small className="muted">{descDrop.busy ? '이미지 올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요.'}</small>
+            </div>
             <div className="row gap" style={{ marginTop: 8 }}>
-              <Button variant="primary" onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
+              <Button variant="primary" disabled={descDrop.busy} onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
             </div>
           </div>
         ) : description ? <MarkdownView source={description} tableTools={false} /> : <p className="muted small">설명이 없습니다.</p>}
@@ -328,17 +337,19 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
                   <strong>{c.profiles?.display_name ?? '팀원'}</strong>
                   <span>{fmtDateTime(c.created_at)}</span>
                 </div>
-                <div><MentionText body={c.body} /></div>
+                <div><MentionText body={stripImageRefs(c.body)} /></div>
+                <AttachmentThumbs body={c.body} />
               </div>
             ))}
             {canParticipate && (
               <div className="row gap" style={{ marginTop: 8 }}>
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1 }} className={`v040-dropzone${commentDrop.over ? ' v040-drop-over' : ''}`} {...commentDrop.bind} title="스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요">
+                  {commentDrop.busy && <small className="muted">이미지 올리는 중…</small>}
                   <MentionInput multiline={false} label="댓글" value={commentBody} onChange={setCommentBody} members={mentionable}
                     picked={mentionPicks} onPick={setMentionPicks} placeholder="댓글 입력… (@이름으로 멘션)" maxLength={4000}
                     onSubmit={() => void addComment()} />
                 </div>
-                <Button variant="primary" disabled={!commentBody.trim()} onClick={addComment}>등록</Button>
+                <Button variant="primary" disabled={!commentBody.trim() || commentDrop.busy} onClick={addComment}>등록</Button>
               </div>
             )}
           </div>

@@ -227,6 +227,12 @@ select is(
     ,('public.list_ai_grants_admin()')
     ,('public.set_ai_grants_admin(jsonb)')
   -- end of section
+
+
+
+  -- v0.5.3
+    ,('public.set_doc_check(bigint, boolean)')
+  -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'
 );

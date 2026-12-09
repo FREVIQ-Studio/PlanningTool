@@ -41,5 +41,11 @@ export const BACKUP_TABLES = [
   // v0.5.0 CLI (app.request_receipts·app.ai_write_ticks는 일시 데이터라 백업하지 않는다)
   'public.ai_grants',
   // end of section
+
+
+
+  // v0.5.3
+  'public.doc_checks',
+  // end of section
 ];
 export const PUBLIC_TABLES = BACKUP_TABLES.filter((table) => table.startsWith('public.')).map((table) => table.slice(7));

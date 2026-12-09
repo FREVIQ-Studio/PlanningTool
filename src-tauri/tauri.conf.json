@@ -37,7 +37,8 @@
         "installMode": "currentUser",
         "languages": ["Korean"],
         "displayLanguageSelector": false,
-        "installerHooks": "windows/hooks.nsh"
+        "installerHooks": "windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico"
       }
     }
   },

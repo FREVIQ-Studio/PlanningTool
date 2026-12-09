@@ -11,7 +11,8 @@ import { fmtDateTime } from '../lib/format';
 import { editorGate } from '../lib/docView';
 import { emitAppEvent } from '../lib/events';
 import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
-import { ErrorBox, Loading, Modal, useToast } from '../components/ui';
+import { ErrorBox, Loading, Modal, useReason, useToast } from '../components/ui';
+import { useDocEditLease } from '../lib/editLease';
 import { MarkdownView } from '../components/MarkdownView';
 import { DocEditor } from '../components/DocEditor';
 import { AiRevisionNotice } from '../components/DocExtras';
@@ -66,6 +67,10 @@ function DocumentEdit() {
   const block = blockMod && blockMod !== 'failed' ? blockMod : null;
   const plainPaste = useRef(false);
   const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
+  const reason = useReason();
+  // 편집 잠금 (v0.4.0): 다른 사람이 편집 중이면 읽기 전용. 잠금을 확인할 수 없으면(이전 서버·오류) 그대로 편집한다
+  const editLease = useDocEditLease(docId, canEdit && !!doc.data && doc.data.kind !== 'canvas' && !doc.data.deleted_at);
+  const writable = editLease.held || editLease.lease.status === 'error';
   const dirty = title !== orig.title || content !== orig.content;
 
   // 처음 열 때 최신 리비전을 기준으로 잡는다
@@ -150,14 +155,14 @@ function DocumentEdit() {
       const action = editorSaveKey(e);
       if (!action) return;
       e.preventDefault();
-      if (!canEdit || base === null || saving || document.querySelector('dialog[open]')) return;
+      if (!canEdit || !writable || base === null || saving || document.querySelector('dialog[open]')) return;
       // Ctrl+S 저장, Ctrl+Shift+S 저장 후 확정 (v0.3.4)
       if (action === 'publish') { if (title.trim()) void publishRef.current(); }
       else save(base);
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [base, canEdit, saving, save, title]);
+  }, [base, canEdit, writable, saving, save, title]);
 
   const switchMode = (next: EditorMode, force = false) => {
     if (next === mode) return;
@@ -221,13 +226,18 @@ function DocumentEdit() {
           </div>
           {mode === 'markdown' && <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>}
           <label className="btn">이미지·PDF 첨부<input ref={filePick} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
-          <Button variant="primary" disabled={saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
-          <Button disabled={saving || !title.trim()} onClick={saveAndPublish} title="저장 후 확정 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+S">저장 후 확정</Button>
+          <Button variant="primary" disabled={!writable || saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
+          <Button disabled={!writable || saving || !title.trim()} onClick={saveAndPublish} title="저장 후 확정 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+S">저장 후 확정</Button>
           <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>
         </div>
       </div>
       {head.data?.ai_delegator && head.data.rev_no === base && <AiRevisionNotice doc={doc.data} revision={head.data}
         tab={head.data.version_no === null ? 'draft' : 'published'} />}
+      <LeaseBanner view={editLease.lease} dirty={dirty} onRetry={editLease.retry} onTakeOver={async () => {
+        const why = await reason('편집 권한 인수', '지금 편집 중인 사람의 잠금을 가져옵니다. 그 사람의 화면은 읽기 전용으로 바뀌고 저장하지 않은 내용은 그 PC의 임시 저장에 남습니다.', '인수 사유');
+        if (!why) return;
+        try { await editLease.takeOver(why); toast('편집 권한을 인수했습니다.'); } catch (e) { toast((e as Error).message, 'err'); }
+      }} />
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
@@ -241,7 +251,9 @@ function DocumentEdit() {
           <button className="small-btn" onClick={() => setLossy(false)}>닫기</button>
         </div>
       )}
-      <DocEditor doc={doc.data} markdown={mode === 'block' && block ? (
+      <DocEditor doc={doc.data} markdown={!writable ? (
+        <div className="editor a-markdown-editor"><div className="preview v040-readonly" aria-label="읽기 전용 미리보기"><MarkdownView source={content} tableTools={false} /></div></div>
+      ) : mode === 'block' && block ? (
         <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi}
           onChange={setContent} onUpload={upload} onPickImage={() => filePick.current?.click()}
           onSheetPaste={(truncated) => toast(truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', truncated ? 'err' : 'ok')} />
@@ -287,6 +299,22 @@ function DocumentEdit() {
       )}
     </div>
   );
+}
+
+function LeaseBanner({ view, dirty, onRetry, onTakeOver }: {
+  view: ReturnType<typeof useDocEditLease>['lease']; dirty: boolean; onRetry: () => void; onTakeOver: () => void;
+}) {
+  if (view.status === 'pending') return <div className="banner info" role="status">편집 잠금을 확인하는 중… 확인되면 편집할 수 있습니다.</div>;
+  if (view.status === 'error') return <div className="banner warn" role="status">편집 잠금을 확인하지 못했습니다. 다른 사람과 동시에 고치지 않도록 주의하세요(저장 충돌은 계속 막힙니다).</div>;
+  if (view.status === 'held') return null;
+  const who = view.holderName ?? '다른 사용자';
+  return <div className="banner warn v040-lease-banner" role="status">
+    {view.status === 'lost'
+      ? <><b>{who}</b>님이 편집 권한을 가져갔습니다. 읽기 전용으로 바뀌었습니다{dirty ? ' (내 변경은 이 PC에 임시 저장되어 있습니다)' : ''}.</>
+      : <><b>{who}</b>님이 이 기획서를 편집 중입니다{view.expiresAt ? ` (잠금 만료 ${fmtDateTime(view.expiresAt)})` : ''}. 읽기 전용으로 엽니다.</>}
+    <button className="small-btn" onClick={onRetry}>다시 시도</button>
+    <button className="small-btn" onClick={onTakeOver}>편집 권한 인수</button>
+  </div>;
 }
 
 function ConflictDialog({ conflict, docId, mine, onSaveMine, onReload, onClose }: {

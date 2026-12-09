@@ -16,6 +16,7 @@ import { Badge, Button, PillTabs } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
 import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
+import { useEditLease } from '../lib/queries/laneB';
 
 export function DocPage() {
   const { id } = useParams();
@@ -44,6 +45,8 @@ function DocumentDetail() {
       s.from('attachments').select('id, original_name, mime, size_bytes, created_at').eq('document_id', docId).order('created_at')),
   });
   const { canEdit, isAdmin, profile, offline } = useAuth();
+  const editing = useEditLease(offline ? null : docId);
+  const editor = editing.data?.is_active && editing.data.user_id !== profile?.id ? editing.data : null;
   const hasDraft = !offline && d && d.publish_state !== 'published';
   const [tab, setTab] = useState<'published' | 'draft' | 'info' | 'history'>('published');
   const selectedTab = search.get('tab') === 'draft' ? 'draft' : tab;
@@ -112,6 +115,7 @@ function DocumentDetail() {
     <div className="page a-doc-page">
       <div className="crumbs"><Link to="/docs">기획서</Link>{parent && <> › <Link to={`/docs/${parent.id}`}>{parent.title}</Link></>} › {d.title}</div>
       {d.deleted_at && <div className="banner err">삭제된 기획서입니다 ({fmtDateTime(d.deleted_at)}).</div>}
+      {editor && !d.deleted_at && <div className="banner info" role="status"><b>{editor.holder_name ?? '다른 사용자'}</b>님이 지금 이 기획서를 편집 중입니다. 편집을 열면 읽기 전용으로 보입니다.</div>}
       <div className="page-head">
         <div>
           <h1>{d.title}</h1>

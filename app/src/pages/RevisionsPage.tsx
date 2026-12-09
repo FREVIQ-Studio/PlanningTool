@@ -5,6 +5,7 @@ import { fmtBytes, fmtDateTime } from '../lib/format';
 import { ErrorBox, Loading, VersionBadge } from '../components/ui';
 import { MarkdownDiff } from '../diff/MarkdownDiff';
 import { CanvasDiff } from '../diff/CanvasDiff';
+import { ReviewPanel } from '../v040/ReviewPanel';
 
 export function RevisionsPage() {
   const { id } = useParams();
@@ -61,6 +62,7 @@ export function DiffPage() {
       <h1>{label(a.data)} ↔ {label(b.data)}</h1>
       {a.data.title !== b.data.title && <p>제목: <span className="del-inline">{a.data.title}</span> → <span className="add-inline">{b.data.title}</span></p>}
       {b.data.publish_note && <p className="small">확정 사유: {b.data.publish_note}</p>}
+      {b.data.version_no === null && !doc.data.deleted_at && <ReviewPanel doc={doc.data} revision={b.data} compact />}
       {doc.data.kind === 'canvas' ? <CanvasDiff doc={doc.data} from={a.data} to={b.data} /> : <MarkdownDiff doc={doc.data} from={a.data} to={b.data} />}
     </div>
   );

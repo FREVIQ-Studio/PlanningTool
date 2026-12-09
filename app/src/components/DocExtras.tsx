@@ -7,6 +7,7 @@ import { ErrorBox } from './ui';
 import { CommentThreads } from './laneA/CommentThreads';
 import { Acknowledgment } from './laneA/Acknowledgment';
 import '../styles/laneA/collaboration.css';
+import { ReviewPanel } from '../v040/ReviewPanel';
 
 export function AiRevisionNotice({ doc, revision, tab }: DocSlotProps) {
   const delegate = useMemberName(revision.ai_delegator);
@@ -35,6 +36,7 @@ export function DocExtras({ doc, revision, tab }: DocSlotProps) {
           {link.target_versions.some(Boolean) && <small className="muted"> · 참조 {link.target_versions.filter(Boolean).map((version) => `v${version}`).join(', ')}</small>}
         </li>)}</ul>}
     </Card>
+    {revision.version_no === null && !doc.deleted_at && <ReviewPanel doc={doc} revision={revision} />}
     {tab === 'published' && revision.version_no !== null && !doc.deleted_at && <Acknowledgment revisionId={revision.id} />}
     <CommentThreads key={revision.id} target="revision" id={revision.id} owner={revision.created_by} readOnly={Boolean(doc.deleted_at)} />
   </aside>;

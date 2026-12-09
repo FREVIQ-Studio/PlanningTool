@@ -55,7 +55,8 @@ select is(tests.try(format($$select public.admin_begin_delete_user(%L, %L, '정�
   '다른 관리자가 있으면 관리자도 삭제 가능');
 select is(tests.try(format($$select public.admin_begin_delete_user(%L, %L, '정리')$$, tests.u('admin'), tests.u('admin2'))), 'PT403',
   '삭제된 관리자는 더 이상 관리자가 아님');
-select is((select count(*)::int from public.profiles where role = 'admin' and status = 'active' and deleted_at is null), 1, '활성 관리자 1명이 남음');
+select is((select count(*)::int from public.profiles where id in (tests.u('admin'), tests.u('admin2')) and role = 'admin' and status = 'active' and deleted_at is null), 1,
+  '두 관리자 중 활성 관리자 1명이 남음 (원격 DB의 기존 관리자는 세지 않음)');
 
 -- ── 기획서 담당자·마감일 ──
 select tests.put('ed3', tests.create_user('ed3_v3', 'editor')::text);
@@ -96,8 +97,8 @@ select is(tests.try_as(tests.u('vw2'), format($$select public.update_calendar_ev
   '뷰어는 남의 일정 변경 불가');
 select is(tests.try_as(tests.u('ed3'), format($$select public.update_calendar_event(%s, '{"title":"플레이테스트 2차","end_date":"2026-12-17"}'::jsonb)$$, tests.id('ev'))), 'ok',
   'editor는 일정 변경');
-select is(tests.val_as(tests.u('vw2'), $$select jsonb_agg(x->>'kind' order by x->>'kind')::text from jsonb_array_elements(public.get_calendar('2026-12-01', '2026-12-31')) x$$),
-  '["build", "doc_due", "event"]', '캘린더는 빌드 기간·기획서 마감·일정을 함께 보여 줌');
+select ok(tests.val_as(tests.u('vw2'), $$select (array_agg(distinct x->>'kind') @> array['build', 'doc_due', 'event'])::text from jsonb_array_elements(public.get_calendar('2026-12-01', '2026-12-31')) x$$)::boolean,
+  '캘린더는 빌드 기간·기획서 마감·일정을 함께 보여 줌 (원격 DB의 기존 빌드도 함께 보일 수 있음)');
 select tests.val_as(tests.u('ed3'), $$select public.create_issue('{"title":"마감 이슈","due_date":"2026-12-18"}'::jsonb)$$);
 select is(tests.val_as(tests.u('vw2'), $$select count(*)::text from jsonb_array_elements(public.get_calendar('2026-12-18', '2026-12-18')) x where x->>'kind' = 'issue_due'$$),
   '1', '이슈 마감도 표시');

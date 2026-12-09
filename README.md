@@ -157,14 +157,21 @@ https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.js
    ```
    개인 키(`planningtool.key`)와 비밀번호는 비밀번호 관리자 등 저장소 밖에 보관하고, 따로 백업해 둔다. 키를 잃어버리면 기존 설치본에 업데이트를 보낼 수 없어서 수동 설치로 되돌아간다.
 2. **공개 키 넣기**: `planningtool.key.pub`의 내용을 `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`에 넣고 커밋한다. 공개 키는 공개해도 된다.
-3. **빌드**: 같은 PowerShell 7 창에서 개인 키와 비밀번호를 환경 변수로 넣고 빌드한다. 비밀번호를 명령줄 인자로 넘기지 않는다.
+3. **키 비밀번호 등록 (오너, 한 번)**: 빌드할 PC의 Windows 자격 증명 관리자에 비밀번호를 넣는다. 값은 화면과 명령 기록에 남지 않는다.
    ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:USERPROFILE\.tauri\planningtool.key"
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host -AsSecureString "서명 키 비밀번호" | ConvertFrom-SecureString -AsPlainText
-   npm run build
-   npm run release:latest-json -- --notes "0.3.0 변경 요약"
+   $signSecure = Read-Host '서명 키 비밀번호' -AsSecureString
+   $signPlain = [Net.NetworkCredential]::new('', $signSecure).Password
+   try {
+     $signPlain | node --input-type=module -e 'import { readFileSync } from "node:fs"; import { Entry } from "@napi-rs/keyring"; new Entry("planningtool-updater","signing").setPassword(readFileSync(0,"utf8").replace(/\r?\n$/,""));'
+   } finally {
+     Remove-Variable signPlain, signSecure
+   }
    ```
-4. **릴리스**: `src-tauri\target\release\bundle\nsis\`에 있는 다음 세 파일을 GitHub Release `v<버전>`에 올린다.
+4. **빌드**: `npm run release:build -- --check`로 키 파일, 비밀번호, 공개 키 일치를 확인한 뒤 빌드한다. 스크립트가 키를 빌드 프로세스에만 넘긴다.
+   ```powershell
+   npm run release:build -- --notes "0.3.0 변경 요약"
+   ```
+5. **릴리스**: `src-tauri\target\release\bundle\nsis\`에 있는 다음 세 파일을 GitHub Release `v<버전>`에 올린다.
    - `PlanningTool_<버전>_x64-setup.exe`
    - `PlanningTool_<버전>_x64-setup.exe.sig`
    - `latest.json`

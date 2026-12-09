@@ -1,6 +1,6 @@
 {
   "name": "planning-tool",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "팀 공용 기획툴 — 빌드 버전별 기획서 배정·확정 버전 고정·이관 관리 (Tauri 2 + React + Supabase)",
   "type": "module",
@@ -23,7 +23,8 @@
     "seed:dev": "node scripts/seed-dev.mjs",
     "backup:migrate": "node scripts/backup-migrate.mjs",
     "measure:usage": "node scripts/measure-usage.mjs",
-    "release:latest-json": "node scripts/release-latest-json.mjs"
+    "release:latest-json": "node scripts/release-latest-json.mjs",
+    "release:build": "node scripts/build-release.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

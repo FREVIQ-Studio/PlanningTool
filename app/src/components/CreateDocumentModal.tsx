@@ -109,7 +109,7 @@ export function CreateDocumentModal({ parent, onClose }: { parent: DocumentRow |
           <label className="field">직군<select value={discipline} onChange={(event) => setDiscipline(event.target.value as Discipline)}>
             {disciplineChoices(discipline).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          <button type="submit" hidden />
+          <button type="submit" hidden style={{ display: 'none' }} />
           <p className="muted small v3-tpl-note"><PenLine size={13} aria-hidden /> 만든 뒤 바로 편집 화면이 열립니다.</p>
         </form>
       </aside>

@@ -28,6 +28,7 @@ import { useDisciplineSync } from '../v3/disciplines';
 import { useRealtimeSync, useUnreadBadge } from '../lib/notificationReads';
 import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
 import { QuickBugListener } from '../v040/QuickBug';
+import { CliLoginApproval } from '../v050/CliLoginApproval';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -179,6 +180,7 @@ export function Layout() {
     <div className="shell-warnings">
       <UpdateNotice />
       <DesktopNotifier />
+      <CliLoginApproval />
       {(offline || offlineSince !== null) && <div className="banner warn" role="status">
         {offlineSince ? `오프라인 · ${fmtDateTime(new Date(offlineSince).toISOString())} 기준` : '오프라인 · 인터넷 연결을 확인하세요.'}
         <span>저장된 자료를 읽을 수 있습니다. 인터넷 연결이 정상이라면 서버 상태를 확인하세요.</span>

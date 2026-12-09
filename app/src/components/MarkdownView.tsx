@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { renderMarkdown } from '../lib/markdown';
 import { supabase } from '../lib/supabase';
@@ -7,6 +7,7 @@ import { parseShareCode, targetPath } from '../lib/shareCode';
 import { htmlTableToRows, rowsToCsv } from '../lib/tables';
 import { useAuth } from '../auth/AuthProvider';
 import { useToast } from './ui';
+import { HtmlPreview } from './HtmlPreview';
 import type { ShareTarget } from '../lib/shareCode';
 
 export const embedRenderers: Array<{
@@ -37,6 +38,7 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
   const uid = profile?.id ?? '';
   const nav = useNavigate();
   const toast = useToast();
+  const [preview, setPreview] = useState<{ attId: string; name: string; html: string } | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -94,6 +96,11 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
     e.preventDefault();
     if (a.dataset.attId) {
       const blob = await loadAttachment(uid, a.dataset.attId);
+      // HTML 첨부는 내려받기 대신 샌드박스 미리보기로 연다 (v0.5.0)
+      if (blob?.type === 'text/html') {
+        setPreview({ attId: a.dataset.attId, name: a.textContent || 'attachment.html', html: await blob.text() });
+        return;
+      }
       if (blob) {
         const u = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -120,5 +127,8 @@ export function MarkdownView({ source, tableTools = true }: { source: string; ta
     toast('https 링크만 열 수 있습니다.', 'err');
   };
 
-  return <div className="markdown" ref={ref} onClick={onClick} />;
+  return <>
+    <div className="markdown" ref={ref} onClick={onClick} />
+    {preview && <HtmlPreview {...preview} onClose={() => setPreview(null)} />}
+  </>;
 }

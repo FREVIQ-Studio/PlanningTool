@@ -8,6 +8,14 @@
 - 서버: Supabase Free (Postgres + Auth + Storage). 모든 규칙은 DB(RLS·RPC·트리거)가 보장한다.
 - 설계: [1차](docs/DESIGN.md) · [2차](docs/DESIGN-v2.md) · [v0.3](docs/DESIGN-v3.md) · [화면](docs/screenshots/)
 
+## 0.5.0에서 추가된 기능
+
+- **AI용 CLI·MCP (`pt`)**: 기획서·캔버스·표·빌드·이슈·검토·댓글·일정·검색·첨부·관리까지 앱의 모든 기능을 175개 명령으로 다룹니다. 출력은 기계가 읽는 JSON 봉투, 종료 코드 0–11, 중복 실행 방지 요청 ID, 3방향 병합, 블록 단위 패치를 지원합니다. [설치와 로그인](#ai용-cli-pt)
+- **앱 승인 로그인**: 터미널의 `pt auth login`을 앱에서 페어링 코드로 승인합니다.
+- **AI 능력 관리**: 관리자가 AI 계정의 능력을 항목별로 회수·복구합니다. 이력에 AI 표시와 작업 경로(CLI·MCP·에이전트)가 보입니다. 멘션 자동완성에 AI 계정이 나옵니다(멘션된 AI만 알림).
+- **HTML 첨부**: 기획서·이슈·댓글에 .html/.htm을 첨부합니다. 앱은 스크립트와 외부 연결을 막은 분리된 미리보기로 열고, 사용자가 누를 때만 스크립트를 실행합니다. 다운로드와 외부 브라우저 열기를 지원합니다.
+- AI 편집 브리지(`tools/ai-bridge`)는 CLI로 대체되어 삭제했습니다.
+
 ## 0.4.0에서 추가된 기능
 
 - **내 할 일·검토함**: 담당 기획서·내 이슈·검토 요청·열람 확인·답할 질문을 마감순으로 한 화면에 모았습니다.
@@ -53,7 +61,8 @@
 | `src-tauri/` | 데스크톱 셸 (키링 세션 저장, 첨부 캐시, 딥링크, 단일 인스턴스) |
 | `supabase/migrations/` | DB 스키마·RLS·RPC·트리거·Storage 정책 (유일한 원천) |
 | `supabase/tests/` | pgTAP 테스트 |
-| `supabase/functions/admin-reset-password/` | 관리자 비밀번호 재설정 Edge Function |
+| `supabase/functions/` | Edge Function: 비밀번호 재설정, 계정 삭제, CLI 앱 승인 로그인(`cli-login-link`) |
+| `cli/` | AI용 CLI·MCP (`pt`). [사용 규칙](cli/AGENTS.md) |
 | `scripts/` | 마이그레이션 배포, DB 테스트, 시드, 백업·복구, 비밀 키 검사, 화면 캡처 |
 
 ## 2. 개발 환경 준비
@@ -95,6 +104,7 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
    npx supabase login                       # 브라우저에서 Supabase 계정으로 로그인 (액세스 토큰 발급)
    npx supabase functions deploy admin-reset-password --project-ref <SUPABASE_PROJECT_REF>
    npx supabase functions deploy admin-delete-user --project-ref <SUPABASE_PROJECT_REF>
+   npx supabase functions deploy cli-login-link --project-ref <SUPABASE_PROJECT_REF>   # 0.5.0 CLI 앱 승인 로그인
    ```
    service 키는 Supabase가 함수 실행 환경에 자동으로 넣는다. 저장소·앱·PC에 service 키를 두지 않는다.
 
@@ -134,8 +144,9 @@ npm run dev                      # 데스크톱 앱 실행 (처음은 Rust 컴�
 | `npm run test:db` | pgTAP을 **원격 개발 DB**에서 실행. 파일마다 BEGIN…ROLLBACK이라 데이터가 남지 않는다 |
 | `npm run test:db:lite` | 같은 테스트를 PGlite(내장 Postgres)로 오프라인 실행. 접속 정보 불필요 |
 | `npm run test:concurrency` | 연결 2개 동시 쓰기 (직렬화·교착 없음). 커밋하지 않는다 |
-| `npm test` | 앱 단위 테스트 (마크다운 XSS 차단, 공유 코드, 비밀 키 탐지) |
-| `npm run check-secrets` | `.env*`의 VITE_ 값에 secret/service_role 키가 섞였는지 검사 |
+| `npm test` | 앱·CLI 단위 테스트, CLI e2e·권한 행렬(PGlite 위 PostgREST 흉내 서버, 실제 마이그레이션) |
+| `npm run cli:test` | CLI를 새로 빌드하고 CLI 테스트만 실행 |
+| `npm run check-secrets` | `.env*`의 VITE_ 값과 `cli/` 소스에 secret/service_role 키·관리자 자격 증명이 섞였는지 검사 |
 | `node scripts/compat-v2-http.mjs` | 원격 개발 서버가 v0.2 앱 요청(조회와 무변경 저장)을 그대로 받는지 확인 |
 | `node scripts/screenshots-v3.mjs` | v0.3 화면과 반응형(960×600, 2560×1440) 캡처. `npm run web:dev`를 먼저 실행한다 |
 
@@ -254,9 +265,31 @@ try {
 - DB 연결 설정은 운영 PC에서만 관리한다. 백업 암호는 Windows 자격 증명 관리자에 별도로 등록한다.
 - 앱의 로그인 세션은 Windows 자격 증명 관리자에 저장된다 (항목 이름 `PlanningTool`). 로그아웃하면 지워지고, 그 사용자의 첨부 캐시도 지워진다.
 
-### AI 편집 브리지
+### AI용 CLI (`pt`)
 
-AI 계정은 일반 가입 흐름에서 신청한 뒤 관리자가 **AI 초안 작성자**로 승인하고 활성 작성자나 관리자를 위임자로 지정합니다. Windows에서 저장소를 체크아웃하고 `npm ci`를 실행한 뒤 `node tools/ai-bridge/cli.mjs login --url <프로젝트 URL> --key <공개 키>`로 로그인합니다. `claude mcp add` 또는 `codex mcp add`로 `tools/ai-bridge/mcp.mjs`의 절대 경로를 등록합니다. [AI 브리지 등록 명령과 사용법](tools/ai-bridge/README.md)
+사람과 AI 에이전트(Claude Code, Codex 등)가 앱의 모든 기능을 명령줄과 MCP로 다룹니다. 설계: [DESIGN-ai-cli](docs/DESIGN-ai-cli.md) · 에이전트 규칙: [cli/AGENTS.md](cli/AGENTS.md)
+
+**설치** (Windows, Node 22.18 이상)
+
+```powershell
+git clone https://github.com/FREVIQ-Studio/PlanningTool.git; cd PlanningTool
+npm ci
+npm run cli:build
+npm run cli:link        # npm link, 실패하면 %LOCALAPPDATA%\PlanningTool\bin에 pt.cmd 심
+pt version
+```
+
+**로그인**
+
+- 기본은 **앱 승인**입니다. 기획툴 앱에 로그인한 상태에서 `pt auth login --url https://<ref>.supabase.co --key <공개 키>`를 실행하면 앱에 승인 창이 뜹니다. 터미널과 앱에 보이는 **페어링 코드가 같을 때만 허용**하세요(60초, 이 컴퓨터 127.0.0.1로만 전달).
+- 앱이 없거나 비대화형이면 비밀번호: `pt auth login --url … --key … --email <이메일> --password-stdin`.
+- 토큰은 Windows 자격 증명 관리자(`planningtool-cli`)에 저장되고 설정 파일에는 URL·공개 키만 남습니다. `pt auth logout`으로 지웁니다.
+
+**AI 계정**: 가입 후 관리자가 **AI 초안 작성자**로 승인하고 위임자(활성 작성자·관리자)를 지정합니다. 능력은 기본으로 모두 허용되며 관리자가 사용자 관리 > **AI 능력**(또는 `pt admin ai-caps set`)에서 회수합니다. AI의 모든 작업은 이력에 AI 표시와 경로(CLI·MCP·에이전트)로 남습니다. 확정·삭제 같은 위험 명령과 관리 명령은 `--yes`가 있어야 실행됩니다.
+
+**MCP 등록**: `claude mcp add planningtool --scope user -- node C:\경로\PlanningTool\cli\bin\pt.mjs mcp serve` (도구: `pt_describe`, `pt_query`, `pt_mutate`, `pt_danger`, `pt_admin`).
+
+명령 전체: `pt help` · 기계용: `pt help --json`.
 
 ## 7. 문제 해결
 

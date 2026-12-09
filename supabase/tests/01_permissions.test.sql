@@ -16,7 +16,7 @@ select is(
 
 select is(
   array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig collate "C"),
-  array['app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.like_prefix(text)', 'app.my_role()', 'app.read_usage_level()', 'app.title_rank(text, text)', 'app.valid_attachment_path(text)', 'app.valid_issue_attachment_path(text)'],
+  array['app.ai_upload_allowed()', 'app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.like_prefix(text)', 'app.my_role()', 'app.read_usage_level()', 'app.title_rank(text, text)', 'app.valid_attachment_path(text)', 'app.valid_issue_attachment_path(text)'],
   'authenticated가 실행할 수 있는 app 함수는 RLS·검색·사용량 조회용'
 );
 
@@ -218,6 +218,14 @@ select is(
     ,('public.search_v2(text, jsonb)')
     ,('public.add_issue_dependency(bigint, bigint)')
     ,('public.remove_issue_dependency(bigint, bigint)')
+  -- end of section
+
+
+
+  -- v0.5.0 CLI
+    ,('public.get_my_caps()')
+    ,('public.list_ai_grants_admin()')
+    ,('public.set_ai_grants_admin(jsonb)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

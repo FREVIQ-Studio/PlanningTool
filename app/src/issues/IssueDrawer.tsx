@@ -45,7 +45,8 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const items = useBuildItems(issueQ.data?.build_id);
   const docs = useDocuments();
   const members = useMembers();
-  const mentionable = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
+  // v0.5.0: AI도 멘션할 수 있다(멘션된 AI만 알림을 받는다)
+  const mentionable = (members.data ?? []).filter((m) => m.status === 'active');
   const run = useRun();
   const confirmDelete = useConfirmDelete();
   const toast = useToast();
@@ -268,7 +269,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
           <div>
             <div className={`v040-dropzone${descDrop.over ? ' v040-drop-over' : ''}`} {...descDrop.bind}>
               <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
-              <small className="muted">{descDrop.busy ? '이미지 올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요.'}</small>
+              <small className="muted">{descDrop.busy ? '이미지 올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요. HTML 파일도 끌어 놓을 수 있습니다.'}</small>
             </div>
             <div className="row gap" style={{ marginTop: 8 }}>
               <Button variant="primary" disabled={descDrop.busy} onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
@@ -348,7 +349,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
             ))}
             {canParticipate && (
               <div className="row gap" style={{ marginTop: 8 }}>
-                <div style={{ flex: 1 }} className={`v040-dropzone${commentDrop.over ? ' v040-drop-over' : ''}`} {...commentDrop.bind} title="스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요">
+                <div style={{ flex: 1 }} className={`v040-dropzone${commentDrop.over ? ' v040-drop-over' : ''}`} {...commentDrop.bind} title="스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요. HTML 파일도 끌어 놓을 수 있습니다.">
                   {commentDrop.busy && <small className="muted">이미지 올리는 중…</small>}
                   <MentionInput multiline={false} label="댓글" value={commentBody} onChange={setCommentBody} members={mentionable}
                     picked={mentionPicks} onPick={setMentionPicks} placeholder="댓글 입력… (@이름으로 멘션)" maxLength={4000}

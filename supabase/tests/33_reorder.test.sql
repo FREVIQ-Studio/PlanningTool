@@ -6,6 +6,8 @@ select tests.put('ed', tests.create_user('ed_r', 'editor')::text);
 select tests.put('vw', tests.create_user('vw_r', 'viewer')::text);
 select tests.put('ai', tests.create_user('ai_r', 'viewer', 'pending')::text);
 select tests.try_as(tests.u('admin'), format('select public.approve_user_v2(%L)', jsonb_build_object('user_id', tests.u('ai'), 'role', 'ai_drafter', 'delegate_of', tests.u('ed'))));
+-- v0.5.0: 이 파일은 능력이 없는 AI의 거부를 검사한다(능력 부여 동작은 5x_cli 테스트).
+delete from public.ai_grants where ai_user = tests.u('ai') and capability <> 'doc.write';
 
 select tests.put('b1', tests.val_as(tests.u('ed'), $$select public.create_build('30.0.1', '정렬 테스트')$$));
 select tests.put('c1', tests.val_as(tests.u('ed'), format($$select public.create_category(%s, '카테1')$$, tests.id('b1'))));

@@ -72,7 +72,7 @@ export function IssueCreateDialog({
     }), '이슈를 만들었습니다.');
     if (id && shots.length) {
       // 이슈를 먼저 만든 뒤 스크린샷을 올리고 설명 끝에 붙인다. 실패해도 이슈는 남는다.
-      await run(() => appendImagesToNewIssue(id, shots, description), `스크린샷 ${shots.length}개를 붙였습니다.`);
+      await run(() => appendImagesToNewIssue(id, shots, description), `첨부 ${shots.length}개를 붙였습니다.`);
     }
     setSaving(false);
     if (id) {
@@ -144,10 +144,10 @@ export function IssueCreateDialog({
           <div className="banner warn">뷰어는 백로그 또는 특정 항목 아래에만 이슈를 만들 수 있습니다. 항목을 선택하거나 백로그로 변경하세요.</div>
         )}
         <label className={`field v040-dropzone${drop.over ? ' v040-drop-over' : ''}`} {...drop.bind}><span>설명 (마크다운, 16KiB 이하)</span>
-          <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="재현 방법, 요구사항, 참고 링크 등 · 스크린샷은 Ctrl+V 또는 끌어 놓기" />
+          <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="재현 방법, 요구사항, 참고 링크 등 · 스크린샷은 Ctrl+V 또는 끌어 놓기, HTML 파일은 끌어 놓기" />
         </label>
         {shots.length > 0 && <div className="row gap wrap small">
-          <span className="muted">만들면 붙일 스크린샷:</span>
+          <span className="muted">만들면 붙일 첨부:</span>
           {shots.map((f, k) => <span key={k} className="badge">{f.name || `스크린샷 ${k + 1}`} <button type="button" className="link" aria-label="빼기" onClick={() => setShots((s) => s.filter((_, j) => j !== k))}>×</button></span>)}
         </div>}
         <button type="submit" hidden />

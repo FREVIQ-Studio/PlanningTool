@@ -197,6 +197,8 @@ app.password_resets(id uuid pk, user_id, state 'pending'|'applied'|'failed'|'don
 
 ## 4. AI 편집
 
+> **0.5.0 변경**: 이 장의 `tools/ai-bridge`는 삭제되고 `cli/`의 AI용 CLI·MCP(`pt`)로 대체됐다. 현재 설계는 [DESIGN-ai-cli](DESIGN-ai-cli.md)를 따른다. 아래는 0.2–0.4의 기록으로 남긴다.
+
 ### 4.1 구조 [결정]
 
 ```

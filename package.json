@@ -1,6 +1,6 @@
 {
   "name": "planning-tool",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "팀 공용 기획툴 — 빌드 버전별 기획서 배정·확정 버전 고정·이관 관리 (Tauri 2 + React + Supabase)",
   "type": "module",
@@ -15,7 +15,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "test:db": "node scripts/db-test.mjs --remote",
-    "test:db:lite": "node scripts/db-test.mjs --lite",
+    "test:db:lite": "node scripts/gen-gate-wrappers.mjs --check && node scripts/db-test.mjs --lite",
     "test:concurrency": "node scripts/concurrency-test.mjs",
     "check-secrets": "node scripts/check-secrets.mjs --env",
     "backup": "node scripts/backup.mjs",
@@ -24,7 +24,10 @@
     "backup:migrate": "node scripts/backup-migrate.mjs",
     "measure:usage": "node scripts/measure-usage.mjs",
     "release:latest-json": "node scripts/release-latest-json.mjs",
-    "release:build": "node scripts/build-release.mjs"
+    "release:build": "node scripts/build-release.mjs",
+    "cli:build": "vite build -c cli/vite.config.ts",
+    "cli:link": "node scripts/cli-link.mjs",
+    "cli:test": "npm run cli:build && vitest run cli/test"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

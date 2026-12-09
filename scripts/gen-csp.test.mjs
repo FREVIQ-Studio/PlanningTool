@@ -6,6 +6,8 @@ describe('Tauri CSP', () => {
     expect(baseConfig.app.security.csp).toContain("connect-src 'self' ipc: http://ipc.localhost;");
     expect(baseConfig.app.security.csp).toContain("font-src 'self';");
     expect(baseConfig.app.security.csp).not.toMatch(/\*\.supabase|wss:/);
+    // v0.5.0 HTML 미리보기: 별도 출처 하나만 iframe으로 허용한다
+    expect(baseConfig.app.security.csp).toContain('frame-src http://ptpreview.localhost ptpreview:;');
   });
   it('정확한 프로젝트 한 곳만 추가한다', () => {
     expect(cspFor('https://example.supabase.co/')).toContain("connect-src 'self' ipc: http://ipc.localhost https://example.supabase.co wss://example.supabase.co;");

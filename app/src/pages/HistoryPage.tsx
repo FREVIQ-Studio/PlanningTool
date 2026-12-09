@@ -5,6 +5,7 @@ import { fmtDateTime } from '../lib/format';
 import type { ChangeLogRow } from '../lib/types';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Badge, Button, Card, DataTable } from '../components/ui/index';
+import { viaLabel } from '../v050/via';
 
 const ACTION: Record<string, string> = {
   create: '생성', update: '수정', delete: '삭제', restore: '복원', move: '이동', status: '상태 변경',
@@ -13,7 +14,7 @@ const ACTION: Record<string, string> = {
   save_revision: '저장', publish: '확정', approve_user: '승인', set_role: '역할 변경', set_status: '계정 상태',
   reset_password: '비밀번호 재설정', app_meta: '운영 설정', signup_code: '가입 코드',
   ack: '열람 확인', purge_orphans: '고아 첨부 정리', comment: '댓글', comment_resolve: '질문 상태',
-  comment_delete: '댓글 삭제', set_delegate: 'AI 위임자 변경',
+  comment_delete: '댓글 삭제', set_delegate: 'AI 위임자 변경', cli_login: 'CLI 로그인 승인', set_ai_grants: 'AI 능력 변경',
 };
 
 function entityLink(r: ChangeLogRow): string | null {
@@ -50,7 +51,9 @@ function ChangeBadge({ row }: { row: ChangeLogRow }) {
   const ai = row.by_ai === true || row.data?.by_ai === true;
   const tone = ai ? 'info' : ['publish', 'complete'].includes(row.action) ? 'ok' :
     ['create', 'save_revision'].includes(row.action) ? 'warn' : ['delete', 'comment_delete'].includes(row.action) ? 'danger' : 'neutral';
-  return <Badge tone={tone}>{ai && 'AI · '}{row.action === 'ack' && row.data?.requested ? '확인 요청' : ACTION[row.action] ?? row.action}</Badge>;
+  const via = viaLabel(row.data);
+  return <><Badge tone={tone}>{ai && 'AI · '}{row.action === 'ack' && row.data?.requested ? '확인 요청' : ACTION[row.action] ?? row.action}</Badge>
+    {via && <small className="muted via-label" title="작업 경로"> {via}</small>}</>;
 }
 
 export function HistoryPage() {

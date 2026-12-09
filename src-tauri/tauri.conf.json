@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "PlanningTool",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "com.planningtool.desktop",
   "build": {
     "beforeDevCommand": "npm run web:dev",
@@ -42,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIyNUI2RTdDQTJDMjU2QzcKUldUSFZzS2lmRzViSWlkYS9oYkVRYWVtd3RlRGNsWGJhS3A2aDZHTmRVOFI4UE40QlFjeDhtc3AK",
       "endpoints": ["https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     },

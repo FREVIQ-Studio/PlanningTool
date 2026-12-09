@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
+import { useUnsavedGuard } from '../lib/unsaved';
 import { DiffView } from '../diff/MarkdownDiff';
 import { useAuth } from '../auth/AuthProvider';
 import { useDocument, useRefresh, useRevision } from '../lib/queries';
@@ -100,6 +101,7 @@ function DocumentEdit() {
   }, [title, content, draftKey, dirty]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saving && currentLocation.pathname !== nextLocation.pathname);
+  useUnsavedGuard(dirty, `기획서 '${title || '제목 없음'}'`);
 
   const save = useCallback(async (baseRev: number, opts?: { afterConflict?: boolean }) => {
     setSaving(true);

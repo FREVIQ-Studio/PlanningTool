@@ -1,9 +1,13 @@
 // v0.3 업데이트 자동 알림: 시작할 때와 6시간마다 GitHub Releases의 latest.json을 확인한다(Tauri updater).
+// v0.3.2: 새 버전이면 앱 안 배너와 함께 Windows 알림을 버전마다 한 번 띄우고, 저장하지 않은 편집이 있으면 설치 전에 경고한다.
 // 설치 파일 서명은 updater가 공개 키로 검증한다. 토큰이나 비밀 값은 쓰지 않는다(공개 저장소).
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../lib/native';
+import { unsavedEdits } from '../lib/unsaved';
+import { useAsk } from '../components/ui';
+import { showDesktopToast } from './desktopNotify';
 import { Button, IconButton } from '../components/ui/index';
 
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -49,22 +53,39 @@ export const tauriUpdater: UpdaterApi = {
   },
 };
 
+// 같은 버전 알림은 이 PC에서 한 번만
+const TOASTED_KEY = 'pt-update-toasted';
+export async function notifyUpdate(version: string): Promise<void> {
+  try { if (localStorage.getItem(TOASTED_KEY) === version) return; localStorage.setItem(TOASTED_KEY, version); } catch { /* 저장 못 해도 알림은 띄움 */ }
+  await showDesktopToast({ title: `기획툴 새 버전 ${version}`, body: '앱 위쪽의 "지금 업데이트"를 누르면 설치하고 다시 시작합니다.', path: '' }).catch(() => {});
+}
+
 type State =
   | { kind: 'idle' }
   | { kind: 'available'; update: AvailableUpdate }
   | { kind: 'installing'; update: AvailableUpdate; percent: number | null }
   | { kind: 'error'; message: string };
 
-export function UpdateNotice({ api = tauriUpdater }: { api?: UpdaterApi }) {
+export function UpdateNotice({ api = tauriUpdater, notify = notifyUpdate, pending = unsavedEdits, confirm }: {
+  api?: UpdaterApi;
+  notify?: (version: string) => void | Promise<void>;
+  pending?: () => string[];
+  confirm?: (message: string) => Promise<boolean>;
+}) {
+  const ask = useAsk();
+  const confirmInstall = confirm ?? (async (message: string) => !!await ask({ title: '저장하지 않은 편집', message, confirm: '업데이트', danger: true }));
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   const checkNow = useCallback(async () => {
     try {
       const update = await api.check();
-      if (update) setState((prev) => prev.kind === 'installing' ? prev : { kind: 'available', update });
+      if (update) {
+        setState((prev) => prev.kind === 'installing' ? prev : { kind: 'available', update });
+        void notify(update.version);
+      }
     } catch { /* 네트워크 오류·릴리스 없음은 조용히 다음 확인을 기다린다 */ }
-  }, [api]);
+  }, [api, notify]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -78,6 +99,8 @@ export function UpdateNotice({ api = tauriUpdater }: { api?: UpdaterApi }) {
   }, [api, checkNow]);
 
   const install = async (update: AvailableUpdate) => {
+    const edits = pending();
+    if (edits.length && !await confirmInstall(`저장하지 않은 편집이 있습니다: ${edits.join(', ')}. 업데이트하면 앱이 다시 시작되어 저장하지 않은 내용을 잃을 수 있습니다. 먼저 저장하려면 취소하세요.`)) return;
     setState({ kind: 'installing', update, percent: null });
     try {
       await update.install((done, total) => setState({ kind: 'installing', update, percent: total ? Math.round((done / total) * 100) : null }));

@@ -84,12 +84,12 @@ export function validateServer(url: string, key: string): { url: string; key: st
     throw usage('서버 주소는 https://<ref>.supabase.co 형태의 원본 URL이어야 합니다.');
   }
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) && !isAnonJwt(key) && !(local && allowLocalhost() && /^[A-Za-z0-9._-]{8,}$/.test(key))) {
-    throw usage('Supabase publishable 키(sb_publishable_… 또는 이전 anon 키)를 넣으세요. secret·service_role 키는 쓰지 않습니다.');
+    throw usage('Supabase publishable 키(sb_publishable_… 또는 이전 anon 키)를 넣으세요. secret·관리자 키는 쓰지 않습니다.');
   }
   return { url: u.origin, key };
 }
 
-// 이전 형식 공개 키(anon JWT). 앱이 이 형식을 쓰는 팀이 있다. role이 anon일 때만 받는다(service_role 거절).
+// 이전 형식 공개 키(anon JWT). 앱이 이 형식을 쓰는 팀이 있다. role이 anon일 때만 받는다(관리자 키 거절).
 export function isAnonJwt(key: string): boolean {
   const m = /^eyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/.exec(key);
   if (!m) return false;

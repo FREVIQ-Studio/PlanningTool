@@ -47,7 +47,8 @@ async function restore() {
         (select count(*) from public.documents) + (select count(*) from public.profiles) as n`);
     if (Number(n)) throw new Error('대상 DB에 데이터가 있습니다. 빈 프로젝트에만 복구합니다.');
     await db.query('set local session_replication_role = replica');
-    await db.query('delete from public.app_meta; delete from public.app_settings;');
+    // 마이그레이션이 넣은 기본 행(앱 설정, v0.3 기본 템플릿·직군)은 백업 값으로 바꾼다.
+    await db.query('delete from public.app_meta; delete from public.app_settings; delete from public.doc_templates; delete from public.discipline_settings;');
     for (const qualified of ['auth.users', 'auth.identities', ...BACKUP_TABLES]) {
       const [schema, table] = qualified.split('.');
       await insertRows(db, qualified, dump[schema]?.[table]);

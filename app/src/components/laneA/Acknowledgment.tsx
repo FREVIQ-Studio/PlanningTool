@@ -3,6 +3,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { rpc } from '../../lib/api';
 import { useRefresh } from '../../lib/queries';
 import { useAcknowledgment } from '../../lib/queries/laneA';
+import { AckRoster } from '../../v040/AckRoster';
 import { ErrorBox, useRun } from '../ui';
 import { Badge, Button, Card } from '../ui/index';
 
@@ -34,6 +35,7 @@ export function Acknowledgment({ itemId = null, revisionId }: { itemId?: number 
         {canParticipate && !state.data.mine && <Button variant="primary" disabled={busy} onClick={() => void perform(false)}>읽었어요</Button>}
         {canEdit && itemId && <Button disabled={busy} onClick={() => void perform(true)}>확인 요청</Button>}
       </div>
+      <AckRoster itemId={itemId} revisionId={revisionId} />
     </>}
   </Card>;
 }

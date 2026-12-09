@@ -75,3 +75,12 @@
 /* 검색 필터 */
 .v040-search-filters { display: flex; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
 .v040-search-filters select { font-size: 12px; }
+/* #3 넘기기 표·열람 명단 */
+table.v040-handoff { width: 100%; border-collapse: collapse; margin-top: var(--sp-3); }
+table.v040-handoff th, table.v040-handoff td { padding: 4px var(--sp-2); text-align: left; border-bottom: 1px solid var(--line); }
+table.v040-handoff input:not([type=checkbox]), table.v040-handoff select { width: 100%; }
+details.v040-roster { margin-top: var(--sp-2); }
+details.v040-roster ul { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: grid; gap: var(--sp-2); }
+.v040-roster-names { display: flex; flex-wrap: wrap; gap: 4px var(--sp-2); width: 100%; }
+.v040-roster-done { color: var(--ok, inherit); }
+.v040-roster-wait { color: var(--muted, inherit); }

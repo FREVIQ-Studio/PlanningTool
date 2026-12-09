@@ -26,10 +26,11 @@ select is(tests.try_as(tests.u('ai'), format($$insert into storage.objects (buck
 select is(tests.try_as(tests.u('ed'), format($$insert into storage.objects (bucket_id, name, owner_id, metadata) values ('attachments', 'docs/%s/%s.png', %L, '{"size":10}')$$,
   tests.id('doc'), gen_random_uuid(), tests.u('ed'))), 'ok', '사람 편집자는 예산과 무관');
 
--- 하루 50MB
-delete from storage.objects where owner_id = tests.u('ai')::text;
+-- 하루 50MB: 실제 Supabase는 storage 테이블 직접 삭제를 막으므로(storage.protect_delete) 새 AI 계정으로 본다
+select tests.put('ai2', tests.create_user('s_ai2', 'viewer', 'pending')::text);
+select tests.try_as(tests.u('admin'), format('select public.approve_user_v2(%L)', jsonb_build_object('user_id', tests.u('ai2'), 'role', 'ai_drafter', 'delegate_of', tests.u('ed'))));
 insert into storage.objects (bucket_id, name, owner_id, metadata)
-  values ('attachments', format('docs/%s/%s.png', tests.id('doc'), gen_random_uuid()), tests.u('ai')::text, '{"size":52428800}');
-select is(tests.try_as(tests.u('ai'), format($$insert into storage.objects (bucket_id, name, owner_id, metadata) values ('attachments', 'docs/%s/%s.png', %L, '{"size":10}')$$,
-  tests.id('doc'), gen_random_uuid(), tests.u('ai'))), '42501', '하루 50MB를 넘으면 업로드 거부');
+  values ('attachments', format('docs/%s/%s.png', tests.id('doc'), gen_random_uuid()), tests.u('ai2')::text, '{"size":52428800}');
+select is(tests.try_as(tests.u('ai2'), format($$insert into storage.objects (bucket_id, name, owner_id, metadata) values ('attachments', 'docs/%s/%s.png', %L, '{"size":10}')$$,
+  tests.id('doc'), gen_random_uuid(), tests.u('ai2'))), '42501', '하루 50MB를 넘으면 업로드 거부');
 select * from finish();

@@ -88,3 +88,7 @@ details.v040-roster ul { list-style: none; padding: 0; margin: var(--sp-2) 0 0; 
 button.v040-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
 button.v040-thumb.zoom img { max-width: 100%; max-height: none; cursor: zoom-out; }
 span.v040-thumb { display: inline-block; min-width: 80px; min-height: 48px; font-size: 12px; color: var(--muted, inherit); }
+/* #7 빌드 비교 */
+.v040-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; }
+.v040-compare-notes { list-style: none; margin: 2px 0 0 var(--sp-3); padding: 0; }
+.v040-patch-notes { white-space: pre-wrap; font-size: 12px; max-height: 360px; overflow: auto; background: var(--surface-2); padding: var(--sp-3); border-radius: var(--r-md); }

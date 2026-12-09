@@ -165,6 +165,7 @@ export function BuildDetailPage() {
           <div className="actions">
             <Link className="btn ui-button ui-button-dark" to={`/builds/${b.id}/board`}><Kanban size={15} /> 보드 열기</Link>
             <BuildToolbarExtras build={b} />
+            <Link className="btn ui-button" to={`/builds/${b.id}/compare`}>비교·패치 노트</Link>
             <Button onClick={() => { navigator.clipboard.writeText(shareText(`Build ${b.name}`, { kind: 'build', name: b.name })); toast('공유 코드를 복사했습니다.'); }}>코드 복사</Button>
             {canEdit && b.status === 'planned' && <Button variant="primary" onClick={() => setStatus('active')}>개발 시작</Button>}
             {writable && b.status === 'active' && <Button variant="primary" onClick={() => setStatus('done')}>완료</Button>}

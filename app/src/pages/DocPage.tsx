@@ -17,6 +17,7 @@ import { ChangeList } from './HistoryPage';
 import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
+import { useRecordRecent } from '../v040/useRecent';
 
 export function DocPage() {
   const { id } = useParams();
@@ -31,6 +32,7 @@ function DocumentDetail() {
   const doc = useDocument(docId);
   const d = doc.data;
   useMarkSeen('document', d ? docId : null, d?.updated_at);
+  useRecordRecent(d && !d.deleted_at ? { kind: 'document', path: `/docs/${docId}`, title: d.title, sub: `DOC-${docId}` } : null);
   const published = useRevision(d?.latest_published_rev_id);
   const head = useRevision(d?.head_rev_id);
   const specificDraftId = search.get('tab') === 'draft' && /^[1-9]\d{0,14}$/.test(search.get('rev') ?? '') ? Number(search.get('rev')) : null;

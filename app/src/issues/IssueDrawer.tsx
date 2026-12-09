@@ -24,6 +24,7 @@ import { useConfirmDelete } from '../v3/deleteFlow';
 import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
 import { stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
+import { useRecordRecent } from '../v040/useRecent';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -50,6 +51,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const invalidate = useInvalidateLaneB();
 
   const issue = issueQ.data;
+  useRecordRecent(issue ? { kind: 'issue', path: `/issues/${issue.id}`, title: issue.title, sub: `ISSUE-${issue.id}` } : null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [labelsRaw, setLabelsRaw] = useState('');

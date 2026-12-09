@@ -18,6 +18,7 @@ import { CommentThreads } from '../components/laneA/CommentThreads';
 import { ItemExternalLink } from '../components/laneA/ItemExternalLink';
 import { Button, PillTabs } from '../components/ui/index';
 import { useConfirmDelete } from '../v3/deleteFlow';
+import { useRecordRecent } from '../v040/useRecent';
 
 export function ItemPage() {
   const { id, ver } = useParams();
@@ -30,6 +31,7 @@ export function ItemPage() {
   const cats = useCategories();
   const { canEdit, isAdmin, profile } = useAuth();
   const i = item.data;
+  useRecordRecent(i ? { kind: 'item', path: `/items/${itemId}`, title: i.title, sub: `ITEM-${itemId}` } : null);
   useMarkSeen('item', i ? itemId : null, i?.updated_at);
   const pinned = useRevision(i?.pinned_revision_id);
   const sources = useQuery({

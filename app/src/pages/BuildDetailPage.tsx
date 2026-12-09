@@ -17,6 +17,7 @@ import { BuildStatusBadge, DisciplineBadge, Empty, ErrorBox, ItemStatusBadge, Lo
 import { Button, Card, Dialog } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
 import { useConfirmDelete } from '../v3/deleteFlow';
+import { useRecordRecent } from '../v040/useRecent';
 
 export function BuildDetailPage() {
   const { id, cid } = useParams();
@@ -28,6 +29,8 @@ export function BuildDetailPage() {
   const issueStats = useIssueStats(buildId);
   const { canEdit, isAdmin } = useAuth();
   const [tab, setTab] = useState<'items' | 'history' | 'snapshots'>('items');
+  const recentBuild = builds.data?.find((b) => b.id === buildId);
+  useRecordRecent(recentBuild ? { kind: 'build', path: `/builds/${buildId}`, title: `Build ${recentBuild.name}`, sub: `BUILD-${recentBuild.name}` } : null);
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);

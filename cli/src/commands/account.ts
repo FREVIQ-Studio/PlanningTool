@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parseShareCode, shareCode, shareText, type ShareTarget } from '../../../app/src/lib/shareCode';
 import { allowLocalhost, isLocalUrl, getProfile, loadConfig, putProfile, saveConfig, validateServer, type Profile } from '../core/config';
 import { CLI_VERSION } from '../core/envelope';
+import { bundledServer } from '../core/build';
 import { PtError, usage } from '../core/errors';
 import { startPairing, openUrl } from '../core/applogin';
 import { promptHidden, promptLine, readStdinLine } from '../core/prompt';
@@ -13,7 +14,7 @@ import { A, cmd } from '../registry/types';
 import type { Me } from '../core/context';
 
 const loginArgs = z.object({
-  url: z.string().optional().describe('서버 원본 URL(첫 로그인)'),
+  url: z.string().optional().describe('서버 원본 URL(첫 로그인, 앱에 들어 있는 pt는 생략하면 앱 서버)'),
   key: z.string().optional().describe('Supabase publishable 키(첫 로그인)'),
   password: z.boolean().optional().describe('비밀번호 로그인(앱 승인 대신)'),
   email: z.string().email().optional().describe('비밀번호 로그인 이메일'),
@@ -21,11 +22,16 @@ const loginArgs = z.object({
   default: z.boolean().optional().describe('이 프로필을 기본으로'),
 });
 
+function bundledHost(): string | null {
+  const s = bundledServer();
+  try { return s ? new URL(s.url).host : null; } catch { return null; }
+}
+
 export const accountCommands = [
   cmd({
     name: 'auth.login', summary: '로그인(기본: 앱 승인, --password: 비밀번호). 비밀번호는 argv로 받지 않는다.', risk: 'R', auth: false, mcp: false,
     args: loginArgs,
-    examples: ['pt auth login --url https://<ref>.supabase.co --key sb_publishable_…', 'pt auth login --password --profile ai --email ai@example.com --password-stdin < pw.txt'],
+    examples: ['pt auth login', 'pt auth login --url https://<ref>.supabase.co --key sb_publishable_…', 'pt auth login --password --profile ai --email ai@example.com --password-stdin < pw.txt'],
     async run(ctx, a) {
       const name = ctx.g.profile;
       const existing = getProfile(name);
@@ -39,6 +45,12 @@ export const accountCommands = [
         p = existing;
         validateServer(p.url, p.key);
         if (a.default) putProfile(name, p, true);
+      } else if (bundledServer()) {
+        // 앱에 들어 있는 pt.exe: 앱과 같은 서버를 기본으로 쓴다
+        const s = bundledServer()!;
+        const v = validateServer(s.url, s.key);
+        p = { url: v.url, key: v.key };
+        putProfile(name, p, !!a.default);
       } else {
         throw usage(`프로필 '${name}'이(가) 없습니다. 처음에는 --url과 --key를 함께 주세요.`);
       }
@@ -96,7 +108,7 @@ export const accountCommands = [
       return { data: { default: c.default ?? null, current: ctx.g.profile, profiles: Object.fromEntries(Object.entries(c.profiles).map(([k, p]) => [k, {
         server: (() => { try { return new URL(p.url).host; } catch { return p.url; } })(), logged_in: !!p.user_id, user_id: p.user_id ?? null,
         kind: p.kind ?? null, display_name: p.display_name ?? null, read_only: !!p.read_only,
-      }])), local_servers_allowed: allowLocalhost() } };
+      }])), local_servers_allowed: allowLocalhost(), bundled_server: bundledHost() } };
     },
   }),
   cmd({

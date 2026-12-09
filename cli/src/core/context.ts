@@ -2,6 +2,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Api } from './api';
 import { getProfile, type Profile } from './config';
+import { bundledServer } from './build';
 import { PtError } from './errors';
 import { RequestIds, inputHash, sha256 } from './ids';
 import { audit, WriteLimiter } from './local';
@@ -54,6 +55,12 @@ export class Ctx {
   get profile(): Profile {
     const p = getProfile(this.g.profile);
     if (!p) {
+      if (bundledServer()) {
+        const flag = this.g.profile === 'default' ? '' : ` --profile ${this.g.profile}`;
+        throw new PtError('AUTH', `프로필 '${this.g.profile}'이(가) 없습니다. 터미널에서 pt auth login${flag}으로 먼저 로그인하세요.`, {
+          next: [{ command: 'auth.login', args: { profile: this.g.profile }, cli: `pt auth login${flag}` }],
+        });
+      }
       throw new PtError('AUTH', `프로필 '${this.g.profile}'이(가) 없습니다. pt auth login --url <서버> --key <publishable 키>로 먼저 로그인하세요.`, {
         next: [{ command: 'auth.login', args: { profile: this.g.profile }, cli: `pt auth login --profile ${this.g.profile} --url https://<ref>.supabase.co --key sb_publishable_…` }],
       });

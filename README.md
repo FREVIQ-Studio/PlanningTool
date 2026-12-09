@@ -195,7 +195,7 @@ https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.js
      Remove-Variable signPlain, signSecure
    }
    ```
-4. **빌드**: `npm run release:build -- --check`로 키 파일, 비밀번호, 공개 키 일치를 확인한 뒤 빌드한다. 스크립트가 키를 빌드 프로세스에만 넘긴다.
+4. **빌드**: `npm run release:build -- --check`로 키 파일, 비밀번호, 공개 키 일치를 확인한 뒤 빌드한다. 스크립트가 키를 빌드 프로세스에만 넘긴다. 0.5.1부터 빌드가 앱에 넣을 CLI(`cli/dist-sea/bin/pt.exe`, Node 단일 실행 파일)를 먼저 만들므로 빌드 PC에 **Node 25.5 이상**이 필요하다(`pt.exe`는 빌드 PC의 Node로 만들어진다).
    ```powershell
    npm run release:build -- --notes "0.3.0 변경 요약"
    ```
@@ -269,7 +269,15 @@ try {
 
 사람과 AI 에이전트(Claude Code, Codex 등)가 앱의 모든 기능을 명령줄과 MCP로 다룹니다. 설계: [DESIGN-ai-cli](docs/DESIGN-ai-cli.md) · 에이전트 규칙: [cli/AGENTS.md](cli/AGENTS.md)
 
-**설치** (Windows, Node 22.18 이상)
+**팀원 설치** (0.5.1부터): 기획툴 앱을 설치하거나 업데이트하면 `pt`가 함께 설치됩니다. Node·npm·저장소는 필요 없습니다.
+
+1. 앱 업데이트(또는 설치) 후 **새** PowerShell 창을 엽니다(이미 열려 있던 창은 PATH가 바뀌기 전이라 `pt`를 못 찾습니다).
+2. `pt auth login` → 앱에 뜬 승인 창에서 페어링 코드가 같으면 허용.
+3. `pt auth whoami`로 확인. AI 도구 연결은 앱 **설정 → CLI** 칸의 명령을 복사해 실행합니다.
+
+`pt`는 설치 폴더 `%LOCALAPPDATA%\PlanningTool\bin\pt.exe`이고, 설치기가 이 폴더를 사용자 PATH에 넣습니다. 안 되면 설정 → CLI에서 "PATH에 등록"을 누르고 새 창을 엽니다.
+
+**개발자 설치** (저장소, Windows, Node 22.18 이상)
 
 ```powershell
 git clone https://github.com/FREVIQ-Studio/PlanningTool.git; cd PlanningTool
@@ -286,13 +294,16 @@ npm.cmd run cli:install   # cli:build + cli:link
 
 **로그인**
 
-- 기본은 **앱 승인**입니다. 기획툴 앱에 로그인한 상태에서 `pt auth login --url https://<ref>.supabase.co --key <공개 키>`를 실행하면 앱에 승인 창이 뜹니다. 터미널과 앱에 보이는 **페어링 코드가 같을 때만 허용**하세요(60초, 이 컴퓨터 127.0.0.1로만 전달).
+- 기본은 **앱 승인**입니다. 기획툴 앱에 로그인한 상태에서 `pt auth login`(앱 설치본은 서버 주소가 기본으로 들어 있음, 저장소 빌드는 `--url https://<ref>.supabase.co --key <공개 키>`)을 실행하면 앱에 승인 창이 뜹니다. 터미널과 앱에 보이는 **페어링 코드가 같을 때만 허용**하세요(60초, 이 컴퓨터 127.0.0.1로만 전달).
 - 앱이 없거나 비대화형이면 비밀번호: `pt auth login --url … --key … --email <이메일> --password-stdin`.
 - 토큰은 Windows 자격 증명 관리자(`planningtool-cli`)에 저장되고 설정 파일에는 URL·공개 키만 남습니다. `pt auth logout`으로 지웁니다.
 
 **AI 계정**: 가입 후 관리자가 **AI 초안 작성자**로 승인하고 위임자(활성 작성자·관리자)를 지정합니다. 능력은 기본으로 모두 허용되며 관리자가 사용자 관리 > **AI 능력**(또는 `pt admin ai-caps set`)에서 회수합니다. AI의 모든 작업은 이력에 AI 표시와 경로(CLI·MCP·에이전트)로 남습니다. 확정·삭제 같은 위험 명령과 관리 명령은 `--yes`가 있어야 실행됩니다.
 
-**MCP 등록**: `claude mcp add planningtool --scope user -- node C:\경로\PlanningTool\cli\bin\pt.mjs mcp serve` (도구: `pt_describe`, `pt_query`, `pt_mutate`, `pt_danger`, `pt_admin`).
+**MCP 등록** (도구: `pt_describe`, `pt_query`, `pt_mutate`, `pt_danger`, `pt_admin`):
+
+- 앱 설치본: `claude mcp add planningtool --scope user -- "%LOCALAPPDATA%\PlanningTool\bin\pt.exe" mcp serve` (Codex: `codex mcp add planningtool -- "<같은 경로>" mcp serve`). 설정 → CLI 칸에 실제 경로가 들어간 명령이 있습니다.
+- 저장소: `claude mcp add planningtool --scope user -- node C:\경로\PlanningTool\cli\bin\pt.mjs mcp serve`.
 
 명령 전체: `pt help` · 기계용: `pt help --json`.
 

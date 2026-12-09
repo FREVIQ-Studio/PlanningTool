@@ -49,6 +49,23 @@ describe('CLI e2e (PGlite)', () => {
     expect(r.code).toBe(3);
   }, 60_000);
 
+  it('앱 설치본(pt.exe)은 기본 서버로 --url·--key 없이 로그인한다', async () => {
+    const bundled = { ...env, PT_TEST_DEFAULT_SERVER: JSON.stringify({ url: lite.url, key: lite.key }) };
+    let r = await runPt(bundled, ['--profile', 'bundled', 'auth', 'login', '--email', U.vw.email, '--password-stdin'], { stdin: U.vw.password + '\n' });
+    expect(r.out?.ok, r.stdout + r.stderr).toBe(true);
+    expect(r.out.data.server).toBe(new URL(lite.url).host);
+    r = await runPt(bundled, ['auth', 'status']);
+    expect(r.out.data.bundled_server).toBe(new URL(lite.url).host);
+    expect(r.out.data.profiles.bundled.logged_in).toBe(true);
+    // 기본 서버가 없는 개발 빌드는 그대로 --url·--key를 요구한다
+    r = await runPt(env, ['--profile', 'nobundle', 'auth', 'login', '--email', U.vw.email, '--password-stdin'], { stdin: U.vw.password + '\n' });
+    expect(r.code).toBe(2);
+    expect(r.out.data ?? null).toBeNull();
+    // 로컬이 아닌 시험 기본 서버는 무시한다
+    r = await runPt({ ...env, PT_TEST_DEFAULT_SERVER: JSON.stringify({ url: 'https://evil.example', key: 'k' }) }, ['auth', 'status']);
+    expect(r.out.data.bundled_server).toBeNull();
+  }, 60_000);
+
   it('A 위험 명령은 --yes와 사유가 필요하고, 관리자가 AI 계정을 승인한다', async () => {
     let r = await pt('adm', ['admin', 'user', 'approve', '--user', U.ai.id, '--role', 'ai_drafter', '--delegate', U.ed.id, '--reason', 'e2e AI']);
     expect(r.code).toBe(9);

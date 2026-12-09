@@ -1,6 +1,13 @@
 # 변경 기록
 
-## CLI 설치 수정 (0.5.0 이후, 앱 변경 없음)
+## 0.5.1
+
+- **CLI가 앱에 들어갑니다**: 기획툴 앱을 설치·업데이트하면 `pt`(AI용 CLI·MCP)가 함께 설치·갱신됩니다. Node·npm·저장소가 필요 없습니다. 설치 폴더의 `bin\pt.exe`(Node 단일 실행 파일, 자격 증명용 `keyring.node` 포함)와 `planningtool.cmd` 별칭이 들어가고, 설치기가 그 폴더를 사용자 PATH에 등록합니다(제거하면 해제). 업데이트 중 AI 도구가 `pt mcp serve`를 띄워 두었어도 설치가 막히지 않습니다.
+- **`pt auth login`만으로 로그인**: 앱에 들어 있는 `pt`는 앱과 같은 서버 주소·공개 키를 기본으로 써서 `--url`·`--key` 없이 앱 승인 로그인을 합니다. `pt auth status`가 기본 서버(`bundled_server`)를 보여 줍니다.
+- **설정 → CLI 칸**: 설치 상태·버전·위치·PATH 등록 여부를 보이고, PATH에 다시 등록할 수 있습니다. `pt auth login`과 Claude Code·Codex MCP 등록 명령을 복사할 수 있습니다.
+- 운영: DB·Edge Function 변경 없음.
+
+### 개발자용 CLI 설치 수정 (저장소에서 쓰는 경우)
 
 - 설치를 `npm.cmd ci; npm.cmd run cli:install` 한 줄로 줄였습니다(`cli:install` = `cli:build` + `cli:link`). Windows PowerShell 기본 실행 정책이 `npm.ps1`·`pt.ps1`을 막던 문제를 피합니다. `cli:link`는 Windows에서 npm이 만든 `pt.ps1`을 지워 PowerShell도 `pt.cmd`를 쓰게 하고, `npm link`가 실패하면 `%LOCALAPPDATA%\PlanningTool\bin`의 `pt.cmd` 심 폴더를 사용자 PATH에 직접 더합니다. Node 22.18 미만이면 바로 알려 줍니다.
 - `pt --version`·`-v`·`-V`가 `pt version`과 같게 동작합니다(0.5.0 릴리스 노트의 `pt --version`이 USAGE 오류로 끝나던 문제).

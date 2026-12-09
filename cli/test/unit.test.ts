@@ -11,6 +11,7 @@ import { merge3 } from '../src/edit/merge';
 import { summarize, diffScenes } from '../src/edit/canvas';
 import { listTools, mcpCommands, TOOLS } from '../src/mcp/server';
 import { describe as describeCmd } from '../src/commands/meta';
+import { pathAdd, pathCommand, pathHas, pathRemove } from '../src/core/winpath';
 
 const meta = { request_id: null, duration_ms: 0, cli_version: '0.5.0', server: null, profile: null };
 
@@ -206,5 +207,31 @@ describe('MCP 등급 분리', () => {
       const props = (t.inputSchema as { properties: Record<string, unknown> }).properties;
       expect('confirm' in props).toBe(t.name === 'pt_danger' || t.name === 'pt_admin');
     }
+  });
+});
+
+describe('사용자 PATH 편집(pt __path)', () => {
+  const env = { USERPROFILE: 'C:\\Users\\me', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
+  const dir = 'C:\\Users\\me\\AppData\\Local\\PlanningTool\\bin';
+  it('대소문자·끝 역슬래시·%변수%를 같은 폴더로 본다', () => {
+    expect(pathHas('C:\\a;%LOCALAPPDATA%\\PlanningTool\\bin\\', dir, env)).toBe(true);
+    expect(pathHas('C:\\a;c:\\users\\ME\\appdata\\local\\planningtool\\BIN', dir, env)).toBe(true);
+    expect(pathHas('C:\\a;C:\\Users\\me\\AppData\\Local\\PlanningTool', dir, env)).toBe(false);
+  });
+  it('추가는 한 번만, 원문 항목(%변수%)은 그대로 두고 빈 칸은 정리', () => {
+    const before = '%USERPROFILE%\\bin;;C:\\tools;';
+    const after = pathAdd(before, dir, env);
+    expect(after).toBe(`%USERPROFILE%\\bin;C:\\tools;${dir}`);
+    expect(pathAdd(after, dir, env)).toBe(after);
+    expect(pathAdd('', dir, env)).toBe(dir);
+  });
+  it('제거는 같은 폴더의 모든 표기를 지우고 나머지는 순서대로 남긴다', () => {
+    const v = `%USERPROFILE%\\bin;${dir};C:\\tools;%LOCALAPPDATA%\\PlanningTool\\bin`;
+    expect(pathRemove(v, dir, env)).toBe('%USERPROFILE%\\bin;C:\\tools');
+    expect(pathRemove('C:\\tools', dir, env)).toBe('C:\\tools');
+  });
+  it('사용법 오류는 exit 2', () => {
+    expect(pathCommand(['nope', 'C:\\x']).exit).toBe(2);
+    expect(pathCommand([]).exit).toBe(2);
   });
 });

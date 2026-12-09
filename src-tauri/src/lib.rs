@@ -635,6 +635,50 @@ fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
     state.0
 }
 
+// 0.5.1: 앱 설치 폴더의 bin\pt.exe(CLI). 설치기 훅이 사용자 PATH에 등록한다.
+fn cli_exe(app: &AppHandle) -> Option<PathBuf> {
+    let p = app.path().resource_dir().ok()?.join("bin").join("pt.exe");
+    p.is_file().then_some(p)
+}
+
+// pt.exe 내부 명령(__path, __selftest)을 창 없이 실행해 JSON 한 줄을 받는다
+fn run_cli_json(exe: &PathBuf, args: &[&str]) -> Result<serde_json::Value, String> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().map_err(|_| "pt.exe를 실행하지 못했습니다".to_string())?;
+    parse_cli_json(&out.stdout)
+}
+
+fn parse_cli_json(stdout: &[u8]) -> Result<serde_json::Value, String> {
+    let text = String::from_utf8_lossy(stdout);
+    let line = text.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or("pt.exe 응답이 없습니다")?;
+    serde_json::from_str(line).map_err(|_| "pt.exe 응답을 읽지 못했습니다".to_string())
+}
+
+// 설정의 CLI 칸: 설치 여부·경로·버전·PATH 등록 여부. register=true면 PATH 등록부터 한다.
+#[tauri::command]
+async fn cli_info(app: AppHandle, register: bool) -> Result<serde_json::Value, String> {
+    let Some(exe) = cli_exe(&app) else {
+        return Ok(serde_json::json!({ "installed": false }));
+    };
+    let dir = exe.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+    let status = run_cli_json(&exe, &["__path", if register { "add" } else { "status" }, &dir])?;
+    Ok(serde_json::json!({
+        "installed": true,
+        "exe": exe.to_string_lossy(),
+        "dir": dir,
+        "version": status.get("cli_version").cloned().unwrap_or(serde_json::Value::Null),
+        "on_path": status.get("registered").and_then(|v| v.as_bool()).unwrap_or(false),
+        "error": status.get("error").cloned().unwrap_or(serde_json::Value::Null),
+    }))
+}
+
 pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
@@ -702,7 +746,7 @@ pub fn run() {
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
             set_unread_badge, set_quick_bug_shortcut,
-            preview_put, preview_drop, open_html_external, cli_login_deliver
+            preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -711,6 +755,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_json_reads_last_json_line() {
+        let v = parse_cli_json(b"warning\r\n{\"ok\":true,\"registered\":true,\"cli_version\":\"0.5.1\"}\r\n").unwrap();
+        assert_eq!(v["cli_version"], "0.5.1");
+        assert_eq!(v["registered"], true);
+        assert!(parse_cli_json(b"").is_err());
+        assert!(parse_cli_json(b"{not json").is_err());
+    }
 
     #[test]
     fn quick_bug_shortcut_needs_modifier() {

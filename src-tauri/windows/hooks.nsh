@@ -108,18 +108,18 @@ FunctionEnd
 ; 예전 아이콘(셸 아이콘 캐시)을 작업 표시줄·시작 메뉴·바탕 화면에 계속 보였다. 창 아이콘과 exe 리소스는 새 아이콘이었다.
 ; 설치가 끝나면 바뀐 파일과 바로 가기를 알리고(SHCNE_UPDATEITEM), 아이콘 연결 전체 갱신(SHCNE_ASSOCCHANGED)을 알린다.
 ; 다시 고정하거나 탐색기를 재시작하지 않아도 다음 실행부터 새 아이콘이 보인다.
-!define SHCNE_UPDATEITEM 0x00002000
-!define SHCNE_ASSOCCHANGED 0x08000000
+!define FOLIO_SHCNE_UPDATEITEM 0x00002000
+!define FOLIO_SHCNE_ASSOCCHANGED 0x08000000
 ; 0x1005 = SHCNF_PATHW | SHCNF_FLUSH, 0x1000 = SHCNF_IDLIST | SHCNF_FLUSH (System 플러그인 인자에는 식을 쓰지 않는다)
 !macro FOLIO_NOTIFY_ICON PATH
   IfFileExists "${PATH}" 0 +2
-    System::Call 'shell32::SHChangeNotify(i ${SHCNE_UPDATEITEM}, i 0x1005, w "${PATH}", p 0)'
+    System::Call 'shell32::SHChangeNotify(i ${FOLIO_SHCNE_UPDATEITEM}, i 0x1005, w "${PATH}", p 0)'
 !macroend
 !macro FOLIO_REFRESH_ICONS
   !insertmacro FOLIO_NOTIFY_ICON "$INSTDIR\${MAINBINARYNAME}.exe"
   !insertmacro FOLIO_NOTIFY_ICON "$SMPROGRAMS\${PRODUCTNAME}.lnk"
   !insertmacro FOLIO_NOTIFY_ICON "$DESKTOP\${PRODUCTNAME}.lnk"
-  System::Call 'shell32::SHChangeNotify(i ${SHCNE_ASSOCCHANGED}, i 0x1000, p 0, p 0)'
+  System::Call 'shell32::SHChangeNotify(i ${FOLIO_SHCNE_ASSOCCHANGED}, i 0x1000, p 0, p 0)'
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useItemCounts, useBuilds, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { fmtDate } from '../lib/format';
-import { BuildStatusBadge, ErrorBox, Loading, useAsk, useRun } from '../components/ui';
+import { BuildStatusBadge, ErrorBox, Loading, useAsk, useRun, useToast } from '../components/ui';
 import { Badge, Button, Card, EmptyState, ProgressBar, StatNumber } from '../components/ui/index';
 
 function dDayText(targetDate: string | null): string | null {
@@ -20,6 +20,7 @@ export function BuildsPage() {
   const { canEdit } = useAuth();
   const ask = useAsk();
   const run = useRun();
+  const toast = useToast();
   const refresh = useRefresh();
   const nav = useNavigate();
 
@@ -30,6 +31,7 @@ export function BuildsPage() {
         { name: 'name', label: '빌드 이름', required: true, placeholder: '0.0.4', help: '숫자.숫자.숫자, 필요하면 -접미사 (예: 0.1.0-hotfix)' },
         { name: 'title', label: '제목' },
         { name: 'description', label: '설명', type: 'textarea' },
+        { name: 'start', label: '시작일 (선택)', type: 'date' },
         { name: 'target', label: '목표일', type: 'date' },
         ...(latest ? [{ name: 'copy', label: `${latest.name}의 카테고리 복사`, type: 'checkbox' as const, initial: true }] : []),
       ],
@@ -39,6 +41,11 @@ export function BuildsPage() {
       p_name: r.name, p_title: r.title || '', p_description: r.description || '', p_target_date: r.target || null,
       p_copy_categories_from: r.copy && latest ? latest.id : null,
     }), '빌드를 만들었습니다.');
+    if (id && r.start) {
+      // 시작일은 v0.3 update_build_v2로 넣는다 (create_build 시그니처는 그대로 둔다)
+      if (r.target && String(r.start) > String(r.target)) toast('시작일이 목표일보다 늦어 시작일은 비워 두었습니다.', 'err');
+      else await run(() => rpc('update_build_v2', { p: { id, start_date: r.start } }));
+    }
     if (id) { refresh('build'); nav(`/builds/${id}`); }
   };
 

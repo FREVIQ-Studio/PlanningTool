@@ -24,6 +24,7 @@ import { useConfirmDelete } from '../v3/deleteFlow';
 import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
 import { stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
+import { IssueDependencies } from '../v040/IssueDependencies';
 import { useRecordRecent } from '../v040/useRecent';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
@@ -322,6 +323,8 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
           </div>
         )}
       </div>
+
+      <IssueDependencies issueId={issue.id} editable={canEditFields} />
 
       {/* 댓글 / 이력 탭 */}
       <div className="b-issue-section">

@@ -103,10 +103,11 @@ export function BuildDetailPage() {
     const r = await ask({ title: `Build ${b.name} 정보`, fields: [
       { name: 'title', label: '제목', initial: b.title },
       { name: 'description', label: '설명', type: 'textarea', initial: b.description },
+      { name: 'start', label: '시작일', type: 'date', initial: b.start_date ?? '' },
       { name: 'target', label: '목표일', type: 'date', initial: b.target_date ?? '' },
     ] });
     if (!r) return;
-    await run(() => rpc('update_build', { p_id: b.id, p_title: r.title, p_description: r.description, p_target_date: r.target || null }), '저장했습니다.');
+    await run(() => rpc('update_build_v2', { p: { id: b.id, title: r.title, description: r.description, start_date: r.start || null, target_date: r.target || null } }), '저장했습니다.');
     refresh(['build', 'category', 'item', 'issue']);
   };
   const renameBuild = async () => {
@@ -157,7 +158,7 @@ export function BuildDetailPage() {
         <div className="page-head">
           <div>
             <h1>Build {b.name} <BuildStatusBadge s={b.status} />{b.first_done_at && b.status === 'active' && <span className="badge warn">되돌린 빌드 · 관리자만 수정</span>}</h1>
-            <div className="muted">{b.title}{b.target_date && ` · 목표일 ${fmtDate(b.target_date)}`}{b.closed_at && ` · 완료 ${fmtDateTime(b.closed_at)}`}
+            <div className="muted">{b.title}{b.start_date && ` · 시작 ${fmtDate(b.start_date)}`}{b.target_date && ` · 목표일 ${fmtDate(b.target_date)}`}{b.closed_at && ` · 완료 ${fmtDateTime(b.closed_at)}`}
               {issueStats.data && ` · 이슈 ${issueStats.data.total}건 (미완료 ${openIssueCount}건)`}
             </div>
             {b.description && <p className="desc">{b.description}</p>}

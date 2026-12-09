@@ -92,3 +92,15 @@ span.v040-thumb { display: inline-block; min-width: 80px; min-height: 48px; font
 .v040-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; }
 .v040-compare-notes { list-style: none; margin: 2px 0 0 var(--sp-3); padding: 0; }
 .v040-patch-notes { white-space: pre-wrap; font-size: 12px; max-height: 360px; overflow: auto; background: var(--surface-2); padding: var(--sp-3); border-radius: var(--r-md); }
+/* #11 타임라인·필터·막힘 표시 */
+.v040-cal-filters { margin-top: var(--sp-2); }
+.v040-cal-filters select { font-size: 12px; }
+.v040-timeline { overflow-x: auto; margin-top: var(--sp-3); }
+.v040-tl-row { display: grid; align-items: center; min-width: 720px; border-bottom: 1px solid var(--line); min-height: 28px; }
+.v040-tl-head { font-size: 11px; color: var(--muted, inherit); position: sticky; top: 0; background: var(--surface); }
+.v040-tl-head span { text-align: center; }
+.v040-tl-head .v040-tl-today { color: var(--accent); font-weight: 700; }
+.v040-tl-label { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--sp-2); font-size: 13px; }
+.v040-tl-bar { grid-row: 1; height: 18px; border: 0; border-radius: 9px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 6px; cursor: pointer; }
+.v040-tl-point { width: 14px; height: 14px; justify-self: center; padding: 0; border-radius: 50%; }
+.v040-blocked { outline: 2px dashed var(--danger, #c33); outline-offset: 1px; }

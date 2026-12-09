@@ -310,6 +310,10 @@ export interface CalendarEntry {
   assignee_name?: string | null;
   status?: string;
   has_start?: boolean;
+  // v0.4.0 get_calendar 추가 필드
+  discipline?: string | null;
+  build_ids?: number[] | null;
+  blocked?: boolean;
 }
 export type DeleteTarget = 'document' | 'item' | 'build' | 'category' | 'issue';
 export type DeleteImpact = Record<string, number | string | string[] | null>;

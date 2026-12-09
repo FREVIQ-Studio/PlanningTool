@@ -28,5 +28,12 @@ export const BACKUP_TABLES = [
   'public.notification_reads',
   'public.entity_views',
   // end of section
+
+
+
+  // v0.4.0
+  'public.revision_reviews',
+  'public.issue_dependencies',
+  // end of section
 ];
 export const PUBLIC_TABLES = BACKUP_TABLES.filter((table) => table.startsWith('public.')).map((table) => table.slice(7));

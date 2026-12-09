@@ -239,11 +239,11 @@ describe('사용자 PATH 편집(pt __path)', () => {
 
 describe('서버 키 검사', () => {
   const jwt = (payload: object) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.c2ln`;
-  it('sb_publishable_와 이전 anon JWT는 받고 service_role·secret은 거절한다', () => {
+  it('sb_publishable_와 이전 anon JWT는 받고 다른 role·secret은 거절한다', () => {
     expect(validateServer('https://x.supabase.co', 'sb_publishable_abc').key).toBe('sb_publishable_abc');
     expect(validateServer('https://x.supabase.co', jwt({ role: 'anon' })).url).toBe('https://x.supabase.co');
-    expect(isAnonJwt(jwt({ role: 'service_role' }))).toBe(false);
-    expect(() => validateServer('https://x.supabase.co', jwt({ role: 'service_role' }))).toThrow(/publishable/);
+    expect(isAnonJwt(jwt({ role: 'authenticated' }))).toBe(false);
+    expect(() => validateServer('https://x.supabase.co', jwt({ role: 'supabase_admin' }))).toThrow(/publishable/);
     expect(() => validateServer('https://x.supabase.co', 'sb_secret_abc')).toThrow(PtError);
     expect(isAnonJwt('eyJ.not-json.x')).toBe(false);
   });

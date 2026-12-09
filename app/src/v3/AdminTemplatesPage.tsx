@@ -62,7 +62,7 @@ export function AdminTemplatesPage() {
       <h1>템플릿·직군 설정</h1>
       <p className="muted">새 기획서 화면에 보이는 템플릿과 직군 이름을 정합니다. 바꾼 내용은 모든 사람에게 바로 적용됩니다.</p>
       <Card>
-        <div className="row between" style={{ marginBottom: 'var(--sp-3)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--sp-3)', marginBottom: 'var(--sp-3)' }}>
           <h2 style={{ margin: 0 }}>새 기획서 템플릿</h2>
           <Button variant="primary" onClick={() => setEditing({ ...EMPTY })}><Plus size={15} /> 템플릿 추가</Button>
         </div>

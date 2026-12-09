@@ -19,7 +19,7 @@
 .v3-cal-week .v3-cal-day { min-height: 360px; }
 .v3-cal-day.v3-out { background: var(--surface-2); }
 .v3-cal-day.v3-out .v3-cal-date { color: var(--muted); opacity: .7; }
-.v3-cal-date { align-self: flex-start; border: 0; background: transparent; color: var(--text); font-size: .82rem; font-weight: 600; width: 26px; height: 26px; border-radius: var(--r-pill); cursor: pointer; padding: 0; }
+.v3-cal-date { display: inline-grid; place-items: center; line-height: 1; align-self: flex-start; border: 0; background: transparent; color: var(--text); font-size: .82rem; font-weight: 600; width: 26px; height: 26px; border-radius: var(--r-pill); cursor: pointer; padding: 0; }
 .v3-cal-date:hover:not(:disabled) { background: var(--accent-weak); }
 .v3-cal-date:disabled { cursor: default; }
 .v3-today .v3-cal-date { background: var(--accent); color: var(--on-primary); }

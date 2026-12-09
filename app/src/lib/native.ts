@@ -63,7 +63,7 @@ export async function appVersion(): Promise<string> {
     const { getVersion } = await import('@tauri-apps/api/app');
     return getVersion();
   }
-  return import.meta.env.VITE_APP_VERSION ?? '0.2.0';
+  return import.meta.env.VITE_APP_VERSION ?? '0.3.0';
 }
 
 // 딥링크 planningtool://open/<코드> — 앱 시작 때 한 번 듣기 시작해 큐에 쌓는다.

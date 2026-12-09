@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findBridgeSecrets, findSecrets } from './lib/secrets.mjs';
+import { findCliSecrets, findSecrets } from './lib/secrets.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const mode = process.argv[2] ?? '--env';
@@ -39,13 +39,15 @@ if (mode === '--env') {
       }
     });
   }
-  const bridge = join(root, 'tools', 'ai-bridge');
-  if (existsSync(bridge)) {
-    for (const name of readdirSync(bridge, { recursive: true })) {
-      const file = join(bridge, name);
+  // CLI 소스(cli/**, 빌드 결과·의존성 제외)에 관리자 자격 증명이 없어야 한다 (DESIGN-ai-cli 6.4)
+  const cli = join(root, 'cli');
+  if (existsSync(cli)) {
+    for (const name of readdirSync(cli, { recursive: true })) {
+      if (/^(?:dist|node_modules)(?:[\\/]|$)/.test(name)) continue;
+      const file = join(cli, name);
       if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml|md|ps1)$/.test(name)) continue;
       checked++;
-      report(file, findBridgeSecrets(readFileSync(file, 'utf8')));
+      report(file, findCliSecrets(readFileSync(file, 'utf8')));
     }
   }
 } else if (mode === '--bundle') {

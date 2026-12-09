@@ -5,7 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Avatar } from '../components/ui/index';
 
-export interface Mentionable { id: string; display_name: string }
+export interface Mentionable { id: string; display_name: string; is_ai?: boolean }
 
 const ENCODED = /@\[([^\]\r\n]{1,200})\]\(([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\)/gi;
 const cleanName = (name: string) => name.replace(/[[\]\r\n]/g, ' ').trim();
@@ -215,7 +215,7 @@ export function MentionInput({ value, onChange, members, multiline = true, onSub
     {open && <ul className="v3-mention-pop" role="listbox" id={listId} aria-label="멘션할 팀원" ref={listRef}>
       {options.map((m, i) => <li key={m.id} id={`${listId}-${i}`} data-index={i} role="option" aria-selected={i === current}
         className={i === current ? 'v3-active' : ''} onMouseDown={(e) => { e.preventDefault(); choose(m); }} onMouseMove={() => { if (i !== current) setActive(i); }}>
-        <Avatar name={m.display_name} /> <span>{m.display_name}</span>
+        <Avatar name={m.display_name} /> <span>{m.display_name}</span>{m.is_ai && <span className="badge info ai-badge">AI</span>}
       </li>)}
     </ul>}
   </div>;

@@ -251,6 +251,126 @@ fn save_export(app: AppHandle, name: String, content: String) -> Result<String, 
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ── HTML 첨부 미리보기 (v0.5.0) ────────────────────────────────
+// 미리보기는 별도 출처(ptpreview://, Windows는 http://ptpreview.localhost)에서 자체 CSP로 낸다.
+// 앱 CSP를 물려받지 않고, 네트워크(connect·img 원격·form)는 막는다. 스크립트는 사용자가 켰을 때만 'unsafe-inline'.
+// 앱 쪽 iframe은 sandbox에 allow-same-origin을 주지 않으므로 앱 세션·토큰·Tauri API에 닿지 않는다.
+const PREVIEW_LIMIT: usize = 10 * 1024 * 1024;
+const PREVIEW_MAX: usize = 8;
+
+struct PreviewEntry {
+    html: Vec<u8>,
+    scripts: bool,
+    at: std::time::Instant,
+}
+
+#[derive(Default)]
+struct PreviewStore(std::sync::Mutex<std::collections::HashMap<String, PreviewEntry>>);
+
+fn preview_csp(scripts: bool) -> String {
+    format!(
+        "default-src 'none'; script-src {}; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; \
+         connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; \
+         frame-ancestors http://tauri.localhost https://tauri.localhost tauri://localhost http://localhost:1420 http://127.0.0.1:1420",
+        if scripts { "'unsafe-inline'" } else { "'none'" }
+    )
+}
+
+fn preview_response(store: &PreviewStore, path: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{header, Response, StatusCode};
+    let token = path.trim_start_matches('/').trim_end_matches('/').to_ascii_lowercase();
+    let guard = store.0.lock().ok();
+    let entry = guard.as_ref().and_then(|m| if is_uuid(&token) { m.get(&token) } else { None });
+    let base = Response::builder()
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer");
+    match entry {
+        Some(e) => base
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+            .header("Content-Security-Policy", preview_csp(e.scripts))
+            .body(e.html.clone())
+            .unwrap_or_default(),
+        None => base.status(StatusCode::NOT_FOUND).header(header::CONTENT_TYPE, "text/plain").body(b"not found".to_vec()).unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+fn preview_put(state: tauri::State<'_, PreviewStore>, token: String, html: String, scripts: bool) -> Result<(), String> {
+    if !is_uuid(&token) {
+        return Err("잘못된 미리보기 id".into());
+    }
+    if html.len() > PREVIEW_LIMIT {
+        return Err("HTML이 너무 큽니다".into());
+    }
+    let mut m = state.0.lock().map_err(|_| "미리보기 상태를 읽지 못했습니다".to_string())?;
+    while m.len() >= PREVIEW_MAX {
+        let Some(oldest) = m.iter().min_by_key(|(_, e)| e.at).map(|(k, _)| k.clone()) else { break };
+        m.remove(&oldest);
+    }
+    m.insert(token.to_ascii_lowercase(), PreviewEntry { html: html.into_bytes(), scripts, at: std::time::Instant::now() });
+    Ok(())
+}
+
+#[tauri::command]
+fn preview_drop(state: tauri::State<'_, PreviewStore>, token: String) -> Result<(), String> {
+    if let Ok(mut m) = state.0.lock() {
+        m.remove(&token.to_ascii_lowercase());
+    }
+    Ok(())
+}
+
+/// 외부 브라우저로 열기: 캐시 폴더에 <첨부 id>.html로 쓰고 기본 브라우저로 연다(사용자가 누른 경우만).
+#[tauri::command]
+fn open_html_external(app: AppHandle, att_id: String, html: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    if !is_uuid(&att_id) {
+        return Err("잘못된 첨부 id".into());
+    }
+    if html.len() > PREVIEW_LIMIT {
+        return Err("HTML이 너무 큽니다".into());
+    }
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("html-open");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.html", att_id.to_ascii_lowercase()));
+    fs::write(&path, html).map_err(|e| e.to_string())?;
+    app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
+}
+
+// ── CLI 앱 연동 로그인 (v0.5.0, DESIGN-ai-cli 6.2) ─────────────────────
+// 사용자가 승인 창에서 허용하면 앱이 받은 1회용 token_hash를 127.0.0.1:<port>의 CLI 수신기로만 보낸다.
+fn cli_login_args_ok(port: u16, state: &str, code: &str, token_hash: &str) -> bool {
+    let b64 = |s: &str, min: usize, max: usize| s.len() >= min && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let code_ok = code.len() == 9
+        && code.chars().enumerate().all(|(i, c)| match i { 0..=3 => c.is_ascii_uppercase(), 4 => c == '-', _ => c.is_ascii_digit() });
+    port >= 1024 && b64(state, 32, 128) && code_ok && b64(token_hash, 16, 200)
+}
+
+#[tauri::command]
+fn cli_login_deliver(port: u16, state: String, code: String, token_hash: String) -> Result<u16, String> {
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+    use std::time::Duration;
+    if !cli_login_args_ok(port, &state, &code, &token_hash) {
+        return Err("CLI 로그인 요청 형식이 올바르지 않습니다".into());
+    }
+    let body = serde_json::json!({ "state": state, "code": code, "token_hash": token_hash }).to_string();
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|_| "CLI가 기다리고 있지 않습니다. 터미널에서 pt auth login을 다시 실행하세요".to_string())?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
+    let req = format!(
+        "POST /cli-login HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 64];
+    let n = s.read(&mut buf).map_err(|e| e.to_string())?;
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.split_whitespace().nth(1).and_then(|c| c.parse::<u16>().ok()).ok_or_else(|| "CLI 응답을 읽지 못했습니다".to_string())
+}
+
 // ── 창·트레이·Windows 알림 (v0.3.1) ──────────────────────────────
 const AUTOSTART_ARG: &str = "--autostart";
 const OPEN_EVENT: &str = "desktop-notification-open";
@@ -523,6 +643,11 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(PreviewStore::default())
+        .register_uri_scheme_protocol("ptpreview", |ctx, request| {
+            let store = ctx.app_handle().state::<PreviewStore>();
+            preview_response(&store, request.uri().path())
+        })
         .plugin(tauri_plugin_process::init())
         // 전역 단축키를 누르면 창을 앞으로 가져오고 빠른 버그 신고 창을 연다
         .plugin(tauri_plugin_global_shortcut::Builder::new()
@@ -576,7 +701,8 @@ pub fn run() {
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
-            set_unread_badge, set_quick_bug_shortcut
+            set_unread_badge, set_quick_bug_shortcut,
+            preview_put, preview_drop, open_html_external, cli_login_deliver
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -602,6 +728,33 @@ mod tests {
         assert!(!updater_configured(Some(&serde_json::json!({ "pubkey": "" }))));
         assert!(!updater_configured(Some(&serde_json::json!({ "pubkey": "  " }))));
         assert!(updater_configured(Some(&serde_json::json!({ "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ=" }))));
+    }
+
+    #[test]
+    fn cli_login_args() {
+        let st = "a".repeat(43);
+        assert!(cli_login_args_ok(50123, &st, "ABCD-1234", "hash_abcdefghijklmnop"));
+        assert!(!cli_login_args_ok(80, &st, "ABCD-1234", "hash_abcdefghijklmnop"));
+        assert!(!cli_login_args_ok(50123, "short", "ABCD-1234", "hash_abcdefghijklmnop"));
+        assert!(!cli_login_args_ok(50123, &st, "abcd-1234", "hash_abcdefghijklmnop"));
+        assert!(!cli_login_args_ok(50123, &st, "ABCD-12345", "hash_abcdefghijklmnop"));
+        assert!(!cli_login_args_ok(50123, &st, "ABCD-1234", "bad hash with spaces!!"));
+    }
+
+    #[test]
+    fn preview_serves_only_known_tokens_with_strict_csp() {
+        let store = PreviewStore::default();
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        store.0.lock().unwrap().insert(id.into(), PreviewEntry { html: b"<p>x</p>".to_vec(), scripts: false, at: std::time::Instant::now() });
+        let ok = preview_response(&store, &format!("/{id}"));
+        assert_eq!(ok.status(), 200);
+        let csp = ok.headers().get("Content-Security-Policy").unwrap().to_str().unwrap().to_string();
+        assert!(csp.contains("script-src 'none'"));
+        assert!(csp.contains("connect-src 'none'"));
+        assert_eq!(preview_response(&store, "/../etc/passwd").status(), 404);
+        assert_eq!(preview_response(&store, "/1f8fad5b-d9cb-469f-a165-70867728950e").status(), 404);
+        assert!(preview_csp(true).contains("script-src 'unsafe-inline'"));
+        assert!(preview_csp(true).contains("connect-src 'none'"));
     }
 
     #[test]

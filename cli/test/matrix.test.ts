@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeHome, runPt } from './helpers';
+import { ensureBuilt, makeHome, runPt } from './helpers';
 // @ts-expect-error 타입 없는 mjs
 import { startLite } from '../../scripts/lite/postgrest-lite.mjs';
 
@@ -36,6 +36,7 @@ const fx: Fx = { doc: '', n: (() => { let i = 0; return () => ++i; })(), fresh: 
 const freshDocs: string[] = [];
 
 beforeAll(async () => {
+  ensureBuilt();
   lite = await startLite();
   const mk = async (label: string, opts: object) => lite.createUser(label, opts);
   const users: Record<string, any> = {

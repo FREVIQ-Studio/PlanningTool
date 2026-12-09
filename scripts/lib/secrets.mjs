@@ -25,8 +25,10 @@ export function findSecrets(text) {
   return hits;
 }
 
-export function findBridgeSecrets(text) {
-  const hits = [...text.matchAll(/service_role|SUPABASE_DB_URL|sb_secret_/ig)]
-    .map((match) => ({ index: match.index, kind: 'AI 브리지 관리자 자격 증명' }));
+// CLI(cli/**)는 사용자 세션과 공개 키만 쓴다. 관리자 자격 증명의 이름이나 실제 키 값이 나오면 실패한다.
+// (sb_secret_ 접두어 자체는 출력 가림 정규식에 쓰이므로 실제 값 형태만 findSecrets로 잡는다)
+export function findCliSecrets(text) {
+  const hits = [...text.matchAll(/service_role|SUPABASE_DB_URL|SERVICE_ROLE_KEY/ig)]
+    .map((match) => ({ index: match.index, kind: 'CLI 관리자 자격 증명' }));
   return [...hits, ...findSecrets(text).filter((hit) => !hits.some((match) => match.index === hit.index))];
 }

@@ -5,8 +5,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ upload: vi.fn(), rpc: vi.fn(), select: vi.fn() }));
 vi.mock('./supabase', () => ({ supabase: { storage: { from: () => ({ upload: h.upload }) } } }));
 vi.mock('./api', () => ({ rpc: h.rpc, select: h.select }));
-vi.mock('./image', () => ({ prepareUpload: async (f: File) => ({ blob: f, ext: 'webp', mime: 'image/webp' }) }));
-import { appendImagesToNewIssue, attachmentIds, imageFiles, stripImageRefs, uploadIssueImage, useIssueImageDrop } from './issueAttachments';
+vi.mock('./image', () => ({
+  attachMime: (f: File) => f.type || (/\.html?$/i.test(f.name) ? 'text/html' : ''),
+  prepareUpload: async (f: File) => (f.type === 'text/html' ? { blob: f, ext: 'html', mime: 'text/html' } : { blob: f, ext: 'webp', mime: 'image/webp' }),
+}));
+import { appendImagesToNewIssue, attachmentIds, imageFiles, issueFiles, stripImageRefs, uploadIssueImage, useIssueImageDrop } from './issueAttachments';
+
+describe('v0.5.0 HTML 첨부', () => {
+  const html = (name = 'report.html', type = 'text/html') => new File(['<p>x</p>'], name, { type });
+  it('끌어 놓기는 이미지와 HTML(형식이 비어 있어도 확장자로)을 고르고, 붙여넣기는 이미지만', () => {
+    const list = [png(), html(), html('b.htm', ''), new File(['x'], 'a.exe', { type: 'application/x-msdownload' })];
+    expect(issueFiles(list as unknown as FileList)).toHaveLength(3);
+    expect(imageFiles([html()] as unknown as FileList)).toHaveLength(0);
+  });
+  it('HTML은 issues/<id>/<uuid>.html에 올리고 링크 마크다운으로 넣는다', async () => {
+    h.upload.mockResolvedValue({ error: null });
+    h.rpc.mockResolvedValue(ID);
+    const md = await uploadIssueImage(7, html('보고서.html'));
+    expect(h.upload.mock.calls[0][0]).toMatch(/^issues\/7\/[0-9a-f-]{36}\.html$/);
+    expect(md).toBe(`[보고서.html](att:${ID})`);
+  });
+  it('댓글 글자에서 HTML 첨부 링크도 뺀다(파일 칩으로 보인다)', () => {
+    expect(stripImageRefs(`봐 주세요 [r.html](att:${ID})`)).toBe('봐 주세요');
+  });
+});
 
 afterEach(() => vi.resetAllMocks());
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';

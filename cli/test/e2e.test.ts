@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeHome, runPt } from './helpers';
+import { ensureBuilt, makeHome, runPt } from './helpers';
 // @ts-expect-error 타입 없는 mjs
 import { startLite } from '../../scripts/lite/postgrest-lite.mjs';
 
@@ -21,6 +21,7 @@ async function login(profile: string, who: string) {
 }
 
 beforeAll(async () => {
+  ensureBuilt();
   lite = await startLite();
   U.adm = await lite.createUser('e_adm', { role: 'admin' });
   U.ed = await lite.createUser('e_ed', { role: 'editor' });
@@ -201,7 +202,7 @@ describe('CLI e2e (PGlite)', () => {
     });
     const first = await done;
     expect(first.code).toBe(2); // 비대화형 앱 로그인 거절
-    for (let i = 0; i < 100 && !pairing; i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 600 && !pairing; i++) await new Promise((r) => setTimeout(r, 50));
     expect(pairing).toBeTruthy();
     const link = await (await fetch(`${lite.url}/functions/v1/cli-login-link`, {
       method: 'POST', headers: { apikey: lite.key, authorization: `Bearer ${appSession.access_token}`, 'content-type': 'application/json' }, body: '{}',

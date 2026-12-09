@@ -1,11 +1,18 @@
 // e2e 도우미: 실제 bin(cli/bin/pt.mjs)을 자식 프로세스로 띄워 PGlite PostgREST-lite에 붙인다.
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const repo = resolve(__dirname, '..', '..');
 export const bin = join(repo, 'cli', 'bin', 'pt.mjs');
+
+// npm test만 실행해도 되도록 번들이 없으면 한 번 빌드한다(npm run cli:test는 항상 새로 빌드)
+export function ensureBuilt() {
+  if (existsSync(join(repo, 'cli', 'dist', 'pt.mjs'))) return;
+  const r = spawnSync(process.execPath, [join(repo, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '-c', 'cli/vite.config.ts'], { cwd: repo, stdio: 'pipe' });
+  if (r.status !== 0) throw new Error(`CLI 빌드 실패: ${r.stderr}`);
+}
 
 export interface RunResult { code: number; out: any; stdout: string; stderr: string }
 

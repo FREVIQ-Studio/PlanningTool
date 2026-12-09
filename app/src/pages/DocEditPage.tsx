@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useDocument, useRefresh, useRevision } from '../lib/queries';
 import { ApiError, rpc } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import { prepareUpload } from '../lib/image';
+import { ATTACH_ACCEPT, prepareUpload } from '../lib/image';
 import { fmtDateTime } from '../lib/format';
 import { editorGate } from '../lib/docView';
 import { emitAppEvent } from '../lib/events';
@@ -197,7 +197,7 @@ function DocumentEdit() {
       const { error } = await supabase.storage.from('attachments').upload(path, blob, { contentType: mime, upsert: false });
       if (error) throw new Error(`업로드 실패: ${error.message}`);
       const id2 = await rpc<string>('register_attachment', { p_document_id: docId, p_storage_path: path, p_original_name: file.name || `붙여넣기.${ext}` });
-      insert(mime === 'application/pdf' ? `[${file.name}](att:${id2})` : `![${file.name || '이미지'}](att:${id2})`);
+      insert(mime === 'application/pdf' || mime === 'text/html' ? `[${file.name}](att:${id2})` : `![${file.name || '이미지'}](att:${id2})`);
       setStatus('첨부를 넣었습니다');
     } catch (e) {
       setStatus('');
@@ -225,7 +225,7 @@ function DocumentEdit() {
             <button type="button" aria-pressed={mode === 'markdown'} onClick={() => switchMode('markdown')}>마크다운</button>
           </div>
           {mode === 'markdown' && <label className="check small"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} /> 미리보기</label>}
-          <label className="btn">이미지·PDF 첨부<input ref={filePick} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
+          <label className="btn">이미지·PDF·HTML 첨부<input ref={filePick} type="file" hidden accept={ATTACH_ACCEPT} onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></label>
           <Button variant="primary" disabled={!writable || saving || !title.trim()} onClick={() => save(base)}>저장 (Ctrl+S)</Button>
           <Button disabled={!writable || saving || !title.trim()} onClick={saveAndPublish} title="저장 후 확정 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+S">저장 후 확정</Button>
           <Button onClick={() => nav(`/docs/${docId}`)}>닫기</Button>

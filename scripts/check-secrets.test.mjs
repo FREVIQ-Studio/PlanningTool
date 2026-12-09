@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findBridgeSecrets, findSecrets } from './lib/secrets.mjs';
+import { findCliSecrets, findSecrets } from './lib/secrets.mjs';
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (payload) => `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${b64(payload)}.c2lnbmF0dXJlc2lnbmF0dXJl`;
@@ -18,9 +18,12 @@ describe('findSecrets', () => {
   });
 });
 
-it('브리지 소스의 관리자 자격 증명 참조와 레거시 JWT를 값 없이 보고한다', () => {
-  expect(findBridgeSecrets('service_role SUPABASE_DB_URL sb_secret_')).toEqual([0, 13, 29].map((index) =>
-    ({ index, kind: 'AI 브리지 관리자 자격 증명' })));
-  expect(findBridgeSecrets(jwt({ role: 'service_role' }))).toEqual([{ index: 0, kind: 'service_role JWT' }]);
-  expect(findBridgeSecrets('https://project.example.test sb_publishable_fixture')).toEqual([]);
+it('CLI 소스의 관리자 자격 증명 참조와 실제 키 값을 값 없이 보고한다', () => {
+  expect(findCliSecrets('service_role SUPABASE_DB_URL SERVICE_ROLE_KEY')).toEqual([0, 13, 29].map((index) =>
+    ({ index, kind: 'CLI 관리자 자격 증명' })));
+  expect(findCliSecrets(jwt({ role: 'service_role' }))).toEqual([{ index: 0, kind: 'service_role JWT' }]);
+  expect(findCliSecrets('sb_secret_abcdefghijklmnop')).toEqual([{ index: 0, kind: 'sb_secret 키' }]);
+  // 출력 가림 정규식의 접두어는 값이 아니다
+  expect(findCliSecrets('const SB = /\\bsb_secret_[A-Za-z0-9_-]+/g;')).toEqual([]);
+  expect(findCliSecrets('https://project.example.test sb_publishable_fixture')).toEqual([]);
 });

@@ -7,6 +7,7 @@ import { PROFILE_DISCIPLINE, ROLE, USER_STATUS, fmtDateTime } from '../lib/forma
 import type { AdminUser } from '../lib/types';
 import { ErrorBox, Loading, Modal, useAsk, useRun, useToast } from '../components/ui';
 import { Badge, DataTable } from '../components/ui/index';
+import { AiCapsDialog } from '../v050/AiCapsDialog';
 
 const roleOpts = Object.entries(ROLE).map(([value, label]) => ({ value, label }));
 const discOpts = Object.entries(PROFILE_DISCIPLINE).map(([value, label]) => ({ value, label }));
@@ -21,6 +22,7 @@ export function AdminUsersPage() {
   const run = useRun();
   const toast = useToast();
   const [temp, setTemp] = useState<{ name: string; pw: string } | null>(null);
+  const [caps, setCaps] = useState<AdminUser | null>(null);
   const reload = () => { void users.refetch(); void badges.refetch(); void delegates.refetch(); };
 
   if (!isAdminRole) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
@@ -139,7 +141,7 @@ export function AdminUsersPage() {
               <td className="row gap">
                 {isAdmin && u.status === 'pending' && <button className="primary" onClick={() => approve(u)}>승인</button>}
                 {isAdmin && u.status !== 'pending' && u.id !== profile?.id && <>
-                  {u.role === 'ai_drafter' ? <button onClick={() => void changeDelegate(u)}>위임자</button> : <button onClick={() => void changeRole(u)}>역할</button>}
+                  {u.role === 'ai_drafter' ? <><button onClick={() => void changeDelegate(u)}>위임자</button><button onClick={() => setCaps(u)}>AI 능력</button></> : <button onClick={() => void changeRole(u)}>역할</button>}
                   {u.status === 'active' ? <button onClick={() => changeStatus(u, 'disabled')}>비활성화</button> : <button onClick={() => changeStatus(u, 'active')}>활성화</button>}
                   <button onClick={() => resetPassword(u)}>비밀번호 재설정</button>
                 </>}
@@ -148,6 +150,7 @@ export function AdminUsersPage() {
             </tr>
           ))}
       </DataTable>
+      {caps && <AiCapsDialog user={caps} onClose={() => setCaps(null)} />}
       {temp && (
         <Modal title="임시 비밀번호" onClose={() => setTemp(null)} footer={<button className="primary" onClick={() => setTemp(null)}>전달했습니다 (닫기)</button>}>
           <p>{temp.name}님의 임시 비밀번호입니다. <b>이 창을 닫으면 다시 볼 수 없습니다.</b> 메신저 대신 직접 전달하세요.</p>

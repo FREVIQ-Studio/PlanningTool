@@ -22,6 +22,8 @@
 | `supabase/migrations/20261211000101`~`…199`, `supabase/tests/20`~`29` | 레인 A |
 | `supabase/migrations/20261211000201`~`…299`, `supabase/tests/30`~`39` | 레인 B |
 | `app/src/lib/{types,events}.ts` | 공통 계약 뒤 레인 구역에 추가 |
+| `cli/`, `scripts/lite/postgrest-lite.mjs`, `scripts/cli-link.mjs`, `supabase/functions/cli-login-link/`, `app/src/v050/` | AI CLI (`docs/DESIGN-ai-cli.md`, 에이전트 규칙 `cli/AGENTS.md`) |
+| `supabase/migrations/20261213000001`~`…099`, `supabase/tests/50`~`59` | AI CLI |
 
 레인은 공통 파일을 직접 수정하기 전에 공통 담당과 슬롯을 조율한다. CSS는 화면 근처 또는 `styles/laneA/`, `styles/laneB/`에 두고 레인 접두어를 쓴다. DB 훅 교체와 머지 순서는 설계 9.4와 13.1을 따른다.
 
@@ -32,4 +34,6 @@
 - `npx tsc -p app/tsconfig.json --noEmit`
 - `cargo test --offline --manifest-path src-tauri/Cargo.toml`
 - `npm run check-secrets`
+- CLI: `npx tsc -p cli/tsconfig.json --noEmit`, `npm run cli:test` (e2e·권한 행렬은 PGlite 위 PostgREST 흉내 서버)
 - 오너 승인 후 개발 환경에서 `npm run test:db`
+- 쓰기 RPC를 새로 만들면 `node scripts/gen-gate-wrappers.mjs`로 AI 게이트 래퍼를 맞춘다(`test:db:lite`가 `--check`로 검사).

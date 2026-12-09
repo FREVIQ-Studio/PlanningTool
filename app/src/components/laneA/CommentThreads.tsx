@@ -8,6 +8,7 @@ import type { CommentRow, CommentTarget } from '../../lib/types';
 import { ErrorBox, Loading, useAsk, useRun } from '../ui';
 import { Badge, Button, Card, EmptyState } from '../ui/index';
 import { MentionInput, MentionText, decodeMentions, encodeMentions } from '../../v3/Mention';
+import { useAiMembers, withAi } from '../../v050/useAiMembers';
 
 export function CommentThreads({ target, id, owner, readOnly = false }: {
   target: CommentTarget; id: number; owner?: string; readOnly?: boolean;
@@ -24,7 +25,8 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
   const [replyTo, setReplyTo] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [picks, setPicks] = useState<Record<string, string>>({});
-  const mentionable = members.data ?? [];
+  const aiMembers = useAiMembers();
+  const mentionable = withAi(members.data ?? [], aiMembers.data);
 
   useEffect(() => {
     if (comments.data && /^#comment-\d+$/.test(hash)) {

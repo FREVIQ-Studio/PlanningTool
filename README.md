@@ -273,11 +273,16 @@ try {
 
 ```powershell
 git clone https://github.com/FREVIQ-Studio/PlanningTool.git; cd PlanningTool
-npm ci
-npm run cli:build
-npm run cli:link        # npm link, 실패하면 %LOCALAPPDATA%\PlanningTool\bin에 pt.cmd 심
-pt version
+npm.cmd ci
+npm.cmd run cli:install   # cli:build + cli:link
 ```
+
+새 터미널에서 `pt --version`, `pt auth status`로 확인합니다.
+
+- `npm`이 아니라 `npm.cmd`로 적은 이유: Windows PowerShell의 기본 실행 정책(Restricted)은 `npm.ps1`을 막아 "스크립트 실행이 사용하지 않도록 설정되어 있으므로 … npm.ps1을(를) 로드할 수 없습니다" 오류가 납니다. `npm.cmd`는 실행 정책과 무관합니다. 실행 정책을 이미 바꿨거나 cmd를 쓰면 `npm`도 됩니다.
+- `cli:install`(= `cli:build` 뒤 `cli:link`)은 `npm link`로 `pt`·`planningtool`을 연결하고, Windows에서는 같은 이유로 npm이 만든 `pt.ps1`을 지워 PowerShell도 `pt.cmd`를 쓰게 합니다.
+- `npm link`가 막히면(전역 폴더 권한 등) `%LOCALAPPDATA%\PlanningTool\bin`에 `pt.cmd` 심을 만들고 그 폴더를 사용자 PATH에 더합니다. 직접 하려면 `node scripts/cli-link.mjs --shim`.
+- `npm ci`의 `ERESOLVE overriding peer dependency`·`deprecated` 경고는 오류가 아닙니다(끝에 `added … packages`가 나오면 성공). 앱이나 `npm run dev`가 이 폴더의 `node_modules`를 쓰는 중이면 `EPERM`/`EBUSY`가 날 수 있으니 끄고 다시 실행합니다(설치된 기획툴 앱은 상관없음).
 
 **로그인**
 

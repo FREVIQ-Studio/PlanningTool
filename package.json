@@ -27,7 +27,8 @@
     "release:build": "node scripts/build-release.mjs",
     "cli:build": "vite build -c cli/vite.config.ts",
     "cli:link": "node scripts/cli-link.mjs",
-    "cli:test": "npm run cli:build && vitest run cli/test"
+    "cli:test": "npm run cli:build && vitest run cli/test",
+    "cli:install": "npm run cli:build && node scripts/cli-link.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

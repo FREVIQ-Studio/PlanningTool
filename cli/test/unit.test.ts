@@ -34,6 +34,11 @@ describe('argv', () => {
     expect(() => parseArgv(['doc', 'get', '--nope'])).toThrow(PtError);
     expect(() => parseArgv(['doc', 'get', '1', '2'])).toThrow(/너무 많습니다/);
   });
+  it('--version / -v / -V는 version 명령', () => {
+    for (const f of ['--version', '-v', '-V']) expect(parseArgv([f]).name).toBe('version');
+    expect(parseArgv(['--profile', 'ai', '--version']).name).toBe('version');
+    expect(parseArgv(['doc', 'get', '1', '--meta-only']).name).toBe('doc.get');
+  });
   it('--no- 부정 불리언', () => {
     expect(parseArgv(['issue', 'attach', '1', 'a.png', '--no-no-append']).args.no_append).toBe(false);
   });

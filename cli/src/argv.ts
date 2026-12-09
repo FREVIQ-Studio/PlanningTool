@@ -57,7 +57,14 @@ function hoistGlobals(argv: string[]): string[] {
   return [...rest.slice(0, w), ...lead.filter((x) => x !== undefined), ...rest.slice(w)];
 }
 
+// 관례 플래그: pt --version / -v / -V → pt version
+const VERSION_FLAGS = new Set(['--version', '-v', '-V']);
+
 export function parseArgv(rawArgv: string[]): Parsed {
+  for (let k = 0; k < rawArgv.length && rawArgv[k].startsWith('-') && rawArgv[k] !== '--'; k++) {
+    if (VERSION_FLAGS.has(rawArgv[k])) { rawArgv = [...rawArgv.slice(0, k), ...rawArgv.slice(k + 1), 'version']; break; }
+    if (GLOBAL_VAL.has(rawArgv[k].replace(/^--?/, '')) && !rawArgv[k].includes('=')) k++;
+  }
   const argv = hoistGlobals(rawArgv);
   const words: string[] = [];
   let i = 0;

@@ -15,6 +15,7 @@ import { emitAppEvent } from '../lib/events';
 import { ErrorBox, Loading, useReason, useRun, useToast } from '../components/ui';
 import { Badge, Button, Dialog } from '../components/ui/index';
 import { usePublishConfirm } from '../components/PublishConfirm';
+import { editorSaveKey } from '../lib/editorKeys';
 import { ensureKoreanFontsLoaded } from './canvasFonts';
 import { hydrateScene, stripScene, syncAndReuploadImages } from './canvasCodec';
 import { SupabaseAttachmentStore } from './supabaseAttachmentStore';
@@ -236,16 +237,21 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
     }
   };
 
+  const publishRef = useRef(saveAndPublish);
+  publishRef.current = saveAndPublish;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (lease.acquired && !saving) void save();
-      }
+      const action = editorSaveKey(e);
+      if (!action) return;
+      e.preventDefault();
+      if (!lease.acquired || saving || document.querySelector('dialog[open]')) return;
+      // Ctrl+S 저장, Ctrl+Shift+S 저장 후 확정 (v0.3.4)
+      if (action === 'publish') { if (title.trim()) void publishRef.current(); }
+      else void save();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lease.acquired, saving, save]);
+  }, [lease.acquired, saving, save, title]);
 
   if (head.isLoading || !hydrated) return <Loading label="캔버스 편집기 준비 중…" />;
   if (head.error) return <ErrorBox error={head.error} />;
@@ -271,7 +277,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
           <Button variant="primary" disabled={!lease.acquired || saving || !title.trim()} onClick={() => void save()}>
             <Save size={14} /> 저장 (Ctrl+S)
           </Button>
-          <Button disabled={!lease.acquired || saving || !title.trim()} onClick={() => void saveAndPublish()}>저장 후 확정</Button>
+          <Button disabled={!lease.acquired || saving || !title.trim()} onClick={() => void saveAndPublish()} title="저장 후 확정 (Ctrl+Shift+S)" aria-keyshortcuts="Control+Shift+S">저장 후 확정</Button>
           <Button onClick={() => nav(`/docs/${doc.id}`)}>닫기</Button>
         </div>
       </div>

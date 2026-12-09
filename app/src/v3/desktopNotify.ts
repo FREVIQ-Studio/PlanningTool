@@ -19,7 +19,7 @@ const KIND_LABEL = Object.fromEntries(NOTIF_KINDS.map((k) => [k.kind, k.label]))
 
 export interface DesktopPrefs { enabled: boolean; kinds: Record<NotifKind, boolean> }
 export type DesktopRow = NotificationRow & { path: string; kind?: NotifKind };
-export interface ToastPlan { title: string; body: string; path: string }
+export interface ToastPlan { title: string; body: string; path: string; id?: number }
 
 // 저장 값이 비었거나 일부만 있어도 기본값(모두 켬)으로 채운다
 export function normalizePrefs(raw: unknown): DesktopPrefs {
@@ -56,6 +56,7 @@ export function planToasts(rows: DesktopRow[], o: { lastId: number; prefs: Deskt
     title: clip(`${KIND_LABEL[r.kind ?? 'publish'] ?? '알림'}${r.actor_name ? ` · ${r.actor_name}` : ''}`, 100),
     body: clip(r.summary, 200),
     path: r.path,
+    id: r.id,
   })) };
 }
 
@@ -89,4 +90,52 @@ export async function listenToastOpen(onPath: (path: string) => void): Promise<(
   if (!isTauri) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
   return listen<string>(OPEN_EVENT, (e) => { if (typeof e.payload === 'string' && e.payload.startsWith('/')) onPath(e.payload); });
+}
+
+// ── v0.3.4 이 PC의 Windows 알림 진단 ─────────────────────────
+export interface NotificationStatus {
+  setting: 'enabled' | 'disabled_app' | 'disabled_user' | 'disabled_policy' | 'disabled_manifest' | 'not_registered' | 'unknown';
+  mode: 'unrestricted' | 'priority_only' | 'alarms_only' | 'unknown';
+  app_id: string;
+  supported: boolean;
+}
+
+export async function getNotificationStatus(): Promise<NotificationStatus> {
+  if (!isTauri) return { setting: 'unknown', mode: 'unknown', app_id: '', supported: false };
+  try { return await invoke<NotificationStatus>('notification_status'); }
+  catch { return { setting: 'unknown', mode: 'unknown', app_id: '', supported: true }; }
+}
+
+export async function openNotificationSettings(): Promise<void> {
+  if (!isTauri) return;
+  await invoke('open_notification_settings').catch(() => {});
+}
+
+// 사람이 읽는 진단. blocked면 테스트 알림이 화면에 뜨지 않는다.
+export function describeNotificationStatus(s: NotificationStatus): { lines: { text: string; ok: boolean }[]; blocked: boolean; fix: string } {
+  if (!s.supported) return { lines: [{ text: '설치한 앱에서만 Windows 알림을 쓸 수 있습니다.', ok: false }], blocked: true, fix: '' };
+  const lines: { text: string; ok: boolean }[] = [];
+  let fix = '';
+  switch (s.setting) {
+    case 'enabled': lines.push({ text: 'Windows 설정에서 기획툴 알림이 켜져 있습니다.', ok: true }); break;
+    case 'disabled_app': fix = 'Windows 설정 → 시스템 → 알림에서 "기획툴"(PlanningTool)을 켜세요.';
+      lines.push({ text: `Windows 설정에서 기획툴 알림이 꺼져 있습니다. ${fix}`, ok: false }); break;
+    case 'disabled_user': fix = 'Windows 설정 → 시스템 → 알림에서 맨 위 "알림"을 켜세요.';
+      lines.push({ text: `이 PC의 Windows 알림이 모두 꺼져 있습니다. ${fix}`, ok: false }); break;
+    case 'disabled_policy': fix = '회사 정책(그룹 정책)이 알림을 막고 있습니다. PC 관리자에게 문의하세요.';
+      lines.push({ text: fix, ok: false }); break;
+    case 'disabled_manifest':
+    case 'not_registered': fix = '시작 메뉴의 기획툴 바로 가기로 실행하거나, 최신 설치 파일로 다시 설치하세요.';
+      lines.push({ text: `Windows에 기획툴 알림이 등록되지 않았습니다. ${fix}`, ok: false }); break;
+    default: lines.push({ text: 'Windows 알림 설정을 확인하지 못했습니다. 테스트 알림으로 확인하세요.', ok: true });
+  }
+  if (s.mode === 'priority_only' || s.mode === 'alarms_only') {
+    const dnd = '방해 금지 또는 집중 모드가 켜져 있어 알림이 화면에 뜨지 않고 알림 센터에만 쌓입니다. 작업 표시줄 오른쪽 시계를 눌러 끄거나, 우선순위 알림에 기획툴을 추가하세요.';
+    lines.push({ text: dnd, ok: false });
+    if (!fix) fix = dnd;
+  } else if (s.mode === 'unrestricted') {
+    lines.push({ text: '방해 금지·집중 모드가 꺼져 있습니다.', ok: true });
+  }
+  const blocked = s.setting !== 'enabled' && s.setting !== 'unknown';
+  return { lines, blocked, fix };
 }

@@ -324,6 +324,105 @@ fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> 
     show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) })
 }
 
+/// 이 PC의 Windows 알림 상태(설정 화면 진단용, v0.3.4).
+/// setting: enabled | disabled_app | disabled_user | disabled_policy | disabled_manifest | not_registered | unknown
+/// mode: unrestricted | priority_only | alarms_only | unknown (방해 금지·집중 모드면 priority_only/alarms_only)
+#[derive(serde::Serialize)]
+struct NotificationStatus {
+    setting: String,
+    mode: String,
+    app_id: String,
+    supported: bool,
+}
+
+#[cfg(windows)]
+fn notification_status_impl(app: &AppHandle) -> NotificationStatus {
+    use windows::core::HSTRING;
+    use windows::UI::Notifications::{NotificationSetting, ToastNotificationManager, ToastNotificationMode};
+    let app_id = toast_app_id(app);
+    let setting = match ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id.as_str())).and_then(|n| n.Setting()) {
+        Ok(s) if s == NotificationSetting::Enabled => "enabled",
+        Ok(s) if s == NotificationSetting::DisabledForApplication => "disabled_app",
+        Ok(s) if s == NotificationSetting::DisabledForUser => "disabled_user",
+        Ok(s) if s == NotificationSetting::DisabledByGroupPolicy => "disabled_policy",
+        Ok(s) if s == NotificationSetting::DisabledByManifest => "disabled_manifest",
+        Ok(_) => "unknown",
+        // 0x80070490(요소 없음): 시작 메뉴 바로 가기에 앱 ID가 등록되지 않음
+        Err(e) if e.code().0 as u32 == 0x8007_0490 => "not_registered",
+        Err(_) => "unknown",
+    };
+    let mode = match ToastNotificationManager::GetDefault().and_then(|m| m.NotificationMode()) {
+        Ok(m) if m == ToastNotificationMode::Unrestricted => "unrestricted",
+        Ok(m) if m == ToastNotificationMode::PriorityOnly => "priority_only",
+        Ok(m) if m == ToastNotificationMode::AlarmsOnly => "alarms_only",
+        _ => "unknown",
+    };
+    NotificationStatus { setting: setting.into(), mode: mode.into(), app_id, supported: true }
+}
+
+#[cfg(not(windows))]
+fn notification_status_impl(_app: &AppHandle) -> NotificationStatus {
+    NotificationStatus { setting: "unknown".into(), mode: "unknown".into(), app_id: String::new(), supported: false }
+}
+
+#[tauri::command]
+fn notification_status(app: AppHandle) -> NotificationStatus {
+    notification_status_impl(&app)
+}
+
+/// Windows 설정 → 알림 화면을 연다
+#[tauri::command]
+fn open_notification_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg("ms-settings:notifications")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Windows에서만 지원합니다".into())
+    }
+}
+
+/// 안 읽은 알림 수: 트레이 툴팁과 작업 표시줄 겹침 아이콘(빨간 점)에 보인다
+fn badge_tooltip(count: u32) -> String {
+    match count {
+        0 => "기획툴".to_string(),
+        n if n > 99 => "기획툴 · 읽지 않은 알림 99개 이상".to_string(),
+        n => format!("기획툴 · 읽지 않은 알림 {n}개"),
+    }
+}
+
+fn badge_dot() -> tauri::image::Image<'static> {
+    const N: u32 = 16;
+    let mut rgba = Vec::with_capacity((N * N * 4) as usize);
+    for y in 0..N {
+        for x in 0..N {
+            let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+            let d = (dx * dx + dy * dy).sqrt();
+            let alpha = if d <= 6.5 { 255 } else if d <= 7.5 { ((7.5 - d) * 255.0) as u8 } else { 0 };
+            let (r, g, b) = if d <= 5.5 { (220, 38, 38) } else { (255, 255, 255) };
+            rgba.extend_from_slice(&[r, g, b, alpha]);
+        }
+    }
+    tauri::image::Image::new_owned(rgba, N, N)
+}
+
+#[tauri::command]
+fn set_unread_badge(app: AppHandle, count: u32) -> Result<(), String> {
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(badge_tooltip(count)));
+    }
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_overlay_icon(if count > 0 { Some(badge_dot()) } else { None });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn autostart_get(app: AppHandle) -> Result<bool, String> {
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
@@ -428,7 +527,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
-            desktop_notify, autostart_get, autostart_set
+            desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
+            set_unread_badge
         ])
         .run(tauri::generate_context!())
         .expect("기획툴을 시작하지 못했습니다");
@@ -481,6 +581,15 @@ mod tests {
         assert!(!app_path_ok("javascript:alert(1)"));
         assert!(!app_path_ok("/docs/<script>"));
         assert!(!app_path_ok(&format!("/{}", "a".repeat(400))));
+    }
+
+    #[test]
+    fn badge_text() {
+        assert_eq!(badge_tooltip(0), "기획툴");
+        assert_eq!(badge_tooltip(3), "기획툴 · 읽지 않은 알림 3개");
+        assert_eq!(badge_tooltip(150), "기획툴 · 읽지 않은 알림 99개 이상");
+        let dot = badge_dot();
+        assert_eq!((dot.width(), dot.height(), dot.rgba().len()), (16, 16, 16 * 16 * 4));
     }
 
     #[test]

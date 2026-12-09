@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { rpc } from '../../lib/api';
 import { fmtDateTime } from '../../lib/format';
+import { markNotificationRead } from '../../lib/notificationReads';
 import type { Notification } from '../../lib/queries/laneA';
 import { ErrorBox, Loading, useRun } from '../ui';
 import { Badge, Button, Card, EmptyState } from '../ui/index';
@@ -44,7 +45,11 @@ export function NotificationFeed({ compact = false, onNavigate }: { compact?: bo
       {inbox.isSuccess && !rows.length && <EmptyState>새로 표시할 알림이 없습니다.</EmptyState>}
       <ol className="a-notification-list">
         {rows.map((row) => <li key={row.id} data-unread={!row.seen}>
-          <Link to={row.path} onClick={onNavigate}>
+          <Link to={row.path} onClick={() => {
+            // 알림을 열면 그 알림만 읽음 처리한다(v0.3.4). 실패해도 이동은 막지 않는다.
+            if (!row.seen && canParticipate) void markNotificationRead(client, profile?.id, row.id).catch(() => {});
+            onNavigate?.();
+          }}>
             <strong>{row.summary}</strong> {row.by_ai && <Badge tone="info">AI</Badge>}
             {!row.seen && <Badge tone="info">안 읽음</Badge>}
             <small>{fmtDateTime(row.at)}{row.actor_name && ` · ${row.actor_name}`}</small>

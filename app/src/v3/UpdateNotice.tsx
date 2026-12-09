@@ -1,7 +1,7 @@
 // v0.3 업데이트 자동 알림: 시작할 때와 6시간마다 GitHub Releases의 latest.json을 확인한다(Tauri updater).
 // v0.3.2: 새 버전이면 앱 안 배너와 함께 Windows 알림을 버전마다 한 번 띄우고, 저장하지 않은 편집이 있으면 설치 전에 경고한다.
 // 설치 파일 서명은 updater가 공개 키로 검증한다. 토큰이나 비밀 값은 쓰지 않는다(공개 저장소).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../lib/native';
@@ -60,6 +60,21 @@ export async function notifyUpdate(version: string): Promise<void> {
   await showDesktopToast({ title: `기획툴 새 버전 ${version}`, body: '앱 위쪽의 "지금 업데이트"를 누르면 설치하고 다시 시작합니다.', path: '' }).catch(() => {});
 }
 
+// v0.3.4 설정 화면의 "업데이트 확인": 배너(UpdateNotice)가 등록한 함수를 불러 같은 상태·설치 흐름을 쓴다.
+export type ManualCheckResult =
+  | { kind: 'latest' }
+  | { kind: 'available'; version: string }
+  | { kind: 'disabled' }
+  | { kind: 'error'; message: string };
+let manualCheck: (() => Promise<ManualCheckResult>) | null = null;
+let manualInstall: (() => Promise<void>) | null = null;
+export function checkForUpdatesNow(): Promise<ManualCheckResult> {
+  return manualCheck ? manualCheck() : Promise.resolve({ kind: 'disabled' });
+}
+export function installUpdateNow(): Promise<void> {
+  return manualInstall ? manualInstall() : Promise.resolve();
+}
+
 type State =
   | { kind: 'idle' }
   | { kind: 'available'; update: AvailableUpdate }
@@ -98,6 +113,28 @@ export function UpdateNotice({ api = tauriUpdater, notify = notifyUpdate, pendin
     return () => { gone = true; if (timer) clearInterval(timer); };
   }, [api, checkNow]);
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    manualCheck = async () => {
+      if (!await api.enabled()) return { kind: 'disabled' };
+      try {
+        const update = await api.check();
+        if (!update) return { kind: 'latest' };
+        setDismissed(null);
+        setState((prev) => prev.kind === 'installing' ? prev : { kind: 'available', update });
+        return { kind: 'available', version: update.version };
+      } catch (e) {
+        return { kind: 'error', message: e instanceof Error ? e.message : String(e) };
+      }
+    };
+    manualInstall = async () => {
+      const s = stateRef.current;
+      if (s.kind === 'available') await installRef.current(s.update);
+    };
+    return () => { manualCheck = null; manualInstall = null; };
+  }, [api]);
+
   const install = async (update: AvailableUpdate) => {
     const edits = pending();
     if (edits.length && !await confirmInstall(`저장하지 않은 편집이 있습니다: ${edits.join(', ')}. 업데이트하면 앱이 다시 시작되어 저장하지 않은 내용을 잃을 수 있습니다. 먼저 저장하려면 취소하세요.`)) return;
@@ -109,6 +146,9 @@ export function UpdateNotice({ api = tauriUpdater, notify = notifyUpdate, pendin
       setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
     }
   };
+
+  const installRef = useRef(install);
+  installRef.current = install;
 
   if (state.kind === 'idle') return null;
   if (state.kind === 'error') return <div className="banner err v3-update" role="alert">

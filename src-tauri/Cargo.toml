@@ -1,6 +1,6 @@
 [package]
 name = "planning-tool"
-version = "0.3.3"
+version = "0.3.4"
 description = "팀 공용 기획툴"
 edition = "2021"
 rust-version = "1.80"
@@ -28,6 +28,7 @@ serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
+windows = { version = "0.62", features = ["UI_Notifications"] }
 
 [profile.release]
 codegen-units = 1

@@ -9,7 +9,7 @@ export function cspFor(url, base = baseConfig.app.security.csp) {
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url) || project.origin !== url.replace(/\/$/, '')) {
     throw new Error('VITE_SUPABASE_URL은 https://<ref>.supabase.co 형식이어야 합니다.');
   }
-  return base.replace(/(?:^|;\s*)connect-src[^;]*/, `; connect-src 'self' ipc: http://ipc.localhost ${project.origin}`);
+  return base.replace(/(?:^|;\s*)connect-src[^;]*/, `; connect-src 'self' ipc: http://ipc.localhost ${project.origin} wss://${project.host}`);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

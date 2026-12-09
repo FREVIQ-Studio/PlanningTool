@@ -7,7 +7,7 @@ import { GripVertical } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useBuilds, useCategories, useRefresh, useUnassigned } from '../lib/queries';
 import { rpc } from '../lib/api';
-import { recentMark } from '../lib/format';
+import { recentMarkFor, seenAtOf, useSeenMap } from '../lib/seenMarks';
 import type { Build, BuildItem, Category } from '../lib/types';
 import { DisciplineDot, useAsk, useRun } from './ui';
 import { canWriteBuild } from '../lib/perm';
@@ -215,7 +215,8 @@ function ItemRow({ i, canEdit, first, last, move }: {
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `si:${i.id}`, disabled: !canEdit });
   const style = { transform: CSS.Transform.toString(transform), transition };
-  const mark = recentMark(i.created_at, i.updated_at);
+  const seen = useSeenMap();
+  const mark = recentMarkFor(i.created_at, i.updated_at, seenAtOf(seen, 'item', i.id));
   return (
     <div ref={setNodeRef} style={style} className={`trow item-row st-${i.status}`}>
       {canEdit && (

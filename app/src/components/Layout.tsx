@@ -1,7 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings } from 'lucide-react';
+import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings, Shield, UserRound } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -14,6 +14,8 @@ import { TreeBadgeProvider } from './TreeBadgeProvider';
 import { CommandPalette } from './CommandPalette';
 import { HelpDialog } from './HelpDialog';
 import { NavButtons, NavGestureListener, useNavHistory } from './NavGestures';
+import { MouseGestureListener } from './MouseGestures';
+import { comboLabel, getInputPrefs, matchesCombo, setInputPrefsUser, useInputPrefs } from '../lib/inputPrefs';
 import { isEditingContext } from '../lib/navGestures';
 import { useAsk, useToast } from './ui';
 import { Avatar, Button, IconButton, Menu, PillTabs, ThemeToggle } from './ui/index';
@@ -23,6 +25,7 @@ import { v3Nav } from '../nav/v3';
 import { UpdateNotice } from '../v3/UpdateNotice';
 import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
+import { useRealtimeSync, useUnreadBadge } from '../lib/notificationReads';
 import logo from '../assets/logo.svg';
 
 const areas = [
@@ -68,22 +71,34 @@ export function Layout() {
   const backupLate = badges.data && (!backup || Date.now() - Date.parse(backup) >= 3 * 86_400_000);
   const usage = sync?.usage_level;
 
+  // 제스처·단축키 설정은 사용자별로 이 PC에 저장한다 (v0.3.4)
+  useLayoutEffect(() => { setInputPrefsUser(profile?.id ?? null); }, [profile?.id]);
+  const inputPrefs = useInputPrefs();
+  const paletteHint = inputPrefs.keysEnabled.palette && inputPrefs.keys.palette[0] ? comboLabel(inputPrefs.keys.palette[0]) : '';
+
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      const p = getInputPrefs();
+      if (p.keysEnabled.palette && matchesCombo(event, p.keys.palette)) {
         event.preventDefault();
         setPalette(true);
-      } else if (event.ctrlKey && /^[1-6]$/.test(event.key)) {
+      } else if (p.tabKeys && event.ctrlKey && !event.altKey && !event.shiftKey && /^[1-6]$/.test(event.key)) {
         event.preventDefault();
         const tab = areas[Number(event.key) - 1];
         if (!tab.disabled) nav(tab.to);
-      } else if (event.key === 'F5') {
+      } else if (p.keysEnabled.refresh && matchesCombo(event, p.keys.refresh)) {
         event.preventDefault();
         void refresh();
-      } else if (event.key === 'F1' || (event.key === '?' && !event.ctrlKey && !event.altKey && !event.metaKey && !isEditingContext(event.target))) {
+      } else if (p.keysEnabled.help && matchesCombo(event, p.keys.help)) {
+        // 글자 하나(예: ?)는 입력칸에서 그대로 입력한다
+        const plain = !event.ctrlKey && !event.altKey && !event.metaKey && event.key.length === 1;
+        if (plain && isEditingContext(event.target)) return;
         if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
         event.preventDefault();
         setHelp(true);
+      } else if (event.key === 'F5') {
+        // 새로 고침 키를 바꾸거나 꺼도 WebView 전체 새로 고침은 막는다(편집 내용 보호)
+        event.preventDefault();
       }
     };
     window.addEventListener('keydown', key);
@@ -112,6 +127,9 @@ export function Layout() {
 
   // 관리자가 정한 직군 이름·순서를 기존 표(DISCIPLINE)에 반영한다 (v0.3)
   useDisciplineSync(!!profile);
+  // 새 알림·변경을 Realtime으로 바로 받고, 안 읽은 개수를 트레이·작업 표시줄에도 보인다 (v0.3.4)
+  useRealtimeSync(profile?.id ?? null, !!profile && !offline);
+  useUnreadBadge(sync?.unread_notifications);
 
   return <div className="shell">
     <header className="shell-topbar">
@@ -126,15 +144,24 @@ export function Layout() {
       </PillTabs>
       <Menu label="화면 더보기"><div className="shell-mobile-tabs">{areas.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}</div></Menu>
       <div className="shell-top-tools">
-        <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span><kbd>Ctrl K</kbd></Button>
+        <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span>{paletteHint && <kbd>{paletteHint}</kbd>}</Button>
         <IconButton label="새로 고침 (F5)" onClick={() => void refresh()}><RefreshCw size={17} /></IconButton>
         <IconButton label="단축키와 제스처 (?)" onClick={() => setHelp(true)}><CircleHelp size={18} /></IconButton>
         <ThemeToggle />
         <NotificationSlot unread={sync?.unread_notifications ?? 0} />
-        <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<Avatar name={profile?.display_name ?? ''} />}>
-          <NavLink to="/me">내 정보</NavLink>
-          {isAdminRole && <><NavLink to="/admin/users">사용자 관리{pending ? ` (${pending})` : ''}</NavLink><NavLink to="/admin/templates">템플릿·직군</NavLink><NavLink to="/admin/ops">운영</NavLink></>}
-          <Button onClick={confirmSignOut}>로그아웃</Button>
+        {/* 프로필은 오른쪽 위 한 곳에만 둔다(v0.3.4). 누르면 내 프로필·설정·관리·로그아웃 */}
+        <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<span className="shell-profile-trigger"><Avatar name={profile?.display_name ?? ''} />{pending > 0 && <span className="shell-profile-dot" aria-hidden="true" />}</span>}>
+          <div className="shell-profile-head"><strong>{profile?.display_name ?? '사용자'}</strong></div>
+          <NavLink to="/me"><UserRound size={15} /> 내 프로필</NavLink>
+          <NavLink to="/settings"><Settings size={15} /> 설정</NavLink>
+          {isAdminRole && <>
+            <hr />
+            <NavLink to="/admin/users"><Shield size={15} /> 사용자 관리{pending ? ` (${pending})` : ''}</NavLink>
+            <NavLink to="/admin/templates">템플릿·직군</NavLink>
+            <NavLink to="/admin/ops">운영</NavLink>
+          </>}
+          <hr />
+          <Button onClick={confirmSignOut}><LogOut size={15} /> 로그아웃</Button>
         </Menu>
       </div>
     </header>
@@ -159,11 +186,6 @@ export function Layout() {
         {panel && <IconButton label={panelOpen ? '계층 패널 접기' : '계층 패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}>
           {panelOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
         </IconButton>}
-        <div className="shell-rail-bottom">
-          {isAdminRole && <NavLink to="/admin/ops" aria-label="관리" title="관리"><Settings size={19} /></NavLink>}
-          <NavLink to="/me" aria-label="내 정보" title="내 정보"><Avatar name={profile?.display_name ?? ''} /></NavLink>
-          <IconButton label="로그아웃" onClick={confirmSignOut}><LogOut size={19} /></IconButton>
-        </div>
       </nav>
       {panelOpen && <TreeBadgeProvider render={treeBadges}><Sidebar /></TreeBadgeProvider>}
       <main className="content"><Outlet context={{ openSearch: () => setPalette(true) }} /></main>
@@ -172,5 +194,7 @@ export function Layout() {
     {palette && <CommandPalette onClose={() => setPalette(false)} />}
     {help && <HelpDialog onClose={() => setHelp(false)} />}
     <NavGestureListener go={navHistory.go} />
+    <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}
+      refresh={() => void refresh()} palette={() => setPalette(true)} home={() => nav('/')} />
   </div>;
 }

@@ -54,3 +54,20 @@
 .v3-notify-kinds { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; width: 100%; }
 .v3-notify-kinds:disabled { opacity: .55; }
 .v3-notify-kinds legend { padding: 0 4px; }
+
+/* 설정 화면 (v0.3.4) */
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.settings-grid > .settings-input { grid-column: 1 / -1; }
+.settings-update h3, .settings-input h3, .settings-input h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+.settings-input section { margin: 14px 0; }
+.settings-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.settings-fieldset:disabled { opacity: .55; }
+.settings-range input { width: min(320px, 100%); }
+.settings-gesture-table, .settings-key-table { max-width: 560px; }
+.settings-gesture-table select { min-width: 180px; }
+.settings-key-recorder { display: inline-grid; gap: 4px; }
+.settings-error { color: var(--danger); }
+.v3-notify-diag { display: grid; gap: 8px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.v3-notify-diag ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 4px; }
+.v3-notify-diag li[data-tone="warn"] { color: var(--warn); }
+.v3-notify-diag li[data-tone="ok"] { color: var(--ok); }

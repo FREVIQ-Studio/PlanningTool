@@ -8,7 +8,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useDocuments, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { CreateDocumentModal } from '../components/CreateDocumentModal';
-import { DISCIPLINE, fmtDateTime, recentMark } from '../lib/format';
+import { DISCIPLINE, fmtDateTime } from '../lib/format';
+import { recentMarkFor, seenAtOf, useSeenMap } from '../lib/seenMarks';
 import type { Discipline, DocumentRow } from '../lib/types';
 import { DisciplineDot, ErrorBox, Loading, PublishBadge, VersionBadge, useRun } from '../components/ui';
 import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/index';
@@ -16,6 +17,7 @@ import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/ind
 export function DocsPage() {
   const docs = useDocuments();
   const items = useAllItems();
+  const seen = useSeenMap();
   const { canEdit, isAdmin } = useAuth();
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
   const [state, setState] = useState<'all' | 'draft' | 'changes' | 'unlinked' | 'deleted'>('all');
@@ -60,7 +62,7 @@ export function DocsPage() {
   const KindIcon = ({ kind }: { kind?: string }) => kind === 'canvas' ? <PenTool size={14} aria-label="캔버스" /> : <FileText size={14} aria-label="마크다운" />;
 
   const Row = ({ d, depth }: { d: DocumentRow; depth: number }) => {
-    const mark = recentMark(d.created_at, d.updated_at);
+    const mark = recentMarkFor(d.created_at, d.updated_at, seenAtOf(seen, 'document', d.id));
     const sortable = useSortable({ id: String(d.id), disabled: !canEdit || Boolean(filtering) || depth > 0 });
     const style = depth === 0 ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition } : undefined;
     return (

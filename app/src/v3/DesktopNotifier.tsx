@@ -6,11 +6,13 @@ import { Bell } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { rpc } from '../lib/api';
 import { isTauri } from '../lib/native';
-import { useRun } from '../components/ui';
+import { useRun, useToast } from '../components/ui';
+import { markNotificationRead } from '../lib/notificationReads';
 import { Button, Card } from '../components/ui/index';
 import {
-  FETCH_LIMIT, NOTIF_KINDS, getAutostart, listenToastOpen, normalizePrefs, planToasts, readLastToastId,
-  setAutostart, showDesktopToast, writeLastToastId, type DesktopPrefs, type DesktopRow,
+  FETCH_LIMIT, NOTIF_KINDS, describeNotificationStatus, getAutostart, getNotificationStatus, listenToastOpen, normalizePrefs,
+  openNotificationSettings, planToasts, readLastToastId, setAutostart, showDesktopToast, writeLastToastId,
+  type DesktopPrefs, type DesktopRow, type NotificationStatus,
 } from './desktopNotify';
 
 export function useDesktopPrefs(uid: string | undefined, enabled = true) {
@@ -27,13 +29,21 @@ export function DesktopNotifier() {
   const prefs = useDesktopPrefs(uid, isTauri && !offline);
   const busy = useRef(false);
   const started = useRef<string | null>(null);
+  const toast = useToast();
+  const qc = useQueryClient();
+  // Windows 알림을 누르면 그 알림을 읽음 처리한다(경로 → 알림 id). v0.3.4
+  const toastIds = useRef(new Map<string, number>());
 
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
-    void listenToastOpen((path) => nav(path)).then((f) => { if (gone) f(); else off = f; });
+    void listenToastOpen((path) => {
+      const id = toastIds.current.get(path);
+      if (id) { toastIds.current.delete(path); void markNotificationRead(qc, uid, id).catch(() => {}); }
+      nav(path);
+    }).then((f) => { if (gone) f(); else off = f; });
     return () => { gone = true; off?.(); };
-  }, [nav]);
+  }, [nav, qc, uid]);
 
   const lastChange = sync?.last_change_id;
   const unread = sync?.unread_notifications;
@@ -54,11 +64,14 @@ export function DesktopNotifier() {
         writeLastToastId(uid, Math.max(plan.lastId, lastChange));
         // 실행 중에는 창을 보고 있으면 앱 안 알림만으로 충분하다. 시작 요약은 항상 띄운다.
         const watching = document.visibilityState === 'visible' && document.hasFocus();
+        for (const t of plan.toasts) if (t.id) toastIds.current.set(t.path, t.id);
         if (startup || !watching) for (const t of plan.toasts) void showDesktopToast(t).catch(() => {});
+        // 창을 보고 있을 때도 놓치지 않도록 앱 안 알림을 짧게 띄운다(v0.3.4)
+        else for (const t of plan.toasts) toast(`${t.title} — ${t.body}`);
       })
       .catch(() => { /* 다음 폴링에서 다시 시도 */ })
       .finally(() => { busy.current = false; started.current = uid; });
-  }, [uid, lastChange, unread, prefs.data]);
+  }, [uid, lastChange, unread, prefs.data, toast]);
 
   return null;
 }
@@ -70,7 +83,11 @@ export function DesktopNotificationSettings() {
   const qc = useQueryClient();
   const run = useRun();
   const [autostart, setAuto] = useState<boolean | null>(null);
-  useEffect(() => { void getAutostart().then(setAuto); }, []);
+  const [status, setStatus] = useState<NotificationStatus | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const recheck = async () => { const s = await getNotificationStatus(); setStatus(s); return s; };
+  useEffect(() => { void getAutostart().then(setAuto); void recheck(); }, []);
+  const diag = status ? describeNotificationStatus(status) : null;
 
   const save = async (next: DesktopPrefs) => {
     qc.setQueryData(['desktop-prefs', profile?.id], next);
@@ -105,9 +122,33 @@ export function DesktopNotificationSettings() {
           }} />
         <span>Windows 시작 시 자동 실행 <small className="muted">이 PC에만 적용, 트레이로 시작</small></span>
       </label>
-      <Button disabled={!p.enabled} onClick={() => void run(() => showDesktopToast({ title: '기획툴 알림 테스트', body: '이렇게 표시됩니다. 누르면 알림함이 열립니다.', path: '/notifications' }))}>
-        테스트 알림 보내기
-      </Button>
+      <div className="v3-notify-diag" role="status">
+        <strong>이 PC의 Windows 알림 상태</strong>
+        {diag ? <ul>
+          {diag.lines.map((line) => <li key={line.text} data-tone={line.ok ? 'ok' : 'warn'}>{line.ok ? '✓' : '!'} {line.text}</li>)}
+        </ul> : <p className="small muted">확인 중…</p>}
+        <div className="row gap wrap">
+          <Button onClick={async () => {
+            setTestResult(null);
+            const s = await recheck();
+            const d = describeNotificationStatus(s);
+            try {
+              await showDesktopToast({ title: '기획툴 알림 테스트', body: '이렇게 표시됩니다. 누르면 알림함이 열립니다.', path: '/notifications' });
+              setTestResult(d.blocked
+                ? `테스트 알림을 보냈지만 Windows가 막고 있어 표시되지 않습니다. ${d.fix}`
+                : '테스트 알림을 보냈습니다. 화면 오른쪽 아래에 보이지 않으면 방해 금지·집중 모드와 Windows 설정의 "기획툴" 알림을 확인하세요.');
+            } catch (e) {
+              setTestResult(`테스트 알림을 보내지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }}>
+            테스트 알림 보내기
+          </Button>
+          <Button onClick={() => void openNotificationSettings()}>Windows 알림 설정 열기</Button>
+          <Button onClick={() => void recheck()}>다시 확인</Button>
+        </div>
+        {testResult && <p className="small">{testResult}</p>}
+        {!p.enabled && <p className="small muted">위의 "새 알림을 Windows 알림으로도 받기"가 꺼져 있으면 새 알림은 앱 안 알림함에만 옵니다.</p>}
+      </div>
     </>}
   </Card>;
 }

@@ -26,3 +26,14 @@ it('AI 초안은 비교 확인 후에만 확정할 수 있다', async () => {
   expect(ask.mock.calls[0][0].fields).toContainEqual(expect.objectContaining({ name: 'compared', required: true }));
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it('확정 사유는 선택 사항이다: 비워 두면 null로 확정한다 (v0.3.4)', async () => {
+  ask.mockResolvedValueOnce({ reason: '   ' });
+  rpc.mockResolvedValueOnce({ version_no: 4 });
+  const { result } = renderHook(() => usePublishConfirm());
+  expect(await result.current({ docId: 7, revNo: 2, nextVersion: 4 })).toBe(true);
+  const reason = ask.mock.calls[0][0].fields.find((f: { name: string }) => f.name === 'reason');
+  expect(reason.required).toBeFalsy();
+  expect(rpc).toHaveBeenCalledWith('publish_document', { p_id: 7, p_rev_no: 2, p_publish_note: null });
+  expect(toast).toHaveBeenCalledWith('v4로 확정했습니다.');
+});

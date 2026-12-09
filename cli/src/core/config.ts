@@ -83,10 +83,17 @@ export function validateServer(url: string, key: string): { url: string; key: st
   if (!u || !okProto || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
     throw usage('서버 주소는 https://<ref>.supabase.co 형태의 원본 URL이어야 합니다.');
   }
-  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) && !(local && allowLocalhost() && /^[A-Za-z0-9._-]{8,}$/.test(key))) {
-    throw usage('Supabase publishable 키(sb_publishable_…)를 넣으세요. secret 키는 쓰지 않습니다.');
+  if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) && !isAnonJwt(key) && !(local && allowLocalhost() && /^[A-Za-z0-9._-]{8,}$/.test(key))) {
+    throw usage('Supabase publishable 키(sb_publishable_… 또는 이전 anon 키)를 넣으세요. secret·service_role 키는 쓰지 않습니다.');
   }
   return { url: u.origin, key };
+}
+
+// 이전 형식 공개 키(anon JWT). 앱이 이 형식을 쓰는 팀이 있다. role이 anon일 때만 받는다(service_role 거절).
+export function isAnonJwt(key: string): boolean {
+  const m = /^eyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/.exec(key);
+  if (!m) return false;
+  try { return (JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8')) as { role?: unknown }).role === 'anon'; } catch { return false; }
 }
 
 export function profileName(explicit?: string): string {

@@ -12,6 +12,7 @@ import { summarize, diffScenes } from '../src/edit/canvas';
 import { listTools, mcpCommands, TOOLS } from '../src/mcp/server';
 import { describe as describeCmd } from '../src/commands/meta';
 import { pathAdd, pathCommand, pathHas, pathRemove } from '../src/core/winpath';
+import { isAnonJwt, validateServer } from '../src/core/config';
 
 const meta = { request_id: null, duration_ms: 0, cli_version: '0.5.0', server: null, profile: null };
 
@@ -233,5 +234,17 @@ describe('사용자 PATH 편집(pt __path)', () => {
   it('사용법 오류는 exit 2', () => {
     expect(pathCommand(['nope', 'C:\\x']).exit).toBe(2);
     expect(pathCommand([]).exit).toBe(2);
+  });
+});
+
+describe('서버 키 검사', () => {
+  const jwt = (payload: object) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.c2ln`;
+  it('sb_publishable_와 이전 anon JWT는 받고 service_role·secret은 거절한다', () => {
+    expect(validateServer('https://x.supabase.co', 'sb_publishable_abc').key).toBe('sb_publishable_abc');
+    expect(validateServer('https://x.supabase.co', jwt({ role: 'anon' })).url).toBe('https://x.supabase.co');
+    expect(isAnonJwt(jwt({ role: 'service_role' }))).toBe(false);
+    expect(() => validateServer('https://x.supabase.co', jwt({ role: 'service_role' }))).toThrow(/publishable/);
+    expect(() => validateServer('https://x.supabase.co', 'sb_secret_abc')).toThrow(PtError);
+    expect(isAnonJwt('eyJ.not-json.x')).toBe(false);
   });
 });

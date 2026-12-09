@@ -29,8 +29,8 @@ Var LegacyFound
   ${EndIf}
   ; 실행 파일 이름(planning-tool.exe)은 Cargo 패키지 이름이라 바뀌지 않는다. 예전 제거 등록이 있는지로 판단한다.
   ReadRegStr $LegacyUninst HKCU "${LEGACY_UNINSTKEY}" "UninstallString"
-  ${If} $LegacyDir != $INSTDIR
-  ${AndIf} $LegacyUninst != ""
+  ; 새 설치 위치가 예전 폴더와 같아도(Folio 설치 위치 키가 남은 경우) 예전 등록이 있으면 정리한다
+  ${If} $LegacyUninst != ""
   ${AndIf} ${FileExists} "$LegacyDir\uninstall.exe"
     StrCpy $LegacyFound 1
     ReadRegStr $LegacyAutostart HKCU "${RUNKEY}" "${LEGACY_PRODUCT}"
@@ -40,6 +40,11 @@ Var LegacyFound
     ; _?= : 제거기를 임시 폴더로 복사하지 않고 제자리에서 실행해 끝날 때까지 기다린다
     ExecWait '"$LegacyDir\uninstall.exe" /S _?=$LegacyDir'
     Delete "$LegacyDir\uninstall.exe"
+    ; 예전 제거기가 남긴 것이 있어도(제거기가 이미 다른 버전으로 바뀐 경우 등) 예전 이름의 등록은 모두 지운다
+    DeleteRegKey HKCU "${LEGACY_UNINSTKEY}"
+    DeleteRegValue HKCU "${RUNKEY}" "${LEGACY_PRODUCT}"
+    Delete "$SMPROGRAMS\${LEGACY_PRODUCT}.lnk"
+    Delete "$DESKTOP\${LEGACY_PRODUCT}.lnk"
     DeleteRegKey HKCU "${LEGACY_DIRKEY}"
     DeleteRegKey /ifempty HKCU "Software\${LEGACY_PRODUCT}"
     ; 예전 폴더에 설치한다 (이후 업데이트는 Folio 설치 위치 키로 이 폴더를 찾는다).
@@ -47,7 +52,9 @@ Var LegacyFound
     StrCpy $LegacyUninst $INSTDIR
     StrCpy $INSTDIR $LegacyDir
     SetOutPath $INSTDIR
-    RMDir "$LegacyUninst"
+    ${If} $LegacyUninst != $LegacyDir
+      RMDir "$LegacyUninst"
+    ${EndIf}
   ${EndIf}
 !macroend
 

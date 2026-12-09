@@ -5,7 +5,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useBuilds, useCategories, useRefresh, useUnassigned } from '../lib/queries';
+import { useAllItems, useBuildItems, useBuilds, useCategories, useRefresh, useUnassigned } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { recentMarkFor, seenAtOf, useSeenMap } from '../lib/seenMarks';
 import type { Build, BuildItem, Category } from '../lib/types';
@@ -58,22 +58,22 @@ export function Sidebar() {
       p_name: r.name, p_title: r.title || '', p_description: '', p_target_date: r.target || null,
       p_copy_categories_from: r.copy && latest ? latest.id : null,
     }), '빌드를 만들었습니다.');
-    if (id) { refresh(); nav(`/builds/${id}`); }
+    if (id) { refresh(['build', 'category', 'item']); nav(`/builds/${id}`); }
   };
 
   const move = async (fn: 'move_item' | 'move_category', id: number, dir: 'up' | 'down') => {
     await run(() => rpc(fn, { p_id: id, p_direction: dir }));
-    refresh();
+    refresh(['build', 'category', 'item']);
   };
 
   const reorderCats = async (buildId: number, ids: number[]) => {
     const r = await run(() => rpc('reorder_categories', { p_build_id: buildId, p_ids: ids }));
-    if (r !== undefined) refresh();
+    if (r !== undefined) refresh(['build', 'category', 'item']);
   };
 
   const reorderItems = async (buildId: number, categoryId: number | null, ids: number[]) => {
     const r = await run(() => rpc('reorder_items', { p_build_id: buildId, p_category_id: categoryId, p_ids: ids }));
-    if (r !== undefined) refresh();
+    if (r !== undefined) refresh(['build', 'category', 'item']);
   };
 
   return (
@@ -104,7 +104,10 @@ function BuildNode({ b, data, open, isOpen, toggle, canEdit, move, reorderCats, 
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const cats = [...(data?.cats ?? [])].sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
-  const items = data?.items ?? [];
+  // 완료·보관 빌드의 항목은 펼칠 때만 받는다 (v0.4.0)
+  const closed = b.status === 'done' || b.status === 'archived';
+  const lazy = useBuildItems(closed && open ? b.id : null);
+  const items = closed ? lazy.data ?? [] : data?.items ?? [];
   const loose = items.filter((i) => !i.category_id).sort((x, y) => x.sort_order - y.sort_order || x.id - y.id);
 
   const onCatDrag = (e: DragEndEvent) => {

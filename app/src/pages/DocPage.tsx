@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMarkSeen } from '../lib/seenMarks';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useChangeLog, useDocument, useDocuments, useRefresh, useRevision, useRevisionByVersion } from '../lib/queries';
+import { useDocItems, useChangeLog, useDocument, useDocuments, useRefresh, useRevision, useRevisionByVersion } from '../lib/queries';
 import { rpc, select } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, fmtBytes, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
@@ -35,7 +35,7 @@ function DocumentDetail() {
   const specificDraftId = search.get('tab') === 'draft' && /^[1-9]\d{0,14}$/.test(search.get('rev') ?? '') ? Number(search.get('rev')) : null;
   const specificDraft = useRevision(specificDraftId);
   const byVer = useRevisionByVersion(docId, version);
-  const items = useAllItems();
+  const items = useDocItems(docId);
   const docs = useDocuments();
   const log = useChangeLog({ documentId: docId });
   const atts = useQuery({
@@ -72,7 +72,7 @@ function DocumentDetail() {
   const effectiveTab = offline && selectedTab === 'draft' ? 'published' : selectedTab === 'published' && !d.latest_published_rev_id && !version && !offline ? 'draft' : selectedTab;
   const draft = specificDraftId ? specificDraft.data?.document_id === d.id ? specificDraft.data : undefined : head.data;
   const rev = version ? byVer.data : effectiveTab === 'draft' ? draft : published.data;
-  const usedBy = (items.data ?? []).filter((i) => i.document_id === d.id);
+  const usedBy = items.data ?? [];
   const parent = docs.data?.find((x) => x.id === d.parent_id);
 
   // 확정 대상은 화면에 보이는 초안 리비전뿐이다 (옛 버전·확정본을 보면서 최신 초안을 확정하지 않게, DESIGN-v2 B5)
@@ -89,17 +89,17 @@ function DocumentDetail() {
     ] });
     if (!r) return;
     await run(() => rpc('update_document_meta', { p_id: d.id, p_parent_id: r.parent ? Number(r.parent) : null, p_discipline: r.discipline }), '저장했습니다.');
-    refresh();
+    refresh(['document', 'revision', 'item']);
   };
-  const move = async (dir: 'up' | 'down') => { await run(() => rpc('move_document', { p_id: d.id, p_direction: dir })); refresh(); };
+  const move = async (dir: 'up' | 'down') => { await run(() => rpc('move_document', { p_id: d.id, p_direction: dir })); refresh(['document', 'revision', 'item']); };
   const del = async () => {
-    if (await confirmDelete('document', d.id, d.title, <p className="small muted">삭제해도 관리자가 복원할 수 있습니다.</p>)) { refresh(); nav('/docs'); }
+    if (await confirmDelete('document', d.id, d.title, <p className="small muted">삭제해도 관리자가 복원할 수 있습니다.</p>)) { refresh(['document', 'revision', 'item']); nav('/docs'); }
   };
   const restore = async () => {
     const r = await reason('기획서 복원');
     if (!r) return;
     await run(() => rpc('restore_document', { p_id: d.id, p_reason: r }), '복원했습니다.');
-    refresh();
+    refresh(['document', 'revision', 'item']);
   };
   const copyCode = () => {
     const v = version ?? (effectiveTab === 'published' ? d.latest_version_no ?? undefined : undefined);

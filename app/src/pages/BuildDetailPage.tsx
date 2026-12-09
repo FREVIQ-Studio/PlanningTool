@@ -6,7 +6,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Kanban } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useBuilds, useCategories, useChangeLog, useDocuments, useRefresh } from '../lib/queries';
+import { useBuildItems, useBuilds, useCategories, useChangeLog, useDocuments, useRefresh } from '../lib/queries';
 import { useInvalidateLaneB, useIssueStats } from '../lib/queries/laneB';
 import { ApiError, rpc } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, KIND, fmtDate, fmtDateTime } from '../lib/format';
@@ -24,7 +24,7 @@ export function BuildDetailPage() {
   const catId = cid ? Number(cid) : null;
   const builds = useBuilds();
   const cats = useCategories();
-  const items = useAllItems();
+  const items = useBuildItems(buildId);
   const issueStats = useIssueStats(buildId);
   const { canEdit, isAdmin } = useAuth();
   const [tab, setTab] = useState<'items' | 'history' | 'snapshots'>('items');
@@ -93,7 +93,7 @@ export function BuildDetailPage() {
         toast('미완료 항목을 선택해 두었습니다. [선택 항목 이관] 또는 상태를 "제외"로 바꾸세요.', 'err');
       }
     }
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
 
   const editBuild = async () => {
@@ -104,7 +104,7 @@ export function BuildDetailPage() {
     ] });
     if (!r) return;
     await run(() => rpc('update_build', { p_id: b.id, p_title: r.title, p_description: r.description, p_target_date: r.target || null }), '저장했습니다.');
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
   const renameBuild = async () => {
     const r = await ask({ title: '빌드 이름 변경', fields: [
@@ -113,25 +113,25 @@ export function BuildDetailPage() {
     ] });
     if (!r) return;
     await run(() => rpc('rename_build', { p_id: b.id, p_name: r.name, p_reason: r.reason }), '이름을 바꿨습니다.');
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
   const deleteBuild = async () => {
-    if (await confirmDelete('build', b.id, `Build ${b.name}`)) { refresh(); nav('/builds'); }
+    if (await confirmDelete('build', b.id, `Build ${b.name}`)) { refresh(['build', 'category', 'item', 'issue']); nav('/builds'); }
   };
   const addCategory = async () => {
     const r = await ask({ title: '카테고리 추가', fields: [{ name: 'name', label: '이름', required: true }] });
     if (!r) return;
     await run(() => rpc('create_category', { p_build_id: b.id, p_name: r.name }), '카테고리를 만들었습니다.');
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
   const renameCategory = async (cid2: number, name: string) => {
     const r = await ask({ title: '카테고리 이름 변경', fields: [{ name: 'name', label: '이름', required: true, initial: name }] });
     if (!r) return;
     await run(() => rpc('rename_category', { p_id: cid2, p_name: r.name }), '바꿨습니다.');
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
   const deleteCategory = async (cid2: number, name: string) => {
-    if (await confirmDelete('category', cid2, name)) refresh();
+    if (await confirmDelete('category', cid2, name)) refresh(['build', 'category', 'item', 'issue']);
   };
 
   const onCategoryDragEnd = async (event: DragEndEvent) => {
@@ -142,7 +142,7 @@ export function BuildDetailPage() {
     if (oldIdx < 0 || newIdx < 0) return;
     const nextIds = arrayMove(bcats, oldIdx, newIdx).map((c) => c.id);
     const res = await run(() => rpc('reorder_categories', { p_build_id: b.id, p_ids: nextIds }), '카테고리 순서를 바꿨습니다.');
-    if (res !== undefined) refresh();
+    if (res !== undefined) refresh(['build', 'category', 'item', 'issue']);
   };
 
   const toggle = (iid: number) => { const s = new Set(sel); if (s.has(iid)) s.delete(iid); else s.add(iid); setSel(s); };
@@ -222,7 +222,7 @@ export function BuildDetailPage() {
           build={b}
           status={closingStatus}
           openIssueCount={openIssueCount}
-          onClose={(ok) => { setClosingStatus(null); if (ok) { refresh(); invalidateB(); } }}
+          onClose={(ok) => { setClosingStatus(null); if (ok) { refresh(['build', 'category', 'item', 'issue']); invalidateB(); } }}
         />
       )}
     </div>
@@ -275,7 +275,7 @@ function ItemTable({ items, build, categoryId, writable, sel, toggle }: {
       if (!r) return;
     }
     await run(() => rpc('update_item', { p_id: i.id, p_title: i.title, p_discipline: i.discipline, p_kind: i.kind, p_scope_note: i.scope_note, p_status: status, p_reason: r }));
-    refresh();
+    refresh(['build', 'category', 'item', 'issue']);
   };
 
   const onItemDragEnd = async (event: DragEndEvent) => {
@@ -286,7 +286,7 @@ function ItemTable({ items, build, categoryId, writable, sel, toggle }: {
     if (oldIdx < 0 || newIdx < 0) return;
     const nextIds = arrayMove(items, oldIdx, newIdx).map((x) => x.id);
     const res = await run(() => rpc('reorder_items', { p_build_id: build.id, p_category_id: categoryId, p_ids: nextIds }), '항목 순서를 바꿨습니다.');
-    if (res !== undefined) refresh();
+    if (res !== undefined) refresh(['build', 'category', 'item', 'issue']);
   };
 
   if (!items.length) return <div className="muted small pad">항목 없음</div>;
@@ -424,7 +424,7 @@ export function AddItemDialog({ build, cats, defaultCat, onClose }: {
       p_build_id: build?.id ?? null, p_category_id: f.cat ? Number(f.cat) : null, p_title: f.title, p_discipline: f.discipline,
       p_kind: f.kind, p_scope_note: f.scope, p_document_id: f.doc ? Number(f.doc) : null,
     }), '항목을 추가했습니다.');
-    if (id) { refresh(); onClose(); }
+    if (id) { refresh(['build', 'category', 'item', 'issue']); onClose(); }
   };
   return (
     <Modal title={build ? `Build ${build.name}에 항목 추가` : '미배정 항목 추가'} onClose={onClose} wide footer={<>
@@ -462,7 +462,7 @@ function CarryDialog({ build, itemIds, onClose }: { build: Build; itemIds: numbe
   const submit = async () => {
     const r = await run(() => rpc('carry_over_items', { p_source_build_id: build.id, p_target_build_id: Number(target), p_item_ids: itemIds, p_repin_latest: repin, p_reason: why }),
       `${itemIds.length}개 항목을 이관했습니다.`);
-    if (r !== undefined) { refresh(); onClose(true); }
+    if (r !== undefined) { refresh(['build', 'category', 'item', 'issue']); onClose(true); }
   };
   return (
     <Modal title={`항목 ${itemIds.length}개 이관`} onClose={() => onClose(false)} footer={<>

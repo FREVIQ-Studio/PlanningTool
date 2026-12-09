@@ -27,11 +27,11 @@ export function usePublishConfirm() {
       emitAppEvent({ type: 'doc:published', docId, version: saved.version_no });
       toast(`v${saved.version_no}로 확정했습니다.`);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'PT409') void refresh();
+      if (error instanceof ApiError && error.code === 'PT409') void refresh(['document', 'revision', 'item']);
       toast(error instanceof Error ? error.message : String(error), 'err');
       return false;
     }
-    void refresh();
+    void refresh(['document', 'revision', 'item']);
     return true;
   }, [ask, refresh, toast]);
 }

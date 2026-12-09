@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router';
 import { CalendarDays, Kanban, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useBuilds, useRefresh } from '../lib/queries';
+import { useItemCounts, useBuilds, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import { BuildStatusBadge, ErrorBox, Loading, useAsk, useRun } from '../components/ui';
@@ -16,7 +16,7 @@ function dDayText(targetDate: string | null): string | null {
 
 export function BuildsPage() {
   const builds = useBuilds();
-  const items = useAllItems();
+  const items = useItemCounts();
   const { canEdit } = useAuth();
   const ask = useAsk();
   const run = useRun();
@@ -39,7 +39,7 @@ export function BuildsPage() {
       p_name: r.name, p_title: r.title || '', p_description: r.description || '', p_target_date: r.target || null,
       p_copy_categories_from: r.copy && latest ? latest.id : null,
     }), '빌드를 만들었습니다.');
-    if (id) { refresh(); nav(`/builds/${id}`); }
+    if (id) { refresh('build'); nav(`/builds/${id}`); }
   };
 
   if (builds.isLoading) return <Loading />;

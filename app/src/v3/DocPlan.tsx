@@ -33,6 +33,6 @@ export function useEditDocPlan() {
     const ok = await run(() => rpc('update_document_meta_v2', { p: {
       id: doc.id, assignee_id: r.assignee ? String(r.assignee) : null, due_date: r.due ? String(r.due) : null,
     } }), '담당자·마감일을 저장했습니다.');
-    if (ok !== undefined) refresh();
+    if (ok !== undefined) refresh('document');
   }, [ask, run, refresh, members.data]);
 }

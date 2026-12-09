@@ -119,7 +119,7 @@ function DocumentEdit() {
       setStatus(r.unchanged ? '바뀐 내용이 없습니다' : `저장됨 (r${r.rev_no})`);
       toast(r.unchanged ? '바뀐 내용이 없어 새 리비전을 만들지 않았습니다.' : `저장했습니다 (r${r.rev_no}). 빌드에 반영하려면 확정하세요.`);
       if (!r.unchanged) emitAppEvent({ type: 'doc:saved', docId, revNo: r.rev_no });
-      refresh();
+      refresh(['document', 'revision']);
       return r.rev_no;
     } catch (e) {
       const err = e as ApiError;
@@ -274,7 +274,7 @@ function DocumentEdit() {
             try { await navigator.clipboard.writeText(content); } catch { /* */ }
             toast('내 내용을 클립보드에 복사했습니다. 최신본으로 다시 엽니다.');
             if (draftKey) try { localStorage.removeItem(draftKey); } catch { /* */ }
-            setConflict(null); setBase(null); refresh();
+            setConflict(null); setBase(null); refresh(['document', 'revision']);
           }}
           onClose={() => setConflict(null)} />
       )}

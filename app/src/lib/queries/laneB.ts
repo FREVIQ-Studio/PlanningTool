@@ -1,6 +1,6 @@
 // 레인 B의 이슈·캔버스 조회.
-import { useCallback } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { rpc, select } from '../api';
 import { emitAppEvent } from '../events';
 import type { CommentRow, EditLeaseRow, IssueDetailRow, IssueSpecLinkRow, IssueStats, IssueStatus, MemberOption } from '../types';
@@ -19,11 +19,29 @@ export interface IssueFilter {
   recent_closed_only?: boolean;
 }
 
-export function useIssues(filter: IssueFilter = {}, limit = 100) {
-  return useQuery({
-    queryKey: ['issues', filter, limit],
-    queryFn: () => rpc<IssueDetailRow[]>('list_issues', { p_filter: filter, p_cursor: null, p_limit: limit }),
+export const ISSUE_PAGE_SIZE = 200;
+export type IssueCursor = { sort_key: string; id: number } | null;
+// 이어 불러오기: 마지막 카드의 (sort_key, id) 다음부터 받는다(v0.4.0). 다시 받을 때 겹친 카드는 하나만 남긴다.
+export function nextIssueCursor(page: IssueDetailRow[], size = ISSUE_PAGE_SIZE): IssueCursor | undefined {
+  if (page.length < size) return undefined;
+  const last = page[page.length - 1];
+  return { sort_key: last.sort_key, id: last.id };
+}
+export function mergeIssuePages(pages: IssueDetailRow[][]): IssueDetailRow[] {
+  const seen = new Set<number>();
+  const out: IssueDetailRow[] = [];
+  for (const page of pages) for (const row of page) if (!seen.has(row.id)) { seen.add(row.id); out.push(row); }
+  return out;
+}
+export function useIssues(filter: IssueFilter = {}) {
+  const q = useInfiniteQuery({
+    queryKey: ['issues', filter],
+    initialPageParam: null as IssueCursor,
+    queryFn: ({ pageParam }) => rpc<IssueDetailRow[]>('list_issues', { p_filter: filter, p_cursor: pageParam, p_limit: ISSUE_PAGE_SIZE }),
+    getNextPageParam: (page) => nextIssueCursor(page),
   });
+  const data = useMemo(() => q.data ? mergeIssuePages(q.data.pages) : undefined, [q.data]);
+  return { ...q, data };
 }
 
 export function useIssue(issueId: number | null | undefined) {

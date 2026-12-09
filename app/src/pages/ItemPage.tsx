@@ -65,13 +65,13 @@ export function ItemPage() {
     const r = await reason(`최신 확정본 v${i.latest_version_no}로 갱신`, <>이 항목의 고정 버전을 v{i.pinned_version_no} → v{i.latest_version_no}로 바꿉니다. 변경 내용은 [비교]로 확인할 수 있습니다.</>, '갱신 사유');
     if (!r) return;
     await run(() => rpc('repin_item', { p_item_id: i.id, p_revision_id: i.latest_published_rev_id, p_expected_revision_id: i.pinned_revision_id, p_reason: r }), `v${i.latest_version_no}로 갱신했습니다.`);
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const unlinkDoc = async () => {
     const r = await reason('기획서 연결 해제', '연결을 끊으면 고정 버전도 사라집니다. 이력에는 남습니다.');
     if (!r) return;
     await run(() => rpc('unassign_document', { p_item_id: i.id, p_reason: r }), '연결을 해제했습니다.');
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const edit = async () => {
     const r = await ask({ title: '항목 수정', fields: [
@@ -83,23 +83,23 @@ export function ItemPage() {
     ] });
     if (!r) return;
     await run(() => rpc('update_item', { p_id: i.id, p_title: r.title, p_discipline: r.discipline, p_kind: r.kind, p_scope_note: r.scope, p_status: i.status, p_reason: r.reason || null }), '저장했습니다.');
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const setStatus = async (s: ItemStatus) => {
     let r: string | null = null;
     if (s === 'dropped') { r = await reason('항목 제외', undefined, '제외 사유'); if (!r) return; }
     await run(() => rpc('update_item', { p_id: i.id, p_title: i.title, p_discipline: i.discipline, p_kind: i.kind, p_scope_note: i.scope_note, p_status: s, p_reason: r }));
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const moveCategory = async (cid: string) => {
     await run(() => rpc('move_item', { p_id: i.id, p_direction: null, p_category_id: cid ? Number(cid) : null }), '카테고리를 옮겼습니다.');
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const unassignBuild = async () => {
     const r = await reason('미배정으로 빼기', '빌드에서 빼서 미배정 목록으로 옮깁니다.');
     if (!r) return;
     await run(() => rpc('unassign_item_from_build', { p_item_id: i.id, p_reason: r }), '미배정으로 옮겼습니다.');
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const assignBuild = async () => {
     const opts = (builds.data ?? []).filter((x) => x.status === 'planned' || x.status === 'active');
@@ -109,10 +109,10 @@ export function ItemPage() {
     ] });
     if (!r) return;
     await run(() => rpc('assign_item_to_build', { p_item_id: i.id, p_build_id: Number(r.build), p_category_id: null, p_reason: r.reason }), '빌드에 배정했습니다.');
-    refresh();
+    refresh(['item', 'build', 'revision']);
   };
   const del = async () => {
-    if (await confirmDelete('item', i.id, i.title)) { refresh(); nav(i.build_id ? `/builds/${i.build_id}` : '/unassigned'); }
+    if (await confirmDelete('item', i.id, i.title)) { refresh(['item', 'build', 'revision']); nav(i.build_id ? `/builds/${i.build_id}` : '/unassigned'); }
   };
 
   return (
@@ -239,7 +239,7 @@ function LinkDocDialog({ itemId, onClose }: { itemId: number; onClose: () => voi
       <button onClick={onClose}>취소</button>
       <button className="primary" disabled={!doc} onClick={async () => {
         const ok = await run(() => rpc('assign_document', { p_item_id: itemId, p_document_id: Number(doc), p_revision_id: null }), '연결했습니다. 최신 확정본이 고정됩니다.');
-        if (ok !== undefined) { refresh(); onClose(); }
+        if (ok !== undefined) { refresh(['item', 'build', 'revision']); onClose(); }
       }}>연결</button></>}>
       <input placeholder="제목으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <select size={10} value={doc} onChange={(e) => setDoc(e.target.value)} className="full">
@@ -261,7 +261,7 @@ function PinPickDialog({ itemId, docId, current, onClose }: { itemId: number; do
       <button onClick={onClose}>취소</button>
       <button className="primary" disabled={!rev || !why.trim()} onClick={async () => {
         const ok = await run(() => rpc('repin_item', { p_item_id: itemId, p_revision_id: Number(rev), p_expected_revision_id: current, p_reason: why }), '고정 버전을 바꿨습니다.');
-        if (ok !== undefined) { refresh(); onClose(); }
+        if (ok !== undefined) { refresh(['item', 'build', 'revision']); onClose(); }
       }}>고정</button></>}>
       <select size={8} className="full" value={rev} onChange={(e) => setRev(e.target.value)}>
         {published.map((r) => <option key={r.id} value={r.id} disabled={r.id === current}>v{r.version_no} · {fmtDateTime(r.published_at)}{r.publish_note ? ` · ${r.publish_note}` : ''}{r.id === current ? ' (현재)' : ''}</option>)}

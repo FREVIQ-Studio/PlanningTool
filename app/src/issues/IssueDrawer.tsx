@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, Bell, BellOff, Copy, ExternalLink, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useBuilds, useChangeLog, useDocuments } from '../lib/queries';
+import { useBuildItems, useBuilds, useChangeLog, useDocuments } from '../lib/queries';
 import {
   ISSUE_PRIORITY_LABEL,
   ISSUE_STATUS_LABEL,
@@ -38,7 +38,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const commentsQ = useIssueComments(issueId);
   const historyQ = useChangeLog({ limit: 50 });
   const builds = useBuilds();
-  const items = useAllItems();
+  const items = useBuildItems(issueQ.data?.build_id);
   const docs = useDocuments();
   const members = useMembers();
   const mentionable = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
@@ -78,7 +78,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const canDelete = isAdmin || (!frozen && canParticipate && (canEdit || (profile?.id === issue.reporter_id && issue.status === 'todo')));
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
   const writableBuilds = (builds.data ?? []).filter((b) => b.status === 'planned' || b.status === 'active');
-  const buildItems = (items.data ?? []).filter((i) => issue.build_id && i.build_id === issue.build_id);
+  const buildItems = items.data ?? [];
   const publishedDocs = (docs.data ?? []).filter((d) => !d.deleted_at && d.latest_published_rev_id !== null);
   const issueHistory = (historyQ.data ?? []).filter((h) => h.entity_type === 'issue' && h.entity_id === String(issue.id));
 

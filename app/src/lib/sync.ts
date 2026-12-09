@@ -4,23 +4,25 @@ import { emitAppEvent } from './events';
 import { clearOfflineUser, isAccessError, isNetworkError, offlineState, setOffline } from './offline';
 import type { SyncState } from './types';
 
-const targets: Record<string, string[]> = {
-  build: ['builds', 'items', 'unassigned', 'calendar'],
+export type ChangeType = 'build' | 'category' | 'item' | 'document' | 'revision' | 'attachment' | 'profile' | 'settings'
+  | 'comment' | 'issue' | 'lease' | 'calendar';
+const targets: Record<ChangeType, string[]> = {
+  build: ['builds', 'items', 'unassigned', 'calendar', 'my-work'],
   category: ['categories', 'items'],
-  item: ['items', 'unassigned', 'item-doc-history'],
-  document: ['documents', 'items', 'unassigned', 'item-doc-history', 'calendar'],
-  revision: ['documents', 'revisions', 'revision', 'items', 'unassigned'],
+  item: ['items', 'unassigned', 'item-doc-history', 'my-work'],
+  document: ['documents', 'items', 'unassigned', 'item-doc-history', 'calendar', 'my-work', 'search'],
+  revision: ['documents', 'revisions', 'revision', 'items', 'unassigned', 'reviews', 'my-work', 'doc-issues'],
   attachment: ['attachments', 'usage'],
   profile: ['me', 'admin-users', 'admin-badges'],
   settings: ['app_meta', 'admin-badges', 'doc-templates', 'discipline-settings'],
-  comment: ['comments'],
-  issue: ['issues', 'issue-stats', 'calendar'],
+  comment: ['comments', 'issue-comments', 'my-work', 'open-questions'],
+  issue: ['issues', 'issue-stats', 'calendar', 'issue', 'issue-specs', 'issue-deps', 'my-work', 'doc-issues'],
   lease: ['leases'],
   calendar: ['calendar'],
 };
 
 export function changedQueryRoots(types: SyncState['changed_types']) {
-  return types === 'all' ? null : new Set(types.length ? ['home', 'history', ...types.flatMap((type) => targets[type] ?? [])] : []);
+  return types === 'all' ? null : new Set(types.length ? ['home', 'history', ...types.flatMap((type) => targets[type as ChangeType] ?? [])] : []);
 }
 
 export function useSyncPoll(uid: string | null, enabled: boolean) {

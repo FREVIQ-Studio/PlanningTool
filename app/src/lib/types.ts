@@ -232,6 +232,7 @@ export interface IssueDetailRow extends IssueRow {
   watcher_count: number;
   is_watching: boolean;
   spec_link_count: number;
+  open_blocker_count?: number; // v0.4.0: 끝나지 않은 선행 이슈 수(이전 DB에는 없음)
 }
 
 export interface IssueSpecLinkRow {

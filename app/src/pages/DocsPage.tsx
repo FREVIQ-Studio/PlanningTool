@@ -5,7 +5,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities';
 import { FileText, GripVertical, PenTool, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { useAllItems, useDocuments, useRefresh } from '../lib/queries';
+import { useItemCounts, useDocuments, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
 import { CreateDocumentModal } from '../components/CreateDocumentModal';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
@@ -16,7 +16,7 @@ import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/ind
 
 export function DocsPage() {
   const docs = useDocuments();
-  const items = useAllItems();
+  const items = useItemCounts();
   const seen = useSeenMap();
   const { canEdit, isAdmin } = useAuth();
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
@@ -56,7 +56,7 @@ export function DocsPage() {
     if (oldIdx < 0 || newIdx < 0) return;
     const nextIds = arrayMove(rootDocs, oldIdx, newIdx).map((d) => d.id);
     const res = await run(() => rpc('reorder_documents', { p_parent_id: null, p_ids: nextIds }), '기획서 순서를 바꿨습니다.');
-    if (res !== undefined) refresh();
+    if (res !== undefined) refresh('document');
   };
 
   const KindIcon = ({ kind }: { kind?: string }) => kind === 'canvas' ? <PenTool size={14} aria-label="캔버스" /> : <FileText size={14} aria-label="마크다운" />;

@@ -54,12 +54,13 @@
 .b-tree-cell { padding-top: 0 !important; padding-bottom: 0 !important; }
 .b-tree-line { display: flex; align-items: center; gap: 6px; min-height: 38px; }
 .b-tree-guide, .b-tree-elbow { position: relative; flex: 0 0 22px; align-self: stretch; margin-right: -6px; }
-.b-tree-guide.on::before, .b-tree-elbow::before { content: ''; position: absolute; left: 10px; top: 0; bottom: 0; border-left: 1px solid var(--line-strong, var(--line)); }
+.b-tree-guide.on::before, .b-tree-elbow::before { content: ''; position: absolute; left: 10px; top: 0; bottom: 0; border-left: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); }
 .b-tree-elbow.last::before { bottom: 50%; }
-.b-tree-elbow::after { content: ''; position: absolute; left: 10px; top: 50%; width: 10px; border-top: 1px solid var(--line-strong, var(--line)); }
+.b-tree-elbow::after { content: ''; position: absolute; left: 10px; top: 50%; width: 10px; border-top: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); }
 .b-tree-toggle { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; flex: 0 0 auto; }
 .b-tree-toggle:hover { color: var(--text); background: var(--surface-2); }
 .b-tree-toggle-space { display: inline-block; width: 20px; flex: 0 0 auto; }
+.b-tree-handle-space { display: inline-block; width: 18px; flex: 0 0 auto; }
 .b-tree-folder { color: var(--warn); flex: 0 0 auto; }
 .b-tree-folder-title { font-weight: 600; }
 .b-tree-count { font-variant-numeric: tabular-nums; }
@@ -69,7 +70,14 @@
 .b-folder-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .b-folder-open:hover .b-folder-title { color: var(--accent); }
 .b-folder-title { font-weight: 700; font-size: 15px; color: var(--text); }
-.b-folder-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: 13px; margin-bottom: var(--sp-3); }
+.b-folder-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 14px; color: var(--text); margin-bottom: var(--sp-3); }
+.b-folder-crumbs .link { font-size: 14px; }
+.b-doc-card .b-tree-folder { color: var(--warn); }
+/* 기획서 화면 위쪽 경로: 각 단계를 눌러 이동 */
+.crumbs.b-doc-crumbs { font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: var(--sp-2); }
+.b-doc-crumbs a { color: var(--text); font-weight: 500; }
+.b-doc-crumbs a:hover { color: var(--accent); }
+.b-doc-crumbs [aria-current] { color: var(--text); font-weight: 700; }
 
 /* ── 캔버스 편집기 / 뷰어 / 비교 / 썸네일 (DESIGN-v2 8장·16.5) ─ */
 .b-canvas-shell { display: flex; flex-direction: column; height: calc(100vh - 96px); min-height: 540px; gap: var(--sp-2); }

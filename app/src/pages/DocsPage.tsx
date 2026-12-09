@@ -107,6 +107,8 @@ export function DocsPage() {
         <tr ref={depth === 0 ? sortable.setNodeRef : undefined} style={style} className={depth > 0 ? 'b-tree-child' : undefined}>
           <td className="b-tree-cell">
             <span className="b-tree-line">
+              {/* 끌기 손잡이 자리를 하위 행에도 두어 안내선이 상위의 화살표 아래에서 내려오게 맞춘다 */}
+              {canEdit && !filtering && !draggable && <span className="b-tree-handle-space" aria-hidden />}
               {guides.map((g, i) => <span key={i} className={`b-tree-guide${g ? ' on' : ''}`} aria-hidden />)}
               {depth > 0 && <span className={`b-tree-elbow${last ? ' last' : ''}`} aria-hidden />}
               {canEdit && !filtering && draggable && (

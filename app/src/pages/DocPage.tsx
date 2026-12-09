@@ -116,7 +116,7 @@ function DocumentDetail() {
 
   return (
     <div className="page a-doc-page">
-      <nav className="crumbs" aria-label="기획서 경로"><Link to="/docs">기획서</Link>{path.map((p) => <span key={p.id}> › <Link to={`/docs/${p.id}`}>{p.title}</Link></span>)} › <span aria-current="page">{d.title}</span></nav>
+      <nav className="crumbs b-doc-crumbs" aria-label="기획서 경로"><Link to="/docs">기획서</Link>{path.map((p) => <span key={p.id}> › <Link to={`/docs/${p.id}`}>{p.title}</Link></span>)} › <span aria-current="page">{d.title}</span></nav>
       {d.deleted_at && <div className="banner err">삭제된 기획서입니다 ({fmtDateTime(d.deleted_at)}).</div>}
       {editor && !d.deleted_at && <div className="banner info" role="status"><b>{editor.holder_name ?? '다른 사용자'}</b>님이 지금 이 기획서를 편집 중입니다. 편집을 열면 읽기 전용으로 보입니다.</div>}
       <div className="page-head">

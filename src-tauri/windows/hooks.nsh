@@ -42,10 +42,12 @@ Var LegacyFound
     Delete "$LegacyDir\uninstall.exe"
     DeleteRegKey HKCU "${LEGACY_DIRKEY}"
     DeleteRegKey /ifempty HKCU "Software\${LEGACY_PRODUCT}"
-    ; 설치기가 먼저 만든 빈 새 폴더는 지우고 예전 폴더에 설치한다 (이후 업데이트는 Folio 설치 위치 키로 이 폴더를 찾는다)
-    RMDir "$INSTDIR"
+    ; 예전 폴더에 설치한다 (이후 업데이트는 Folio 설치 위치 키로 이 폴더를 찾는다).
+    ; 설치기가 먼저 만든 빈 새 폴더는 작업 폴더를 옮긴 뒤에 지운다 (작업 폴더인 동안에는 지워지지 않는다)
+    StrCpy $LegacyUninst $INSTDIR
     StrCpy $INSTDIR $LegacyDir
     SetOutPath $INSTDIR
+    RMDir "$LegacyUninst"
   ${EndIf}
 !macroend
 

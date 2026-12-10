@@ -7,6 +7,7 @@ import { sortBuildsDesc } from './format';
 import { isOffline, onOfflineState, withOffline } from './offline';
 import { changedQueryRoots, type ChangeType } from './sync';
 import { emitAppEvent } from './events';
+import { ESSENTIAL_ACTIONS, essentialChanges, isEssentialChange } from '../v056/essentialChanges';
 
 function publishedDocument(doc: DocumentRow): DocumentRow | undefined {
   if (doc.deleted_at || !doc.latest_published_rev_id || !doc.latest_published_rev_no) return undefined;
@@ -19,7 +20,6 @@ function publishedDocument(doc: DocumentRow): DocumentRow | undefined {
   };
 }
 const cachedItem = (value: BuildItem): BuildItem => ({ ...value, document_title: value.pinned_title });
-const homeActions = new Set(['publish', 'repin', 'carry_over', 'status', 'complete', 'reopen']);
 
 export function useBuilds() {
   return useQuery({
@@ -126,7 +126,15 @@ export function useRevisionList(docId: number) {
 }
 export function useHome() {
   return useQuery({ queryKey: ['home'], queryFn: () => withOffline('home', () => rpc<HomeData>('get_home'),
-    (home) => ({ ...home, recent_changes: home.recent_changes.filter((row) => homeActions.has(row.action)) })) });
+    (home) => ({ ...home, recent_changes: home.recent_changes.filter(isEssentialChange) })) });
+}
+// v0.5.6 홈 "최근 변경": 필수 변경만(댓글·확인·순서 변경 등 제외), 연속 저장은 한 줄로 묶는다.
+export function useRecentChanges(limit = 15) {
+  return useQuery({
+    queryKey: ['history', { essential: true, limit }],
+    queryFn: () => withOffline('recent-essential', async () => essentialChanges(await select<ChangeLogRow[]>((s) =>
+      s.from('v_change_log').select('*').in('action', [...ESSENTIAL_ACTIONS]).order('at', { ascending: false }).limit(150)), limit)),
+  });
 }
 export function useChangeLog(filter: { buildId?: number; documentId?: number; entity?: [string, string]; limit?: number } = {}) {
   return useQuery({

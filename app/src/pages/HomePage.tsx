@@ -1,7 +1,7 @@
 import { Link, useOutletContext } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, CalendarDays, ChevronRight, Plus, Search } from 'lucide-react';
-import { useHome } from '../lib/queries';
+import { useHome, useRecentChanges } from '../lib/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { rpc } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, fmtBytes, fmtDate } from '../lib/format';
@@ -15,6 +15,7 @@ import { v3Cards } from '../v3/MyTasks';
 
 export function HomePage() {
   const home = useHome();
+  const recent = useRecentChanges();
   const { profile, isAdminRole, canEdit, canParticipate } = useAuth();
   const shell = useOutletContext<{ openSearch: () => void }>();
   const usage = useQuery({
@@ -83,7 +84,7 @@ export function HomePage() {
       <div className="shell-dashboard-list">
         <Card>
           <div className="page-head"><h2>최근 변경</h2><Link className="small" to="/history">전체 보기</Link></div>
-          <ChangeList rows={h.recent_changes} />
+          {recent.isLoading ? <Loading /> : recent.error ? <ErrorBox error={recent.error} /> : <ChangeList rows={recent.data ?? []} />}
         </Card>
         {render('list')}
       </div>

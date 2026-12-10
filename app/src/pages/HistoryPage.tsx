@@ -6,6 +6,7 @@ import type { ChangeLogRow } from '../lib/types';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Badge, Button, Card, DataTable } from '../components/ui/index';
 import { viaLabel } from '../v050/via';
+import type { EssentialChangeRow } from '../v056/essentialChanges';
 
 const ACTION: Record<string, string> = {
   create: '생성', update: '수정', delete: '삭제', restore: '복원', move: '이동', status: '상태 변경',
@@ -15,6 +16,12 @@ const ACTION: Record<string, string> = {
   reset_password: '비밀번호 재설정', app_meta: '운영 설정', signup_code: '가입 코드',
   ack: '열람 확인', purge_orphans: '고아 첨부 정리', comment: '댓글', comment_resolve: '질문 상태',
   comment_delete: '댓글 삭제', set_delegate: 'AI 위임자 변경', cli_login: 'CLI 로그인 승인', set_ai_grants: 'AI 능력 변경',
+  // v0.5.6: 영문 그대로 보이던 동작
+  issue_create: '이슈 생성', issue_update: '이슈 수정', issue_move: '이슈 상태', issue_build: '이슈 빌드 변경',
+  issue_reassign: '이슈 담당자', issue_delete: '이슈 삭제', issue_link_spec: '이슈 기획서 연결', issue_unlink_spec: '이슈 기획서 해제',
+  issue_repin_spec: '이슈 기획서 갱신', issue_dependency: '이슈 선후 관계', set_doc_plan: '담당·마감', review_request: '검토 요청',
+  review_decide: '검토 결정', review_cancel: '검토 취소', reorder: '순서 변경', lease_take_over: '편집 넘겨받기',
+  delete_user: '사용자 삭제', feature_toggle: '기능 설정',
 };
 
 function entityLink(r: ChangeLogRow): string | null {
@@ -27,7 +34,7 @@ function entityLink(r: ChangeLogRow): string | null {
   return null;
 }
 
-export function ChangeList({ rows }: { rows: ChangeLogRow[] }) {
+export function ChangeList({ rows }: { rows: EssentialChangeRow[] }) {
   if (!rows.length) return <Empty>변경 이력이 없습니다.</Empty>;
   return (
     <ul className="changes">
@@ -47,12 +54,12 @@ export function ChangeList({ rows }: { rows: ChangeLogRow[] }) {
   );
 }
 
-function ChangeBadge({ row }: { row: ChangeLogRow }) {
+function ChangeBadge({ row }: { row: EssentialChangeRow }) {
   const ai = row.by_ai === true || row.data?.by_ai === true;
   const tone = ai ? 'info' : ['publish', 'complete'].includes(row.action) ? 'ok' :
     ['create', 'save_revision'].includes(row.action) ? 'warn' : ['delete', 'comment_delete'].includes(row.action) ? 'danger' : 'neutral';
   const via = viaLabel(row.data);
-  return <><Badge tone={tone}>{ai && 'AI · '}{row.action === 'ack' && row.data?.requested ? '확인 요청' : ACTION[row.action] ?? row.action}</Badge>
+  return <><Badge tone={tone}>{ai && 'AI · '}{row.label ?? (row.action === 'ack' && row.data?.requested ? '확인 요청' : ACTION[row.action] ?? row.action)}</Badge>
     {via && <small className="muted via-label" title="작업 경로"> {via}</small>}</>;
 }
 

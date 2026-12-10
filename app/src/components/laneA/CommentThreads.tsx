@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
+import { CheckCircle2, CircleHelp, MessageSquareReply, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { rpc } from '../../lib/api';
-import { fmtDateTime } from '../../lib/format';
 import { useComments, useMembers } from '../../lib/queries/laneA';
 import type { CommentRow, CommentTarget } from '../../lib/types';
 import { ErrorBox, Loading, useAsk, useRun } from '../ui';
-import { Badge, Button, Card, EmptyState } from '../ui/index';
-import { MentionInput, MentionText, decodeMentions, encodeMentions } from '../../v3/Mention';
+import { Badge, Card, EmptyState } from '../ui/index';
+import { decodeMentions, encodeMentions } from '../../v3/Mention';
 import { useAiMembers, withAi } from '../../v050/useAiMembers';
+import { Composer } from '../../v055/Composer';
+import { MessageList, type Message, type MessageAction, type Thread } from '../../v055/MessageList';
+import { shortName } from '../../v055/names';
 
-export function CommentThreads({ target, id, owner, readOnly = false }: {
-  target: CommentTarget; id: number; owner?: string; readOnly?: boolean;
+const EDIT_WINDOW_MS = 900000;
+
+// v0.5.5: 슬랙 방식 목록·입력창. 답글은 스레드로 접고 펴며, 수정은 그 자리에서 한다.
+export function CommentThreads({ target, id, owner, readOnly = false, targetName }: {
+  target: CommentTarget; id: number; owner?: string; readOnly?: boolean; targetName?: string;
 }) {
   const { offline, canParticipate, canEdit, isAdmin, profile } = useAuth();
   const canWrite = canParticipate && !readOnly;
@@ -21,88 +27,141 @@ export function CommentThreads({ target, id, owner, readOnly = false }: {
   const ask = useAsk();
   const { hash } = useLocation();
   const [body, setBody] = useState('');
-  const [kind, setKind] = useState<'comment' | 'question'>('comment');
+  const [question, setQuestion] = useState(false);
   const [replyTo, setReplyTo] = useState<number | null>(null);
+  const [replyBody, setReplyBody] = useState('');
+  const [replyPicks, setReplyPicks] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<{ id: number; body: string; picks: Record<string, string> } | null>(null);
+  const [open, setOpen] = useState<Set<number>>(() => new Set());
   const [pending, setPending] = useState(false);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const aiMembers = useAiMembers();
   const mentionable = withAi(members.data ?? [], aiMembers.data);
 
+  const rows = comments.data ?? [];
+  // 알림 링크(#comment-N)가 답글을 가리키면 그 스레드를 펴고 보이게 스크롤한다
   useEffect(() => {
-    if (comments.data && /^#comment-\d+$/.test(hash)) {
-      document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'center' });
-    }
+    if (!comments.data || !/^#comment-\d+$/.test(hash)) return;
+    const hit = comments.data.find((row) => row.id === Number(hash.slice(9)));
+    if (hit?.parent_id) setOpen((prev) => (prev.has(hit.parent_id!) ? prev : new Set(prev).add(hit.parent_id!)));
+    requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'center' }));
   }, [hash, comments.data]);
 
   if (offline) return null;
-  const rows = comments.data ?? [];
   const roots = rows.filter((row) => row.parent_id === null && (!row.deleted_at || rows.some((reply) => reply.parent_id === row.id && !reply.deleted_at)));
-  const save = async () => {
-    if (pending || !body.trim() || !canWrite) return;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const toMessage = (row: CommentRow, isRoot: boolean): Message => ({
+    id: row.id, authorId: row.created_by, authorName: row.author_name, createdAt: row.created_at, editedAt: row.edited_at,
+    body: row.body, deleted: Boolean(row.deleted_at), question: isRoot && row.kind === 'question',
+    badge: isRoot && row.kind === 'question' && !row.deleted_at
+      ? <Badge tone={row.resolved_at ? 'ok' : 'warn'}>{row.resolved_at ? '해결됨' : '질문'}</Badge> : undefined,
+  });
+  const threads: Thread[] = roots.map((root) => ({
+    root: toMessage(root, true),
+    replies: rows.filter((row) => row.parent_id === root.id && !row.deleted_at).map((row) => toMessage(row, false)),
+  }));
+
+  const add = async (text: string, mentionPicks: Record<string, string>, parent: number | null) => {
+    if (pending || !text.trim() || !canWrite) return false;
     setPending(true);
     try {
       const added = await run(() => rpc<number>('add_comment', {
-        p_target_type: target, p_target_id: id, p_body: encodeMentions(body, mentionable, picks), p_kind: replyTo ? 'comment' : kind,
-        p_parent_id: replyTo, p_anchor: null,
+        p_target_type: target, p_target_id: id, p_body: encodeMentions(text, mentionable, mentionPicks),
+        p_kind: parent || !question ? 'comment' : 'question', p_parent_id: parent, p_anchor: null,
       }));
-      if (added !== undefined) { setBody(''); setPicks({}); setReplyTo(null); await comments.refetch(); }
+      if (added === undefined) return false;
+      await comments.refetch();
+      return true;
     } finally { setPending(false); }
   };
-  const change = async (row: CommentRow, action: 'edit' | 'delete' | 'resolve') => {
-    if (action === 'edit') {
-      const decoded = decodeMentions(row.body);
-      const answer = await ask({ title: '댓글 수정', fields: [
-        { name: 'body', label: '내용 (@이름은 멘션으로 저장됩니다)', type: 'textarea', initial: decoded.text, required: true },
-      ] });
-      if (!answer) return;
-      await run(() => rpc('edit_comment', { p_id: row.id, p_body: encodeMentions(String(answer.body), mentionable, decoded.picked) }));
-    } else if (action === 'delete') {
-      if (!await ask({ title: '댓글 삭제', message: '이 댓글을 삭제할까요?', danger: true })) return;
-      await run(() => rpc('delete_comment', { p_id: row.id }));
-    } else {
-      await run(() => rpc('set_comment_resolved', { p_id: row.id, p_resolved: row.resolved_at === null }));
-    }
+  const save = async () => {
+    if (await add(body, picks, null)) { setBody(''); setPicks({}); setQuestion(false); }
+  };
+  const saveReply = async () => {
+    if (replyTo === null) return;
+    if (await add(replyBody, replyPicks, replyTo)) { setReplyBody(''); setReplyPicks({}); }
+  };
+  const saveEdit = async () => {
+    if (!editing || pending || !editing.body.trim()) return;
+    setPending(true);
+    try {
+      const done = await run(() => rpc('edit_comment', { p_id: editing.id, p_body: encodeMentions(editing.body, mentionable, editing.picks) }));
+      if (done !== undefined) { setEditing(null); await comments.refetch(); }
+    } finally { setPending(false); }
+  };
+  const remove = async (row: CommentRow) => {
+    if (!await ask({ title: '댓글 삭제', message: '이 댓글을 삭제할까요?', danger: true })) return;
+    await run(() => rpc('delete_comment', { p_id: row.id }));
     await comments.refetch();
   };
-  const display = (row: CommentRow, isRoot: boolean) => {
-    const own = row.created_by === profile?.id;
-    return <article className="a-comment" id={`comment-${row.id}`} key={row.id}>
-      <header className="row gap wrap"><strong>{row.author_name}</strong>
-        <span className="muted small">{fmtDateTime(row.created_at)}{row.edited_at && ' · 수정됨'}</span>
-        {row.kind === 'question' && <Badge tone={row.resolved_at ? 'ok' : 'warn'}>{row.resolved_at ? '해결됨' : '질문'}</Badge>}
-      </header>
-      <p>{row.deleted_at ? '삭제된 댓글입니다.' : <MentionText body={row.body} />}</p>
-      {canWrite && !row.deleted_at && <div className="row gap wrap">
-        {isRoot && <Button onClick={() => setReplyTo(row.id)}>답글</Button>}
-        {own && Date.now() - Date.parse(row.created_at) < 900000 && <Button onClick={() => void change(row, 'edit')}>수정</Button>}
-        {(own || isAdmin) && <Button onClick={() => void change(row, 'delete')}>삭제</Button>}
-        {isRoot && row.kind === 'question' && (own || canEdit || owner === profile?.id) &&
-          <Button onClick={() => void change(row, 'resolve')}>{row.resolved_at ? '다시 열기' : '해결'}</Button>}
-      </div>}
-    </article>;
+  const resolve = async (row: CommentRow) => {
+    await run(() => rpc('set_comment_resolved', { p_id: row.id, p_resolved: row.resolved_at === null }));
+    await comments.refetch();
+  };
+  const startReply = (rootId: number) => {
+    setOpen((prev) => new Set(prev).add(rootId));
+    if (replyTo !== rootId) { setReplyTo(rootId); setReplyBody(''); setReplyPicks({}); }
+  };
+  const toggle = (rootId: number) => {
+    const closing = open.has(rootId);
+    setOpen((prev) => { const next = new Set(prev); if (closing) next.delete(rootId); else next.add(rootId); return next; });
+    if (closing && replyTo === rootId) setReplyTo(null);
   };
 
-  return <Card className="a-comments">
+  const actions = (msg: Message, isRoot: boolean): MessageAction[] => {
+    const row = byId.get(msg.id);
+    if (!canWrite || !row || row.deleted_at) return [];
+    const own = row.created_by === profile?.id;
+    const list: MessageAction[] = [];
+    if (isRoot) list.push({ key: 'reply', label: '스레드에 답글', icon: <MessageSquareReply size={15} />, onClick: () => startReply(row.id) });
+    if (isRoot && row.kind === 'question' && (own || canEdit || owner === profile?.id)) {
+      list.push(row.resolved_at
+        ? { key: 'reopen', label: '다시 열기', icon: <RotateCcw size={15} />, onClick: () => void resolve(row) }
+        : { key: 'resolve', label: '해결로 표시', icon: <CheckCircle2 size={15} />, onClick: () => void resolve(row) });
+    }
+    if (own && Date.now() - Date.parse(row.created_at) < EDIT_WINDOW_MS) {
+      list.push({ key: 'edit', label: '수정', icon: <Pencil size={15} />, onClick: () => {
+        const decoded = decodeMentions(row.body);
+        setEditing({ id: row.id, body: decoded.text, picks: decoded.picked });
+      } });
+    }
+    if (own || isAdmin) list.push({ key: 'delete', label: '삭제', icon: <Trash2 size={15} />, danger: true, onClick: () => void remove(row) });
+    return list;
+  };
+
+  const name = shortName(targetName, target === 'item' ? '이 항목' : target === 'issue' ? '이 이슈' : '이 기획서');
+  return <Card className="a-comments v055-comments">
     <h2>댓글 · Q&amp;A</h2>
     {comments.isPending && <Loading />}
     {comments.error && <ErrorBox error={comments.error} />}
-    {comments.isSuccess && roots.length === 0 && <EmptyState>댓글이 없습니다.</EmptyState>}
-    {roots.map((root) => <div key={root.id}>
-      {display(root, true)}
-      <div className="a-replies">{rows.filter((row) => row.parent_id === root.id && !row.deleted_at).map((row) => display(row, false))}</div>
-    </div>)}
-    {canWrite && <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      {replyTo ? <p>댓글 #{replyTo}에 답글 <Button onClick={() => setReplyTo(null)}>취소</Button></p> :
-        <label className="field">종류 <select value={kind} onChange={(event) => setKind(event.target.value === 'question' ? 'question' : 'comment')}>
-          <option value="comment">댓글</option><option value="question">질문</option>
-        </select></label>}
-      <label className="field"><span>내용 <small className="muted">@이름을 입력하면 팀원을 멘션할 수 있습니다</small></span>
-        <MentionInput label="댓글 내용" rows={3} maxLength={4000} value={body} onChange={setBody} members={mentionable}
-          picked={picks} onPick={setPicks} onSubmit={() => void save()} placeholder="댓글을 입력하세요. Ctrl+Enter로 등록" />
-      </label>
-      <div className="row gap wrap">
-        <Button type="submit" variant="primary" disabled={pending || !body.trim()}>{replyTo ? '답글 등록' : '등록'}</Button>
-      </div>
-    </form>}
+    {comments.isSuccess && <MessageList
+      threads={threads}
+      actions={actions}
+      openThreads={open}
+      onToggleThread={toggle}
+      editingId={editing?.id ?? null}
+      renderEditor={() => editing && <Composer compact autoFocus label="댓글 수정" value={editing.body}
+        onChange={(v) => setEditing((e) => (e ? { ...e, body: v } : e))} members={mentionable} picked={editing.picks}
+        onPick={(p) => setEditing((e) => (e ? { ...e, picks: p } : e))} placeholder="댓글 수정" pending={pending}
+        onSubmit={() => void saveEdit()} onCancel={() => setEditing(null)} submitLabel="저장" />}
+      threadFooter={(rootId) => canWrite && replyTo === rootId && <Composer compact autoFocus label="답글 내용" value={replyBody}
+        onChange={setReplyBody} members={mentionable} picked={replyPicks} onPick={setReplyPicks} pending={pending}
+        placeholder="답글 남기기…" onSubmit={() => void saveReply()} onCancel={() => setReplyTo(null)} />}
+      empty={<EmptyState>아직 댓글이 없습니다. 첫 댓글을 남겨 보세요.</EmptyState>}
+    />}
+    {canWrite && <Composer
+      label="댓글 내용"
+      value={body}
+      onChange={setBody}
+      members={mentionable}
+      picked={picks}
+      onPick={setPicks}
+      pending={pending}
+      onSubmit={() => void save()}
+      placeholder={question ? `${name}에 질문 남기기` : `${name}에 댓글 남기기`}
+      extra={<button type="button" className="v055-tool v055-chip" aria-pressed={question} title="질문으로 올리면 해결 여부를 표시할 수 있습니다"
+        onMouseDown={(e) => e.preventDefault()} onClick={() => setQuestion((v) => !v)}><CircleHelp size={15} /> 질문</button>}
+    />}
   </Card>;
 }

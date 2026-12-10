@@ -221,7 +221,7 @@ export function ItemPage() {
         : sharedVer && candidates.length > 1 ? <div className="empty">출처 기획서를 선택하세요.</div>
         : <div className="empty">{sharedVer ? '공유 당시 연결을 찾을 수 없습니다.' : '표시할 고정 버전이 없습니다.'}</div>)}
       {tab === 'history' && <ChangeList rows={log.data ?? []} />}
-      {profile && <CommentThreads key={i.id} target="item" id={i.id} owner={i.created_by} />}
+      {profile && <CommentThreads key={i.id} target="item" id={i.id} owner={i.created_by} targetName={i.title} />}
 
       {linking && <LinkDocDialog itemId={i.id} onClose={() => setLinking(false)} />}
       {pinPick && i.document_id && <PinPickDialog itemId={i.id} docId={i.document_id} current={i.pinned_revision_id} onClose={() => setPinPick(false)} />}

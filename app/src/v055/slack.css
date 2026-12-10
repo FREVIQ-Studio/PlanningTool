@@ -1,0 +1,123 @@
+/* v0.5.5 슬랙 방식 댓글: 입력창(컴포저)과 메시지 목록. 색은 디자인 토큰만 쓴다(라이트·다크 공통). */
+
+/* ── 입력창 ───────────────────────────────────────── */
+.v055-composer {
+  position: relative; display: flex; flex-direction: column; margin-top: var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--muted) 38%, var(--line)); border-radius: var(--r-md);
+  background: var(--surface); transition: border-color .12s, box-shadow .12s;
+}
+.v055-composer.v055-focus { border-color: color-mix(in srgb, var(--text) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent), 0 1px 6px rgba(16,24,40,.06); }
+.v055-composer.v055-drop-over { border-color: var(--accent); border-style: dashed; background: var(--accent-weak); }
+.v055-composer .v3-mention-wrap { position: relative; }
+.v055-composer textarea {
+  display: block; width: 100%; min-height: 22px; max-height: 40vh; resize: none; overflow-y: auto; field-sizing: content;
+  border: 0; outline: 0; background: transparent; padding: 10px 12px 4px; line-height: 1.5; font-size: 14px; color: var(--text);
+}
+.v055-composer textarea:focus { outline: 0; border: 0; }
+.v055-composer textarea::placeholder { color: color-mix(in srgb, var(--muted) 85%, transparent); }
+.v055-composer-head { padding: 6px 12px 0; font-size: 12px; color: var(--muted); }
+
+.v055-formatbar { display: flex; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
+.v055-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--line); }
+
+.v055-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 4px 6px 6px; }
+.v055-tools { display: flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }
+.v055-composer .v055-tool, .v055-composer .v055-text-btn, .v055-composer .v055-send {
+  min-height: 0; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px;
+}
+.v055-composer .v055-tool { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+.v055-composer .v055-tool:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: transparent; }
+.v055-composer .v055-tool[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.v055-composer .v055-tool-round { border-radius: 50%; background: var(--surface-2); margin-right: 2px; }
+.v055-composer .v055-chip { display: inline-flex; width: auto; gap: 4px; padding: 0 8px; font-size: 12px; font-weight: 600; margin-left: 2px; }
+.v055-composer .v055-chip[aria-pressed="true"] { background: var(--warn-bg); color: var(--warn); }
+.v055-hint { font-size: 12px; color: var(--muted); margin-left: 6px; }
+
+.v055-send-area { display: flex; align-items: center; gap: 4px; flex: none; }
+.v055-composer .v055-send { display: inline-grid; place-items: center; width: 32px; height: 28px; padding: 0; }
+.v055-composer .v055-send:not(:disabled) { background: var(--primary-bg); color: var(--on-primary); }
+.v055-composer .v055-send:hover:not(:disabled) { background: var(--accent-strong); color: var(--on-primary); }
+.v055-composer .v055-send:disabled { opacity: .5; }
+.v055-composer .v055-text-btn { padding: 3px 10px; font-size: 12px; font-weight: 600; border-color: var(--line); }
+.v055-composer .v055-save:not(:disabled) { background: var(--primary-bg); color: var(--on-primary); border-color: transparent; }
+.v055-composer .v055-save:hover:not(:disabled) { background: var(--accent-strong); }
+.v055-compact textarea { font-size: 13px; padding-top: 8px; }
+.v055-compact .v055-toolbar { padding-top: 2px; }
+
+/* 이모지 선택기 */
+.v055-emoji-wrap { position: relative; display: inline-flex; }
+.v055-emoji-pop {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 40; display: grid; grid-template-columns: repeat(8, 30px); gap: 2px;
+  padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+.v055-emoji-pop button { width: 30px; height: 30px; padding: 0; justify-content: center; border: 0; background: transparent; border-radius: 6px; font-size: 18px; line-height: 1; }
+.v055-emoji-pop button:hover, .v055-emoji-pop button:focus-visible { background: var(--surface-2); }
+
+/* @멘션 자동완성 목록과 본문의 멘션 */
+.v3-mention-pop {
+  position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 40; min-width: 220px; max-width: min(320px, 90vw); max-height: 260px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
+}
+.v3-mention-pop li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.v3-mention-pop li .ui-avatar { width: 24px; height: 24px; font-size: 12px; border-radius: 6px; }
+.v3-mention-pop li.v3-active { background: var(--accent-weak); color: var(--text); }
+.v3-mention { color: var(--link); background: var(--accent-weak); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+
+/* ── 메시지 목록 ───────────────────────────────────── */
+.v055-comments > h2 { margin-bottom: var(--sp-2); }
+.v055-list { display: flex; flex-direction: column; margin-inline: calc(var(--sp-2) * -1); }
+.v055-day { display: flex; align-items: center; gap: 8px; margin: 10px 8px 4px; font-size: 11px; font-weight: 650; color: var(--muted); }
+.v055-day::before, .v055-day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.v055-day span { padding: 1px 10px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
+
+.v055-msg { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; padding: 6px 8px; border-radius: var(--r-sm); }
+.v055-msg:hover, .v055-msg:focus-within { background: var(--surface-2); }
+.v055-msg:target { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-weak); }
+.v055-msg.v055-grouped { padding-top: 1px; padding-bottom: 2px; }
+.v055-msg.v055-editing { background: var(--warn-bg); }
+.v055-gutter { display: flex; justify-content: center; }
+.v055-avatar {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; flex: none;
+  background: color-mix(in srgb, var(--av, var(--accent)) 16%, var(--surface)); color: var(--av, var(--accent));
+  font-weight: 750; font-size: 15px; margin-top: 2px;
+}
+.v055-avatar-sm { width: 20px; height: 20px; font-size: 10px; border-radius: 5px; margin: 0; box-shadow: 0 0 0 2px var(--surface); }
+.v055-hover-time { visibility: hidden; font-size: 10px; color: var(--muted); line-height: 22px; white-space: nowrap; }
+.v055-msg:hover .v055-hover-time, .v055-msg:focus-within .v055-hover-time { visibility: visible; }
+.v055-main { min-width: 0; }
+.v055-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; line-height: 1.35; }
+.v055-name { font-size: 14px; font-weight: 750; color: var(--text); }
+.v055-time { font-size: 12px; color: var(--muted); }
+.v055-head .ui-badge { align-self: center; padding: 1px 7px; font-size: 11px; }
+.v055-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; color: var(--text); }
+.v055-body .ui-badge { margin-left: 6px; padding: 1px 7px; font-size: 11px; }
+.v055-deleted { color: var(--muted); font-style: italic; }
+.v055-edited { font-size: 11px; color: var(--muted); }
+.v055-code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); color: var(--danger); font-size: 12.5px; }
+.v055-link { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.v055-att { color: var(--muted); }
+.v055-msg .v055-composer { margin-top: 4px; }
+
+.v055-actions {
+  position: absolute; top: -12px; right: 8px; z-index: 2; display: none; gap: 1px; padding: 2px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 8px rgba(16,24,40,.10);
+}
+.v055-msg:hover .v055-actions, .v055-msg:focus-within .v055-actions { display: flex; }
+.v055-actions .v055-act { display: inline-grid; place-items: center; width: 28px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.v055-actions .v055-act:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.v055-actions .v055-act-danger:hover:not(:disabled) { background: var(--danger-bg); color: var(--danger); }
+
+.v055-thread-sum {
+  display: flex; align-items: center; gap: 8px; width: calc(100% - 54px); margin: 0 8px 2px 54px; padding: 3px 6px; min-height: 0;
+  border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; font-size: 12px; text-align: left;
+}
+.v055-thread-sum:hover:not(:disabled) { background: var(--surface); border-color: var(--line); }
+.v055-thread-faces { display: inline-flex; gap: 3px; }
+.v055-thread-count { color: var(--link); font-weight: 700; }
+.v055-thread-last { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.v055-thread-sum:not(:hover) .v055-thread-last { opacity: .9; }
+.v055-replies { margin: 0 0 6px 34px; padding-left: 10px; border-left: 2px solid var(--line); }
+.v055-replies > .v055-composer { margin: 4px 8px 4px 0; }
+
+/* 이슈 서랍 안에서는 카드 여백이 없으므로 음수 여백을 쓰지 않는다 */
+.b-issue-section .v055-list { margin-inline: 0; }

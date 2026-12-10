@@ -7,6 +7,8 @@ import { supabase } from './supabase';
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const ISSUE_TYPES = [...IMAGE_TYPES, 'text/html'];
+// v0.5.5: 댓글 입력창 + 버튼의 파일 고르기 창에 쓰는 형식
+export const ISSUE_ACCEPT = [...ISSUE_TYPES, '.html', '.htm'].join(',');
 const ATT_RE = /att:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 // 댓글 글자에서는 이미지·HTML 첨부 마크다운을 빼고 썸네일·파일 칩으로 보여 준다
 const IMAGE_MD_RE = /!?\[([^\]]*)\]\(att:[0-9a-f-]{36}\)/gi;
@@ -83,6 +85,12 @@ export function useIssueImageDrop({ issueId, onInsert, onFiles, onError }: {
   };
   return {
     busy, over,
+    // v0.5.5: 파일 고르기 창(+ 버튼)으로 고른 파일
+    pick: async (list: File[]) => {
+      const files = list.filter((f) => ISSUE_TYPES.includes(attachMime(f))).slice(0, 5);
+      if (!files.length) { onError('이슈에는 이미지(PNG·JPEG·WebP·GIF)와 HTML만 붙일 수 있습니다.'); return false; }
+      return handle(files);
+    },
     bind: {
       onPaste: (e: ClipboardEvent) => {
         const files = imageFiles(e.clipboardData?.items ?? e.clipboardData?.files);

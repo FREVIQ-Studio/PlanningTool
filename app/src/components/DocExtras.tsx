@@ -42,6 +42,6 @@ export function DocExtras({ doc, revision, tab }: DocSlotProps) {
     {revision.version_no === null && !doc.deleted_at && <ReviewPanel doc={doc} revision={revision} />}
     {tab === 'published' && revision.version_no !== null && !doc.deleted_at && <Acknowledgment revisionId={revision.id} />}
     {tab === 'published' && revision.version_no !== null && doc.kind !== 'canvas' && <DataTablePanel doc={doc} revision={revision} />}
-    <CommentThreads key={revision.id} target="revision" id={revision.id} owner={revision.created_by} readOnly={Boolean(doc.deleted_at)} />
+    <CommentThreads key={revision.id} target="revision" id={revision.id} owner={revision.created_by} readOnly={Boolean(doc.deleted_at)} targetName={doc.title} />
   </aside>;
 }

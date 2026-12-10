@@ -1,6 +1,6 @@
 {
   "name": "planning-tool",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "description": "팀 공용 기획툴 — 빌드 버전별 기획서 배정·확정 버전 고정·이관 관리 (Tauri 2 + React + Supabase)",
   "type": "module",

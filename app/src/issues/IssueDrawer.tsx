@@ -21,8 +21,11 @@ import { ErrorBox, Loading, useRun, useToast } from '../components/ui';
 import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
 import { MarkdownView } from '../components/MarkdownView';
 import { useConfirmDelete } from '../v3/deleteFlow';
-import { MentionInput, MentionText, encodeMentions } from '../v3/Mention';
-import { stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
+import { encodeMentions } from '../v3/Mention';
+import { Composer } from '../v055/Composer';
+import { MessageList } from '../v055/MessageList';
+import { shortName } from '../v055/names';
+import { ISSUE_ACCEPT, stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
 import { IssueDependencies } from '../v040/IssueDependencies';
 import { useRecordRecent } from '../v040/useRecent';
@@ -64,10 +67,10 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const [commentBody, setCommentBody] = useState('');
   const [mentionPicks, setMentionPicks] = useState<Record<string, string>>({});
   const [linkDocId, setLinkDocId] = useState('');
-  // 설명은 줄을 바꿔, 한 줄짜리 댓글 입력은 띄어 쓰고 붙인다.
+  // 첨부 참조는 줄을 바꿔 붙인다(v0.5.5부터 댓글 입력도 여러 줄).
   const appendTo = (set: (f: (v: string) => string) => void, sep: string) => (md: string) => set((v) => `${v}${v && !v.endsWith(sep) ? sep : ''}${md}${sep}`);
   const descDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setDescription, '\n'), onError: (m) => toast(m, 'err') });
-  const commentDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setCommentBody, ' '), onError: (m) => toast(m, 'err') });
+  const commentDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setCommentBody, '\n'), onError: (m) => toast(m, 'err') });
 
   useEffect(() => {
     if (!issue) return;
@@ -337,26 +340,30 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         />
         {tab === 'comments' ? (
           <div style={{ marginTop: 12 }}>
-            {(commentsQ.data ?? []).map((c) => (
-              <div key={c.id} className="b-comment-item">
-                <div className="b-comment-meta">
-                  <strong>{c.profiles?.display_name ?? '팀원'}</strong>
-                  <span>{fmtDateTime(c.created_at)}</span>
-                </div>
-                <div><MentionText body={stripImageRefs(c.body)} /></div>
-                <AttachmentThumbs body={c.body} />
-              </div>
-            ))}
+            <MessageList
+              threads={(commentsQ.data ?? []).map((c) => ({ root: {
+                id: c.id, authorId: c.created_by, authorName: c.profiles?.display_name ?? '팀원', createdAt: c.created_at,
+                editedAt: c.edited_at, body: stripImageRefs(c.body),
+              }, replies: [] }))}
+              actions={() => []}
+              renderBody={(m) => <AttachmentThumbs body={(commentsQ.data ?? []).find((c) => c.id === m.id)?.body ?? ''} />}
+              empty={<p className="muted small">아직 댓글이 없습니다.</p>}
+            />
             {canParticipate && (
-              <div className="row gap" style={{ marginTop: 8 }}>
-                <div style={{ flex: 1 }} className={`v040-dropzone${commentDrop.over ? ' v040-drop-over' : ''}`} {...commentDrop.bind} title="스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요. HTML 파일도 끌어 놓을 수 있습니다.">
-                  {commentDrop.busy && <small className="muted">이미지 올리는 중…</small>}
-                  <MentionInput multiline={false} label="댓글" value={commentBody} onChange={setCommentBody} members={mentionable}
-                    picked={mentionPicks} onPick={setMentionPicks} placeholder="댓글 입력… (@이름으로 멘션)" maxLength={4000}
-                    onSubmit={() => void addComment()} />
-                </div>
-                <Button variant="primary" disabled={!commentBody.trim() || commentDrop.busy} onClick={addComment}>등록</Button>
-              </div>
+              <Composer
+                label="댓글"
+                value={commentBody}
+                onChange={setCommentBody}
+                members={mentionable}
+                picked={mentionPicks}
+                onPick={setMentionPicks}
+                placeholder={`ISSUE-${issue.id} ${shortName(issue.title, '이 이슈', 22)}에 댓글 남기기`}
+                onSubmit={() => void addComment()}
+                drop={commentDrop}
+                onAttach={(files) => void commentDrop.pick(files)}
+                attachAccept={ISSUE_ACCEPT}
+                attachBusy={commentDrop.busy}
+              />
             )}
           </div>
         ) : (

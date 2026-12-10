@@ -127,8 +127,10 @@ export function filterMentionables(members: Mentionable[], query: string, limit 
     .map((x) => x.m);
 }
 
-export function MentionInput({ value, onChange, members, multiline = true, onSubmit, picked, onPick, label, ...rest }: {
+export function MentionInput({ value, onChange, members, multiline = true, enterSends = false, onSubmit, picked, onPick, label, ...rest }: {
   value: string; onChange: (v: string) => void; members: Mentionable[]; multiline?: boolean;
+  // v0.5.5: 여러 줄 입력에서도 Enter로 보내고 Shift+Enter로 줄을 바꾼다(슬랙 방식)
+  enterSends?: boolean;
   onSubmit?: () => void; picked: Record<string, string>; onPick: (p: Record<string, string>) => void; label: string;
   rows?: number; placeholder?: string; maxLength?: number; disabled?: boolean;
 }) {
@@ -193,7 +195,7 @@ export function MentionInput({ value, onChange, members, multiline = true, onSub
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(options[current]); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setQ(null); return; }
     }
-    if (onSubmit && e.key === 'Enter' && (!multiline ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); onSubmit(); }
+    if (onSubmit && e.key === 'Enter' && (!multiline || enterSends ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); onSubmit(); }
   };
 
   const common = {

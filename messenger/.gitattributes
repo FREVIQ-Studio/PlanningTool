@@ -1,0 +1,4 @@
+# 스냅샷 비교가 줄 끝에 흔들리지 않게 LF로 고정한다. 배치 파일만 CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

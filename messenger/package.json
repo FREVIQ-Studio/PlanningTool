@@ -1,0 +1,12 @@
+{
+  "name": "folio-messenger",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Folio messenger: server, shared protocol and ops (docs/design/messenger-design.md)",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "protocol:snapshot": "vitest run --config vitest.config.ts protocol -u"
+  }
+}

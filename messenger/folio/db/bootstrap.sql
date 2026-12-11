@@ -150,6 +150,12 @@ grant execute on function auth.uid(), auth.role(), auth.jwt() to postgres, anon,
 -- 클라우드처럼 postgres는 auth 표를 읽고 쓰고 트리거를 걸 수 있다(마이그레이션의 auth.users 트리거)
 grant all on all tables in schema auth to postgres;
 grant all on all sequences in schema auth to postgres;
+-- auth 표의 주인은 FolioServer(folio_server)다. 부트스트랩은 슈퍼유저가 돌리므로 주인을 넘긴다
+alter table auth.users owner to folio_server;
+alter table auth.identities owner to folio_server;
+alter table auth.sessions owner to folio_server;
+alter table auth.refresh_tokens owner to folio_server;
+alter table auth.one_time_tokens owner to folio_server;
 
 -- ── storage ──────────────────────────────────────────────────────────
 create schema if not exists storage authorization folio_server;

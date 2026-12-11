@@ -102,6 +102,8 @@ export const SyncResponse = z.object({
   channels: z.array(ChannelView),
   prefs: NotificationPrefs,
   server_time: Timestamp,
+  /** 지금 접속해 있는 사용자(presence 처음 값). 이후 바뀜은 presence.changed로 온다. 없으면 앱은 이벤트로만 채운다 */
+  online_user_ids: z.array(UserId).optional(),
 });
 
 // ── 사용자 ─────────────────────────────────────
@@ -321,7 +323,8 @@ export interface RouteDef {
 }
 
 const r = <T extends RouteDef>(d: T) => d;
-const P = (o: string, m: HttpMethod, p: string, rest: Omit<RouteDef, 'op' | 'method' | 'path'>) =>
+// rest를 제네릭으로 받아 경로마다 스키마 타입을 잃지 않는다(RouteResponse 등이 unknown이 되지 않게)
+const P = <const R extends Omit<RouteDef, 'op' | 'method' | 'path'>>(o: string, m: HttpMethod, p: string, rest: R) =>
   r({ op: o, method: m, path: p, ...rest });
 
 const N = { params: Empty, query: Empty, body: Empty } as const;

@@ -10,8 +10,8 @@ select is(tests.try_as(tests.u('admin'), format('select public.approve_user_v2(%
 select is(tests.try_as(tests.u('admin'), format('select public.approve_user_v2(%L)', jsonb_build_object('user_id', tests.u('ai_a'), 'role', 'ai_drafter', 'delegate_of', tests.u('admin2')))), 'ok', 'admin 위임 AI 승인');
 
 -- 기본 부여
-select is((select count(*)::int from public.ai_grants where ai_user = tests.u('ai_e')), cardinality(app.ai_capabilities()), '승인된 AI는 능력 전부를 받는다');
-select is(tests.val_as(tests.u('ai_e'), $$select jsonb_array_length(public.get_my_caps()->'capabilities')::text$$), cardinality(app.ai_capabilities())::text, 'AI는 자기 능력을 조회한다');
+select is((select count(*)::int from public.ai_grants where ai_user = tests.u('ai_e')), cardinality(app.ai_default_capabilities()), '승인된 AI는 자동 부여 능력 전부를 받는다(chat.manage·chat.admin 제외, 20261215000011)');
+select is(tests.val_as(tests.u('ai_e'), $$select jsonb_array_length(public.get_my_caps()->'capabilities')::text$$), cardinality(app.ai_default_capabilities())::text, 'AI는 자기 능력을 조회한다');
 select is(tests.val_as(tests.u('ai_e'), $$select public.get_my_caps()->>'effective_role'$$), 'editor', 'editor 위임 AI의 실효 역할');
 select is(tests.val_as(tests.u('ai_a'), $$select public.get_my_caps()->>'effective_role'$$), 'admin', 'admin 위임 AI의 실효 역할');
 

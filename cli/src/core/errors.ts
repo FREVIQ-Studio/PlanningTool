@@ -55,7 +55,9 @@ export function nextStep(command: string, args: Record<string, unknown>, positio
   return { command, args, cli: parts.join(' ') };
 }
 
-function parseDetail(d: unknown): Record<string, unknown> | undefined {
+// PostgREST는 details가 JSON 문자열, 메신저 서버는 객체다(docs/design/messenger-design.md 7.1, 10.1). 둘 다 읽는다.
+export function parseDetail(d: unknown): Record<string, unknown> | undefined {
+  if (d && typeof d === 'object' && !Array.isArray(d)) return d as Record<string, unknown>;
   if (typeof d !== 'string' || !d) return undefined;
   try {
     const v = JSON.parse(d);

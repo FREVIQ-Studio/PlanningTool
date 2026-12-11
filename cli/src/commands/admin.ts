@@ -238,7 +238,7 @@ export const adminCommands = [
     async run(ctx, a) {
       if (!!a.file === !!a.clear) throw usage('--file이나 --clear 중 하나를 주세요.');
       if (a.clear) {
-        await ctx.write('set_messenger_endpoint', { p: { clear: true, reason: a.reason ?? null } }, { summary: '메신저 서버 등록을 지웁니다.' });
+        await ctx.write('set_messenger_endpoint', { p_endpoint: { clear: true, reason: a.reason ?? null } }, { summary: '메신저 서버 등록을 지웁니다.' });
         rememberEndpoint(ctx.g.profile, null);
         return { data: { registered: false } };
       }
@@ -249,7 +249,7 @@ export const adminCommands = [
         throw new PtError('INVALID', 'endpoint.json 형식이 올바르지 않습니다.', { reason: 'validation', details: { issues: parsed.error.issues.slice(0, 5).map((i) => ({ path: i.path.join('.'), message: i.message })) } });
       }
       const { urls, tls } = parsed.data;
-      const r = await ctx.write<{ messenger_endpoint: Endpoint }>('set_messenger_endpoint', { p: { urls, tls, reason: a.reason ?? null } },
+      const r = await ctx.write<{ messenger_endpoint: Endpoint }>('set_messenger_endpoint', { p_endpoint: { urls, tls, reason: a.reason ?? null } },
         { summary: `메신저 서버 등록: ${urls.join(', ')} (${tls.mode})` });
       const ep = r.messenger_endpoint;
       rememberEndpoint(ctx.g.profile, ep);

@@ -143,6 +143,17 @@ export function ChatAdminOps() {
     } finally { setBusy(false); }
   };
 
+  const toggleFeature = async () => {
+    setBusy(true);
+    try {
+      await rpc('update_app_meta_v2', { p: { features: { messenger: !on } } });
+      toast(on ? '메신저 탭을 껐습니다.' : '메신저 탭을 켰습니다.');
+      void qc.invalidateQueries({ queryKey: ['app_meta'] });
+    } catch (err) {
+      toast(errorText(err), 'err');
+    } finally { setBusy(false); }
+  };
+
   return <Card className="chat-admin">
     <h3><MessagesSquare size={16} /> 메신저 서버</h3>
     {current.success ? <dl className="kv">
@@ -152,6 +163,7 @@ export function ChatAdminOps() {
       <dt>탭</dt><dd>{on ? '켜짐' : '꺼짐 (app_meta.features.messenger)'}</dd>
     </dl> : <p className="muted">등록된 메신저 서버가 없습니다.</p>}
     {isTauri && current.success && <Button disabled={busy} onClick={() => void runTest(current.data)}>지금 주소로 접속 시험</Button>}
+    {isAdmin && (current.success || on) && <Button disabled={busy} onClick={() => void toggleFeature()}>{on ? '메신저 탭 끄기' : '메신저 탭 켜기'}</Button>}
     {isTauri && isAdmin && <>
       <p className="muted small">서버 PC 설치가 만든 <code>C:\FolioMessenger\endpoint.json</code>을 가져옵니다. 주소와 루트 인증서만 담긴 공개 값입니다.</p>
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => void onFile(e)} />

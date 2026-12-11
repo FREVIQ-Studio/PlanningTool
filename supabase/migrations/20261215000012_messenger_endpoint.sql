@@ -55,14 +55,14 @@ revoke execute on function app.set_messenger_endpoint__core(jsonb) from public, 
 
 -- AI 게이트 래퍼 (gen-gate-wrappers.mjs와 같은 형태). 사람 관리자만: AI는 게이트에서 거절된다.
 insert into app.pt_ops (op, cap, is_write) values ('set_messenger_endpoint', 'human.only', true);
-create function public.set_messenger_endpoint(p jsonb) returns jsonb
+create function public.set_messenger_endpoint(p_endpoint jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $w$
 declare
   v_prev text := current_setting('pt.ai_role', true);
   v_result jsonb;
 begin
   perform app.pt_gate('set_messenger_endpoint');
-  v_result := app.set_messenger_endpoint__core(p);
+  v_result := app.set_messenger_endpoint__core(p_endpoint);
   perform set_config('pt.ai_role', coalesce(v_prev, ''), true);
   return v_result;
 end $w$;

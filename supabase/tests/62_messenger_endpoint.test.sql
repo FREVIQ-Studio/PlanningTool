@@ -32,5 +32,13 @@ select is(tests.try_as(tests.u('admin'), $$select public.set_messenger_endpoint(
 select is((select messenger_endpoint from public.app_meta), null, '지운 뒤 null');
 
 select ok(exists (select 1 from app.pt_ops where op = 'set_messenger_endpoint' and cap = 'human.only'), '게이트: 사람 전용');
+select is(tests.try_as(tests.u('admin'), $$select public.set_messenger_endpoint(p_endpoint => '{"clear": true}'::jsonb)$$), 'ok', '인자 이름은 p_endpoint(앱이 이름으로 부른다)');
+
+-- 기능 플래그 features.messenger (20261215000013)
+select is((select features->'messenger' from public.app_meta), 'false'::jsonb, '메신저 플래그는 꺼진 값으로 시작');
+select is(tests.try_as(tests.u('ed'), $$select public.update_app_meta_v2('{"features": {"messenger": true}}'::jsonb)$$), 'PT403', 'editor는 켤 수 없다');
+select is(tests.try_as(tests.u('admin'), $$select public.update_app_meta_v2('{"features": {"messenger": true}}'::jsonb)$$), 'ok', '관리자가 켠다');
+select is((select features->'messenger' from public.app_meta), 'true'::jsonb, '켜짐');
+select is((select features->'canvas' from public.app_meta) is not null, true, '다른 플래그는 그대로');
 
 select * from finish();

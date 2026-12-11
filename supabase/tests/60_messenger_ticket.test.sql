@@ -31,8 +31,8 @@ select is((tests.id('d1')::jsonb->>'actor')::uuid, tests.u('ed'), '호출자');
 select ok((select count(*) from jsonb_array_elements(tests.id('d1')::jsonb->'members')) = (select count(*) from public.profiles), '구성원 전원(비활성·승인 전 포함)');
 select is((select m from jsonb_array_elements(tests.id('d1')::jsonb->'members') m where m->>'id' = tests.u('ai')::text) - 'display_name',
   jsonb_build_object('id', tests.u('ai'), 'role', 'ai_drafter', 'status', 'active', 'job', null, 'is_ai', true, 'temp_password', false,
-    'delegate_id', tests.u('ed'), 'effective_role', 'editor', 'chat_caps', '[]'::jsonb),
-  'AI 항목: 위임자·실효 역할, chat 능력만(문서 능력은 빠진다)');
+    'delegate_id', tests.u('ed'), 'effective_role', 'editor', 'chat_caps', '["chat.write"]'::jsonb),
+  'AI 항목: 위임자·실효 역할, chat 능력만(자동 부여 chat.write, 문서 능력은 빠진다)');
 select is((select m->>'temp_password' from jsonb_array_elements(tests.id('d1')::jsonb->'members') m where m->>'id' = tests.u('vw')::text), 'true', '임시 비밀번호 표시');
 select is((select m->'effective_role' from jsonb_array_elements(tests.id('d1')::jsonb->'members') m where m->>'id' = tests.u('ed')::text), 'null'::jsonb, '사람은 실효 역할 null');
 select tests.put('d2', public.app_messenger_ticket_check(tests.u('ed'))::text);

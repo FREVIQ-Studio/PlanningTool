@@ -57,3 +57,25 @@ export function targetPath(t: ShareTarget): string {
   if (t.kind === 'doc') return `/docs/${t.id}${v}`;
   return `/items/${t.id}${v}${t.version && t.docId ? `?doc=${t.docId}` : ''}`;
 }
+
+// 메신저(설계 9.2): 글에 든 공유 코드를 모두 뽑는다(parseShareCode는 첫 코드 하나만). 같은 코드는 한 번.
+// planningtool://open/<코드> 링크도 코드로 읽는다. 그 밖의 planningtool:// 주소는 코드가 아니다.
+export const SHARE_CODE_RE = /(?<![\w@/-])(ITEM-\d+(?:@DOC-\d+)?(?:@v\d+)?|DOC-\d+(?:@v\d+)?|ISSUE-\d+|BUILD-[0-9][0-9.]*(?:-[A-Za-z0-9]+)?)(?![\w@-])/gi;
+export function extractShareCodes(text: string): { code: string; target: ShareTarget }[] {
+  const out: { code: string; target: ShareTarget }[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string) => {
+    const target = parseShareCode(raw);
+    if (!target) return;
+    const code = shareCode(target);
+    if (seen.has(code)) return;
+    seen.add(code);
+    out.push({ code, target });
+  };
+  for (const m of text.matchAll(/planningtool:\/\/open\/([^\s<>()]+)/gi)) {
+    try { add(decodeURIComponent(m[1]).replace(/[/.,;:!?]+$/, '')); } catch { /* 깨진 주소는 건너뛴다 */ }
+  }
+  const plain = text.replace(/planningtool:\/\/\S+/gi, ' ');
+  for (const m of plain.matchAll(SHARE_CODE_RE)) add(m[1].replace(/\.+$/, ''));
+  return out;
+}

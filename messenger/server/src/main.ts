@@ -22,6 +22,7 @@
 //
 // 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 실패면 {ok:false, error}와 0 아닌 종료 코드. 비밀은 출력하지 않는다.
 import { loadConfigFile } from './config';
+import { KeyRing } from './auth/signed';
 import { openDb } from './db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot } from './ops/maintenance';
 import { SERVER_VERSION } from './version';
@@ -124,6 +125,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'check-config': {
       const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      new KeyRing(cfg.ticket_public_keys); // serve와 같이 키를 읽어 본다(형식이 틀리면 여기서 실패)
       out({ ok: true, data_dir: cfg.paths.data, listen: cfg.listen, aud: cfg.aud, kids: cfg.ticket_public_keys.map((k) => k.kid), proxy_secret: cfg.proxySecret !== null });
       return 0;
     }

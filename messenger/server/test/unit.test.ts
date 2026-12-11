@@ -11,6 +11,8 @@ import { Db, migrate, openDb, schemaVersion } from '../src/db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot, stamp } from '../src/ops/maintenance';
 import { FixedWindow, TokenBucket, AuthFailureGuard } from '../src/ratelimit';
 import { ApiError } from '../src/util/errors';
+import { parsePublicKey } from '../src/auth/signed';
+import { generateKeyPairSync } from 'node:crypto';
 import { TestServer, U } from './helpers';
 
 const dirs: string[] = [];
@@ -156,6 +158,21 @@ describe('files classify', () => {
   });
   it('usage levels', () => {
     expect([0.5, 0.7, 0.85, 0.95].map((r) => usageLevel(r * 100, 100))).toEqual(['ok', 'caution', 'limit', 'critical']);
+  });
+});
+
+describe('ticket public key formats', () => {
+  it('raw 32바이트, SPKI DER base64, SPKI PEM을 받고 다른 길이는 거부한다', () => {
+    const { publicKey } = generateKeyPairSync('ed25519');
+    const der = publicKey.export({ type: 'spki', format: 'der' });
+    const want = der.subarray(12).toString('hex');
+    const raw = (k: string) => parsePublicKey(k).export({ type: 'spki', format: 'der' }).subarray(12).toString('hex');
+    expect(raw(der.subarray(12).toString('base64'))).toBe(want);
+    expect(raw(der.subarray(12).toString('base64url'))).toBe(want);
+    expect(raw(der.toString('base64'))).toBe(want); // 설치 계약 defaults.json 예("MCowBQYDK2VwAyEA…")
+    expect(raw(publicKey.export({ type: 'spki', format: 'pem' }) as string)).toBe(want);
+    expect(() => parsePublicKey(Buffer.alloc(31).toString('base64'))).toThrow();
+    expect(() => parsePublicKey(Buffer.concat([Buffer.alloc(12), der.subarray(12)]).toString('base64'))).toThrow();
   });
 });
 

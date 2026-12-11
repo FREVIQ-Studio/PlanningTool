@@ -17,8 +17,10 @@ export function parsePublicKey(key: string): KeyObject {
     if (ko.asymmetricKeyType !== 'ed25519') throw new Error('Ed25519 공개 키가 아닙니다.');
     return ko;
   }
-  const raw = Buffer.from(k.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
-  if (raw.length !== 32) throw new Error('Ed25519 공개 키는 32바이트여야 합니다.');
+  let raw = Buffer.from(k.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  // SPKI DER(base64, "MCowBQYDK2VwAyEA…")도 받는다: 설치 계약(messenger/installer/README.md)의 defaults.json 예와 openssl 기본 출력
+  if (raw.length === 44 && raw.subarray(0, 12).equals(ED25519_SPKI_PREFIX)) raw = raw.subarray(12);
+  if (raw.length !== 32) throw new Error('Ed25519 공개 키는 raw 32바이트 또는 SPKI(DER·PEM)여야 합니다.');
   return createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, raw]), format: 'der', type: 'spki' });
 }
 

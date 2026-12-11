@@ -7,7 +7,7 @@ import { Kid } from '@folio/messenger-protocol';
 
 const PublicKey = z.object({
   kid: Kid,
-  /** Ed25519 공개 키: raw 32바이트의 base64/base64url, 또는 SPKI PEM */
+  /** Ed25519 공개 키: raw 32바이트의 base64/base64url, SPKI DER base64, 또는 SPKI PEM */
   key: z.string().min(40).max(2048),
 });
 

@@ -303,6 +303,9 @@ try {
     Invoke-Step '7. 백업 준비' {
         if ((Get-FmValue $cfg.backup 'public_key') -and (Test-Path -LiteralPath $recovery)) {
             Write-FmOk '백업 키 쌍이 이미 있습니다(바꾸지 않음).'
+        } elseif ((Test-Path -LiteralPath $recovery) -and $ctx.Mode -eq 'dryrun') {
+            # dry-run은 백업 암호를 묻지 않고 실행 파일도 복사하지 않는다. 계획만 보인다(새 PC·다시 설치에서 dry-run이 멈췄다).
+            Write-FmPlan "기존 recovery-key.age를 백업 암호로 열어 공개 키 가져오기: $recovery"
         } elseif (Test-Path -LiteralPath $recovery) {
             $info = Invoke-FmExe -Arguments @('backup-key-info', '--recovery', $recovery, '--passphrase-stdin') -StdinText $script:Password -AllowFailure
             if ($info.exit_code -ne 0) { throw '백업 암호가 recovery-key.age와 맞지 않습니다. 처음 정한 암호를 넣으세요.' }

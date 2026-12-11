@@ -302,6 +302,19 @@ Describe 'install.ps1 사전 점검과 입력 (test 방식)' {
             Assert-Match $out '\[계획\] 방화벽 규칙 맞추기: FolioMessenger-In'
             Assert-False (Test-Path -LiteralPath $E.InstallRoot)
             Assert-False (Test-Path -LiteralPath $E.Data)
+
+            # 클라우드 폴더에 recovery-key.age가 이미 있어도(새 PC, 다시 설치) dry-run은 암호를 묻지 않고 계획만 보인다
+            New-Item -ItemType Directory -Force -Path $E.CloudBackup | Out-Null
+            $sha = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes('salt:' + $E.Password))).Replace('-', '').ToLowerInvariant()
+            [System.IO.File]::WriteAllText((Join-Path $E.CloudBackup 'recovery-key.age'), "STUB-AGE-RECOVERY`n$sha`n", (New-Object System.Text.UTF8Encoding($false)))
+            $env:PSModulePath = ''
+            try {
+                $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $E.Source 'ops\install.ps1') --root $E.InstallRoot --answers $E.Answers --non-interactive --dry-run 2>&1 | Out-String
+                $code = $LASTEXITCODE
+            } finally { $env:PSModulePath = $saved }
+            Assert-Equal 0 $code $out
+            Assert-Match $out '\[계획\] 기존 recovery-key.age를 백업 암호로 열어'
+            Assert-False (Test-Path -LiteralPath $E.InstallRoot)
         } finally { Remove-FmTestDir $E.Root }
     }
 }

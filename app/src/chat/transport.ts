@@ -66,6 +66,8 @@ export const chat = {
     }),
   download: (fileId: string, name: string) => invoke<string>('chat_download', { fileId, name }),
   image: async (fileId: string, sha256: string) => new Uint8Array(await invoke<ArrayBuffer>('chat_image', { fileId, sha256 })),
+  /** 로컬 중계 주소(음성 신호, selfhost-voice-design 3장) */
+  relay: () => invoke<{ port: number; http_base: string; ws_base: string }>('chat_relay'),
 };
 
 export const onFrame = (fn: (f: Frame) => void): Promise<UnlistenFn> => listen<Frame>('chat://frame', (e) => fn(e.payload));

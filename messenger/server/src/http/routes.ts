@@ -9,6 +9,7 @@ import { revokeSession, epoch } from '../auth/sessions';
 import * as ch from '../services/channels';
 import * as msg from '../services/messages';
 import { search } from '../services/search';
+import { joinVoice } from '../services/voice';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
 import { E } from '../util/errors';
@@ -247,6 +248,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
     replay: (c, ref) => ({ me: ch.channelViewById(c.ctx, c.actor, Number(ref)).me }),
   },
+  voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
   markRead: {
     policy: 'channel.member',
     kind: 'write',

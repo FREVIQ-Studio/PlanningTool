@@ -46,6 +46,8 @@ $ctx = New-FmContext -InstallRoot $InstallRoot -Mode $mode -NonInteractive:([boo
 $P = $ctx.Paths
 if ($ctx.Mode -ne 'dryrun') { New-Item -ItemType Directory -Path $P.Logs -Force | Out-Null }
 Start-FmLog ("install-$($ctx.Stamp).log")
+# 배포물에 LiveKit(livekit-server.exe)이 있으면 음성 서비스까지 설치한다.
+Set-FmVoiceEnabled ((Test-Path -LiteralPath (Join-Path $SourceDir 'bin\livekit-server.exe')) -or (Test-Path -LiteralPath $P.LivekitExe))
 
 $answers = $null
 if ($AnswersFile) { $answers = Read-FmJson $AnswersFile; if (-not $answers) { Write-FmErr "응답 파일을 읽지 못했습니다: $AnswersFile"; exit 2 } }
@@ -266,12 +268,14 @@ try {
     # ------------------------------------------------------------ 4
     Invoke-Step '4. 서비스 등록' {
         Install-FmAllServices
-        Write-FmOk "서비스 세 개: $($script:FmServiceNames -join ', ') (가상 서비스 계정, 자동(지연), 실패 시 재시작)"
+        Write-FmOk "서비스 $($script:FmServiceNames.Count)개: $($script:FmServiceNames -join ', ') (가상 서비스 계정, 자동(지연), 실패 시 재시작)"
     }
 
     # ------------------------------------------------------------ 5
     Invoke-Step '5. TLS' {
         $caddyChanged = Update-FmCaddyfile $cfg
+        # 음성 비밀·LiveKit 설정도 서버 설정 검사(아래) 전에 만든다: 검사가 음성 비밀 파일까지 읽는다.
+        $voiceChanged = Update-FmVoiceFiles $cfg
         if (-not (Test-FmCaddyfileValid)) { throw 'Caddyfile 검증 실패. logs 폴더의 설치 로그를 보세요.' }
         # 서버 설정 검사는 프록시 비밀 파일까지 읽는다. 그 파일은 위에서(3단계 권한을 건 config 폴더 안에) 처음 만들어지므로 여기서 한다.
         if ($ctx.Mode -ne 'dryrun') {
@@ -283,6 +287,11 @@ try {
         Set-FmAllAcls $cfg
         $caddy = Get-FmServiceInfo 'FolioMessengerCaddy'
         if ($caddyChanged -and $caddy -and $caddy.Status -eq 'Running') { Stop-FmService 'FolioMessengerCaddy' }
+        if ($voiceChanged) {
+            $lk = Get-FmServiceInfo $script:FmVoiceService
+            if ($lk -and $lk.Status -eq 'Running') { Stop-FmService $script:FmVoiceService }
+            Write-FmOk "음성(LiveKit): $($P.LivekitYaml), 비밀은 livekit-secret(메신저만)·livekit.yaml(LiveKit만)"
+        }
         Start-FmService 'FolioMessengerCaddy'
         if ($ctx.Mode -ne 'dryrun' -and $cfg.tls_mode -eq 'pinned') {
             if (-not (Wait-FmUntil { Test-Path -LiteralPath $P.CaddyRoot } -TimeoutSec 60)) { throw 'Caddy가 사설 CA를 만들지 않았습니다. logs\caddy를 보세요.' }
@@ -297,6 +306,10 @@ try {
     Invoke-Step '6. 방화벽' {
         Set-FmAllFirewallRules $cfg
         Write-FmOk "$($script:FmRuleIn) (caddy.exe + TCP $($cfg.server_port)), $($script:FmRuleOut)·$($script:FmRuleOutBackup) (두 서비스의 나가는 연결 차단)"
+        if (Test-FmVoiceEnabled) {
+            Write-FmOk "$($script:FmRuleVoiceTcp)·$($script:FmRuleVoiceUdp) (livekit-server.exe + TCP $($script:FmVoiceTcpPort)·UDP $($script:FmVoiceUdpPort))"
+            Write-FmWarn "음성: 공유기에서 TCP $($script:FmVoiceTcpPort)·UDP $($script:FmVoiceUdpPort)도 이 PC로 넘겨 주세요(포트 포워딩). 같은 망 팀원은 없어도 됩니다."
+        }
     }
 
     # ------------------------------------------------------------ 7

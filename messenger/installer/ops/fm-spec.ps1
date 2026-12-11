@@ -27,6 +27,7 @@ function Get-FmSids {
         Messenger = Get-FmServiceSid 'FolioMessenger'
         Caddy     = Get-FmServiceSid 'FolioMessengerCaddy'
         Backup    = Get-FmServiceSid 'FolioMessengerBackup'
+        LiveKit   = Get-FmServiceSid $script:FmVoiceService
     }
 }
 
@@ -133,6 +134,24 @@ function Get-FmAclPlan {
     # update\: 업데이트 직전 DB 사본. 관리자만.
     Add-Plan $d.Update $true $admin
 
+    # 음성(LiveKit): 자기 실행 파일·설정·키 파일·로그만. 데이터 폴더와 Caddy 폴더에는 권한이 없다.
+    # livekit-secret(메신저가 토큰을 서명한다)은 메신저만, livekit.yaml(같은 비밀을 keys에 담는다)은 LiveKit만 읽는다.
+    # LiveKit의 key_file은 Windows에서 쓸 수 없다(파일 권한 비트 검사가 늘 실패한다: 0단계 확인). 그래서 설정 파일 자체를 비밀로 다룬다.
+    if (Test-FmVoiceEnabled) {
+        $lk = $s.LiveKit
+        $plan[0].Aces = @($plan[0].Aces) + @((New-FmAce $lk 'ReadExecute' 'This'))
+        foreach ($i in $plan) {
+            if ($i.Path -eq $Paths.Bin) { $i.Aces = @($i.Aces) + @((New-FmAce $lk 'ReadExecute')) }
+            if ($i.Path -eq $Paths.Services) { $i.Aces = @($i.Aces) + @((New-FmAce $lk 'ReadExecute' 'This')) }
+            if ($i.Path -eq $Paths.Config) { $i.Aces = @($i.Aces) + @((New-FmAce $lk 'ReadExecute' 'This')) }
+            if ($i.Path -eq $Paths.Logs) { $i.Aces = @($i.Aces) + @((New-FmAce $lk 'ReadExecute' 'This')) }
+        }
+        Add-Plan (Join-Path $Paths.Services $script:FmVoiceService) $false @((New-FmAce $lk 'ReadExecute'))
+        Add-Plan $Paths.LivekitYaml $true ($admin + @((New-FmAce $lk 'Read'))) 'File'
+        Add-Plan $Paths.LivekitSecret $true ($admin + @((New-FmAce $s.Messenger 'Read'))) 'File'
+        Add-Plan $Paths.LogsLivekit $false @((New-FmAce $lk 'Modify'))
+    }
+
     # 클라우드 폴더: 사용자 권한(동기화 프로그램이 읽어야 한다)은 그대로 두고 백업 서비스 쓰기만 더한다.
     # 메신저 서비스는 명시적으로 쓰기·지우기를 막는다.
     if ($CloudBackupDir) {
@@ -197,19 +216,38 @@ function New-FmCaddyfile {
     } else {
         $lines += @("`ttls {", "`t`tprotocols tls1.2 tls1.3", "`t`tissuer acme {", "`t`t`tprofile shortlived", "`t`t}", "`t}")
     }
-    $lines += @(
-        "`trequest_body {",
+    $body = @(
+        "request_body {",
         # MiB: Caddy의 MB는 1000*1000이라 26MB(26,000,000)는 25MiB 파일(26,214,400)보다 작다(실제 설치 시험에서 25MB 첨부가 끊겼다)
-        "`t`tmax_size ${maxMb}MiB",
-        "`t}",
-        "`treverse_proxy 127.0.0.1:$([int]$Config.internal_port) {",
-        "`t`theader_up X-Folio-Proxy-Secret `"$ProxySecret`"",
-        "`t`theader_up X-Real-IP {remote_host}",
-        "`t`theader_up -X-Forwarded-For",
-        "`t}",
-        '}',
-        ''
+        "`tmax_size ${maxMb}MiB",
+        "}",
+        "reverse_proxy 127.0.0.1:$([int]$Config.internal_port) {",
+        "`theader_up X-Folio-Proxy-Secret `"$ProxySecret`"",
+        "`theader_up X-Real-IP {remote_host}",
+        "`theader_up -X-Forwarded-For",
+        "}"
     )
+    if (Test-FmVoiceEnabled) {
+        # 음성(설계 selfhost-voice 3장): 같은 포트에서 경로로 나눈다.
+        # /rtc는 LiveKit 신호(WebSocket). 웹훅은 LiveKit이 127.0.0.1로 직접 부르므로 바깥에서는 404.
+        $lines += @(
+            "`thandle /v1/voice/webhook* {",
+            "`t`trespond 404",
+            "`t}",
+            "`thandle /rtc* {",
+            "`t`treverse_proxy 127.0.0.1:$($script:FmVoiceHttpPort) {",
+            "`t`t`theader_up X-Real-IP {remote_host}",
+            "`t`t`theader_up -X-Forwarded-For",
+            "`t`t}",
+            "`t}",
+            "`thandle {"
+        )
+        $lines += @($body | ForEach-Object { "`t`t" + $_ })
+        $lines += "`t}"
+    } else {
+        $lines += @($body | ForEach-Object { "`t" + $_ })
+    }
+    $lines += @('}', '')
     return ($lines -join $nl)
 }
 
@@ -237,7 +275,54 @@ function Get-FmServiceSpecs($Paths) {
             Description = 'Folio 메신저 백업: 공개 키로 암호화해 클라우드 드라이브 폴더에 쓴다.'
             Exe = $Paths.Exe; Arguments = @('backup-service', '--config', $cfg, '--exit-with-parent'); LogDir = $Paths.LogsBackup; Env = @{}
         }
+    ) + @(Get-FmVoiceServiceSpecs $Paths)
+}
+
+function Get-FmVoiceServiceSpecs($Paths) {
+    if (-not (Test-FmVoiceEnabled)) { return @() }
+    # LiveKit: WinSW로 감싼다. 신호는 127.0.0.1:7880(Caddy가 /rtc를 넘긴다), 미디어는 TCP 7881·UDP 7882.
+    return @([pscustomobject]@{
+            Name = $script:FmVoiceService; Display = 'Folio Messenger Voice (LiveKit)'; Kind = 'winsw'
+            Description = 'Folio 메신저 음성 채널 미디어 서버(LiveKit).'
+            Exe = $Paths.LivekitExe; Arguments = @('--config', $Paths.LivekitYaml); LogDir = $Paths.LogsLivekit; Env = @{}
+        })
+}
+
+function ConvertTo-FmYamlString([string] $Value) {
+    # 작은따옴표 YAML 문자열: 작은따옴표만 두 번 쓴다(경로의 \는 그대로).
+    return ("'" + $Value.Replace("'", "''") + "'")
+}
+
+function New-FmLivekitYaml {
+    # LiveKit 설정. API 비밀이 keys에 들어 있으므로 비밀 파일로 쓴다(LiveKit 서비스만 읽는다).
+    param($Config, $Paths, [string] $Secret)
+    $nl = "`r`n"
+    $lines = @(
+        '# Folio 메신저 음성(LiveKit) 설정. install.bat / messenger.bat config가 만든다. 손으로 고치지 않는다.',
+        "port: $($script:FmVoiceHttpPort)",
+        'bind_addresses:',
+        "  - 127.0.0.1",
+        'rtc:',
+        "  tcp_port: $($script:FmVoiceTcpPort)",
+        "  udp_port: $($script:FmVoiceUdpPort)",
+        '  use_external_ip: false',
+        # 공유기 바깥 팀원에게 알릴 주소. 같은 망 팀원은 LiveKit이 함께 알리는 내부 주소로 바로 붙는다.
+        "  node_ip: $($Config.public_ip)",
+        'keys:',
+        "  $($script:FmVoiceApiKey): $(ConvertTo-FmYamlString $Secret)",
+        'room:',
+        '  empty_timeout: 300',
+        '  departure_timeout: 20',
+        'webhook:',
+        "  api_key: $($script:FmVoiceApiKey)",
+        '  urls:',
+        "    - http://127.0.0.1:$([int]$Config.internal_port)/v1/voice/webhook",
+        'logging:',
+        '  level: info',
+        '  json: true',
+        ''
     )
+    return ($lines -join $nl)
 }
 
 function New-FmWinswXml($Spec) {

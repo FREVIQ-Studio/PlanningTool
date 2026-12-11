@@ -43,6 +43,7 @@
     "post_title_required",
     "post_title_too_long",
     "title_not_allowed",
+    "not_voice_channel",
     "session_missing",
     "session_expired",
     "session_revoked",
@@ -78,7 +79,8 @@
     "storage",
     "disk_low",
     "internal",
-    "unavailable"
+    "unavailable",
+    "voice_unavailable"
   ],
   "error_body": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3694,6 +3696,64 @@
         "required": [
           "me",
           "duplicate"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "voiceJoin": {
+      "op": "voice.join",
+      "method": "POST",
+      "path": "/v1/channels/{channel_id}/voice/join",
+      "auth": "session",
+      "write": false,
+      "aiCap": null,
+      "phase": 2,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "channel_id"
+        ]
+      },
+      "query": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "body": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "response": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "room": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "token",
+          "room",
+          "expires_at"
         ],
         "additionalProperties": false
       }
@@ -8539,6 +8599,48 @@
               },
               "required": [
                 "t",
+                "d"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "t": {
+                  "type": "string",
+                  "const": "voice.state"
+                },
+                "ch": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "d": {
+                  "type": "object",
+                  "properties": {
+                    "channel_id": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "user_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "channel_id",
+                    "user_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "t",
+                "ch",
                 "d"
               ],
               "additionalProperties": false

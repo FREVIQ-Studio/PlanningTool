@@ -13,6 +13,7 @@ import type { AppContext, EventSink } from '../context';
 import { authenticate, epoch, reverifyDeadline } from '../auth/sessions';
 import { ApiError } from '../util/errors';
 import { canReceive, frameOf, type EventRow } from '../services/events';
+import { voiceRooms } from '../services/voice';
 import { acceptKey, WsConn } from './wsframe';
 
 export const WS_LIMITS = {
@@ -201,6 +202,7 @@ export class Hub implements EventSink {
     conn.pending = [];
     if (conn.state === 'replaying') conn.state = 'live';
     this.sendPresenceSnapshot(conn);
+    this.sendVoiceSnapshot(conn);
   }
 
   private maxEventId(): number {
@@ -282,6 +284,31 @@ export class Hub implements EventSink {
   private broadcastPresence(userId: string, status: 'online' | 'offline'): void {
     const frame = JSON.stringify({ t: 'presence.changed', d: { user_id: userId, status } });
     for (const c of this.conns) if (c.state === 'live') this.send(c, frame);
+  }
+
+  // ── 음성 참여자 (selfhost-voice-design 4.4): 채널을 볼 수 있는 사람(공개 채널은 모두, 그 밖에는 구성원)에게 ──
+
+  private voiceAudience(channelId: number): ((userId: string) => boolean) | null {
+    const c = this.ctx.db.get<{ kind: string }>('select kind from channels where id = ?', channelId);
+    if (!c) return null;
+    if (c.kind === 'public') return () => true;
+    const members = new Set(this.ctx.db.all<{ user_id: string }>('select user_id from channel_members where channel_id = ?', channelId).map((r) => r.user_id));
+    return (u) => members.has(u);
+  }
+
+  voiceState(channelId: number, userIds: string[]): void {
+    const can = this.voiceAudience(channelId);
+    if (!can) return;
+    const frame = JSON.stringify({ t: 'voice.state', ch: channelId, d: { channel_id: channelId, user_ids: userIds } });
+    for (const c of this.conns) if (c.state === 'live' && c.userId && can(c.userId)) this.send(c, frame);
+  }
+
+  private sendVoiceSnapshot(conn: Conn): void {
+    if (!conn.userId) return;
+    for (const [ch, users] of voiceRooms(this.ctx.db)) {
+      const can = this.voiceAudience(ch);
+      if (can?.(conn.userId)) this.send(conn, JSON.stringify({ t: 'voice.state', ch, d: { channel_id: ch, user_ids: users } }));
+    }
   }
 
   private sendPresenceSnapshot(conn: Conn): void {

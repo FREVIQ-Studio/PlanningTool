@@ -2,6 +2,7 @@
 import type { Channel, ChannelView, FileMeta, Message, MyMembership, NotificationPrefs, User } from '@folio/messenger-protocol';
 import type { Db } from '../db/db';
 import { bool, iso, isoOrNull, qs } from '../util/misc';
+import { voiceUserIds } from './voice';
 
 export interface UserRow {
   id: string;
@@ -71,7 +72,7 @@ export function channelView(db: Db, c: ChannelRow): Channel {
     member_count: count,
     dm_user_ids: c.dm_key ? c.dm_key.split(',') : [],
     mode: c.mode,
-    voice_user_ids: [],
+    voice_user_ids: c.mode === 'voice' ? voiceUserIds(db, c.id) : [],
   };
 }
 

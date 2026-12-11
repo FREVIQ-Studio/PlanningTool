@@ -117,6 +117,7 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 - 실행 파일을 바꿀 때(설치 2단계, update)는 같은 exe를 쓰는 메신저·백업 서비스를 **둘 다 멈춘 뒤** 바꾼다.
 - 설치 2단계는 복사한 exe를 한 번 실행하고 방금 잡힌 Defender 탐지(`Get-MpThreatDetection`)가 설치 폴더에 있으면 경고한다.
 - 제거는 가상 서비스 계정 프로필(`ProfileList\<서비스 SID>`, `C:\Windows\ServiceProfiles\<이름>`)도 지운다. 쓰는 중이라 못 지우면 다시 시작한 뒤 지울 명령을 보인다.
+- 음성(LiveKit, `docs/design/selfhost-voice-design.md` 4장): 배포물에 `bin\livekit-server.exe`가 있을 때만 켠다(`New-ReleaseLayout.ps1 -LivekitExe`, 시험은 `-Stub -StubVoice`). 서비스 `FolioLiveKit`(WinSW), 방화벽 `FolioLiveKit-In-TCP`(7881)·`FolioLiveKit-In-UDP`(7882, livekit-server.exe 기준). 신호는 127.0.0.1:7880에서만 듣고 Caddy가 같은 8443 사이트의 `/rtc*`를 넘긴다. `/v1/voice/webhook*`은 바깥에서 404(LiveKit이 메신저 내부 포트로 직접 부른다). API 비밀은 `config\livekit-secret`(메신저만)과 `config\livekit.yaml`의 `keys`(LiveKit만) 두 곳. LiveKit의 `key_file`은 Windows에서 권한 비트 검사가 늘 실패해 쓰지 않는다. 비밀은 없을 때만 만들고 백업하지 않는다.
 - 443은 이 서버 PC에서 SVN이 쓴다(오너 확인). 443은 고를 수 없고, 고른 포트를 다른 프로그램이 쓰면 설치가 멈춘다. 다른 프로그램은 멈추거나 바꾸지 않는다. 기본 포트는 8443.
 - 같은 망용 내부 주소(`lan_ip`)는 `endpoint.json`의 둘째 주소로만 들어가고, Caddy 인증서는 공인 IP 하나로만 낸다. 둘째 주소로 붙는 클라이언트는 **인증서 이름과 Host를 공인 IP로** 검증·전송해야 한다(앱 전송 계층과 `pt`가 맞춘다).
 - 클라우드 폴더는 Google Drive for desktop의 **미러링 폴더**여야 한다. 스트리밍 드라이브(G: 같은 가상 드라이브)는 로그인한 사용자 세션에만 보여서 백업 서비스가 쓰지 못한다. 설치가 스트리밍 드라이브를 거부한다.

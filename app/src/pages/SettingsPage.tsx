@@ -14,6 +14,7 @@ import { Button, Card } from '../components/ui/index';
 import { useAsk } from '../components/ui';
 import { OfflinePrefetchCard } from '../v040/OfflinePrefetchCard';
 import { CliSettings } from '../v050/CliSettings';
+import { ChatNotificationSettings } from '../chat/ChatSettings';
 
 export function SettingsPage() {
   return <div className="page settings-page">
@@ -22,6 +23,7 @@ export function SettingsPage() {
     <div className="settings-grid">
       <UpdateSettings />
       <DesktopNotificationSettings />
+      <ChatNotificationSettings />
       <InputSettings />
       <OfflinePrefetchCard />
       <CliSettings />

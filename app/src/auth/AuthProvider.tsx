@@ -5,6 +5,7 @@ import { supabase, sessionStorageKey } from '../lib/supabase';
 import { rpc, select } from '../lib/api';
 import { appVersion, secureStorage } from '../lib/native';
 import { clearOfflineUser, isAccessError, isNetworkError, isOffline, onOfflineRevoked, onOfflineState, rememberOfflineProfile, restoreOfflineProfile, setOfflineUser } from '../lib/offline';
+import { messengerSignOut } from '../chat/session';
 import { compareVersion } from '../lib/format';
 import { permissions } from '../lib/perm';
 import type { AppMeta, MyProfile, Role, SyncState } from '../lib/types';
@@ -88,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (id !== active.current) return;
       authEvent = true;
       revoked = true;
+      void messengerSignOut().catch(() => {});
       adopt(null);
       void secureStorage.removeItem(sessionStorageKey).catch(() => {});
     });
@@ -146,6 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const id = active.current;
     active.current = null;
+    // 메신저 세션도 끝낸다(설계 5.5). 서버에 닿지 않아도 이 PC의 토큰과 캐시는 지운다
+    await messengerSignOut().catch(() => {});
     if (id) await clearOfflineUser(id);
     try { await supabase.auth.signOut({ scope: 'local' }); }
     finally {

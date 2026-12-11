@@ -1,0 +1,10 @@
+{"check":"info.ready","firstHandshakeAfterMs":774,"ok":true}
+{"check":"tls.no_sni_pinned_root_verifies_public_ip","ok":false,"code":"ERR_TLS_CERT_ALTNAME_INVALID","message":"Hostname/IP does not match certificate's altnames: IP: 203.0.113.10 is not in the cert's list: 127.0.0.1"}
+{"check":"info.cert_served_matches_local_address","matchesLocalAddress":true,"san":"IP Address:127.0.0.1","ok":true}
+{"check":"tls.wrong_ip_rejected","ok":true,"code":"ERR_TLS_CERT_ALTNAME_INVALID","message":"Hostname/IP does not match certificate's altnames: IP: 203.0.113.99 is not in the cert's list: 127.0.0.1"}
+{"check":"tls.system_roots_rejected","ok":true,"code":"UNABLE_TO_GET_ISSUER_CERT_LOCALLY","message":"unable to get local issuer certificate"}
+{"check":"tls.foreign_root_rejected","ok":true,"code":"UNABLE_TO_GET_ISSUER_CERT_LOCALLY","message":"unable to get local issuer certificate"}
+{"check":"tls.tls12_accepted","ok":false}
+{"check":"tls.chain_lifetimes","rootDays":3600,"rootValidTo":"Oct 19 07:19:51 2036 GMT","rootKey":{"namedCurve":"prime256v1"},"intermediateDays":7,"leafDays":null,"ok":true}
+{"check":"caddy.run","error":"Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: IP: 203.0.113.10 is not in the cert's list: 127.0.0.1\n    at Object.checkServerIdentity (node:tls:507:12)\n    at Object.checkServerIdentity (file:///<repo>/messenger/spikes/phase0/src/caddy-tls.mjs:170:221)\n    at TLSSocket.onConnectSecure (node:internal/tls/wrap:1793:27)\n    at TLSSocket.emit (node:events:514:20)\n    at TLSSocket._finishInit (node:internal/tls/wrap:1215:8)\n    at ssl.onhandshakedone (node:internal/tls/wrap:996:12)","caddyOut":"","ok":false}
+{"summary":"FAIL","variant":"default-sni","passed":6,"total":9}

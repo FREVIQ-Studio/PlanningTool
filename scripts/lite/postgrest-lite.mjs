@@ -24,7 +24,8 @@ function pgError(res, e) {
   json(res, status, { code, message: e.message, details: e.detail ?? null, hint: e.hint ?? null });
 }
 
-export async function startLite({ accessTtl = 3600 } = {}) {
+// edges: 시험이 더하는 Edge Function 흉내 { 이름: async ({ uid, sql }) => 응답 JSON }. 오류는 { status, code, message }를 던진다.
+export async function startLite({ accessTtl = 3600, edges = {} } = {}) {
   const db = await openLite();
   // 직렬화: PGlite는 연결이 하나다
   let chain = Promise.resolve();
@@ -265,6 +266,14 @@ export async function startLite({ accessTtl = 3600 } = {}) {
   // Edge cli-login-link: supabase/functions/cli-login-link와 같은 순서(호출자 확인 → DB 검사 → 본인 매직 링크 해시)
   async function edge(req, res, name) {
     const c = caller(req);
+    if (Object.hasOwn(edges, name)) {
+      if (c.error || !c.uid) return json(res, 401, { message: '로그인이 필요합니다.' });
+      try {
+        return json(res, 200, await edges[name]({ uid: c.uid, sql: (q, p) => serial(() => db.query(q, p)) }));
+      } catch (e) {
+        return json(res, e.status ?? 400, { code: e.code ?? 'PT400', message: e.message, details: e.details ?? null });
+      }
+    }
     if (name !== 'cli-login-link') return json(res, 404, { message: 'function not found' });
     if (c.error || !c.uid) return json(res, 401, { message: '로그인이 필요합니다.' });
     try {

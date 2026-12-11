@@ -8,6 +8,7 @@ import type { AdminUser } from '../lib/types';
 import { ErrorBox, Loading, Modal, useAsk, useRun, useToast } from '../components/ui';
 import { Badge, DataTable } from '../components/ui/index';
 import { AiCapsDialog } from '../v050/AiCapsDialog';
+import { pushDirectory } from '../chat/session';
 
 const roleOpts = Object.entries(ROLE).map(([value, label]) => ({ value, label }));
 const discOpts = Object.entries(PROFILE_DISCIPLINE).map(([value, label]) => ({ value, label }));
@@ -23,7 +24,11 @@ export function AdminUsersPage() {
   const toast = useToast();
   const [temp, setTemp] = useState<{ name: string; pw: string } | null>(null);
   const [caps, setCaps] = useState<AdminUser | null>(null);
-  const reload = () => { void users.refetch(); void badges.refetch(); void delegates.refetch(); };
+  // 관리 동작 뒤 메신저 서버에도 명부를 바로 밀어 넣는다(설계 5.4-1). 실패해도 관리 동작은 끝났고 다음 확인 때 반영된다
+  const reload = () => {
+    void users.refetch(); void badges.refetch(); void delegates.refetch();
+    void pushDirectory().then((ok) => { if (!ok) toast('메신저 서버에 바로 반영하지 못했습니다. 다음 명부 확인 때 반영됩니다.', 'err'); });
+  };
 
   if (!isAdminRole) return <div className="page"><ErrorBox error="관리자만 볼 수 있습니다." /></div>;
   if (users.isLoading) return <Loading />;
@@ -150,7 +155,7 @@ export function AdminUsersPage() {
             </tr>
           ))}
       </DataTable>
-      {caps && <AiCapsDialog user={caps} onClose={() => setCaps(null)} />}
+      {caps && <AiCapsDialog user={caps} onClose={() => { setCaps(null); reload(); }} />}
       {temp && (
         <Modal title="임시 비밀번호" onClose={() => setTemp(null)} footer={<button className="primary" onClick={() => setTemp(null)}>전달했습니다 (닫기)</button>}>
           <p>{temp.name}님의 임시 비밀번호입니다. <b>이 창을 닫으면 다시 볼 수 없습니다.</b> 메신저 대신 직접 전달하세요.</p>

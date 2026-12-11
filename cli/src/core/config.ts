@@ -37,9 +37,21 @@ export function dataDir(): string {
 
 const file = () => join(configDir(), 'cli.json');
 
+// Windows에서는 다른 pt 프로세스가 같은 설정 파일로 rename하는 순간 읽기·rename이 EPERM·EACCES·EBUSY로
+// 잠깐 실패한다(동시에 뜬 두 pt가 프로필을 쓸 때). 그 오류만 짧게 다시 시도한다.
+const TRANSIENT = new Set(['EPERM', 'EACCES', 'EBUSY']);
+export function retryTransient<T>(fn: () => T, tries = 40): T {
+  for (let i = 1; ; i++) {
+    try { return fn(); } catch (e) {
+      if (i >= tries || !TRANSIENT.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(5 * i, 50));
+    }
+  }
+}
+
 export function loadConfig(): ConfigFile {
   let text: string;
-  try { text = readFileSync(file(), 'utf8'); } catch (e) {
+  try { text = retryTransient(() => readFileSync(file(), 'utf8')); } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { profiles: {} };
     throw e;
   }
@@ -57,7 +69,7 @@ export function saveConfig(c: ConfigFile): void {
   const tmp = `${file()}.${randomUUID()}.tmp`;
   try {
     writeFileSync(tmp, JSON.stringify(c, null, 2) + '\n', { flag: 'wx' });
-    renameSync(tmp, file());
+    retryTransient(() => renameSync(tmp, file()));
   } finally {
     rmSync(tmp, { force: true });
   }

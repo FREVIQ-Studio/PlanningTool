@@ -33,6 +33,10 @@ export interface ComposerProps {
   onAttach?: (files: File[]) => void;
   attachAccept?: string;
   attachBusy?: boolean;
+  // 첨부 단추를 누를 때 파일 입력 대신 부른다(메신저: 앱의 파일 고르기 창으로 고른다)
+  onAttachClick?: () => void;
+  // 본문 없이 첨부만으로 보낼 수 있다(메신저)
+  canSendEmpty?: boolean;
   drop?: { over: boolean; bind: { onPaste: (e: ClipboardEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: () => void; onDrop: (e: DragEvent) => void } };
   // 도구 줄 왼쪽 끝에 붙는 추가 버튼(예: 질문으로 올리기)
   extra?: ReactNode;
@@ -48,14 +52,14 @@ export interface ComposerProps {
 export function Composer(props: ComposerProps) {
   const {
     value, onChange, onSubmit, members, picked, onPick, label, placeholder, maxLength = 4000, pending = false,
-    onAttach, attachAccept, attachBusy = false, drop, extra, header, onCancel, submitLabel, autoFocus, compact,
+    onAttach, attachAccept, attachBusy = false, drop, extra, header, onCancel, submitLabel, autoFocus, compact, onAttachClick, canSendEmpty,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const [format, setFormat] = useState(readFormatPref);
   const [emoji, setEmoji] = useState(false);
-  const canSend = !!value.trim() && !pending && !attachBusy;
+  const canSend = (!!value.trim() || !!canSendEmpty) && !pending && !attachBusy;
   const textarea = () => box.current?.querySelector('textarea') ?? null;
 
   useEffect(() => {
@@ -144,11 +148,11 @@ export function Composer(props: ComposerProps) {
       picked={picked} onPick={onPick} onSubmit={() => { if (canSend) onSubmit(); }} enterSends placeholder={placeholder} />
     <div className="v055-toolbar">
       <div className="v055-tools">
-        {onAttach && <>
+        {(onAttach || onAttachClick) && <>
           <button type="button" className="v055-tool v055-tool-round" aria-label="파일 첨부" title="파일 첨부 (붙여넣기·끌어 놓기도 됩니다)"
-            disabled={attachBusy} onClick={() => file.current?.click()}><Plus size={16} /></button>
+            disabled={attachBusy} onClick={() => (onAttachClick ? onAttachClick() : file.current?.click())}><Plus size={16} /></button>
           <input ref={file} type="file" hidden multiple accept={attachAccept}
-            onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ''; if (list.length) onAttach(list); }} />
+            onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ''; if (list.length) onAttach?.(list); }} />
         </>}
         <span className="v055-emoji-wrap">
           <button type="button" className="v055-tool" aria-label="이모지" title="이모지" aria-expanded={emoji} data-emoji-toggle

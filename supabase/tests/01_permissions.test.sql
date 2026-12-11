@@ -240,6 +240,13 @@ select is(
     ,('public.restore_doc_checks(jsonb)')
     ,('public.set_doc_check_tree(bigint, boolean)')
   -- end of section
+
+
+
+  -- 메신저 (docs/design/messenger-design.md 4.3, 10.3)
+    ,('public.list_ai_capabilities()')
+    ,('public.set_messenger_endpoint(jsonb)')
+  -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'
 );

@@ -1,8 +1,12 @@
 // 비밀 키 탐지 (DESIGN 8장). 값 자체는 절대 출력하지 않고 위치만 알린다.
 // - sb_secret_… (새 secret 키) → 실패
 // - JWT(eyJ…3마디)의 payload role이 service_role → 실패 (레거시 service 키)
-// - sb_publishable_…, anon JWT, URL → 통과
+// - fm_sess_… 메신저 세션 토큰(실제 값 모양) → 실패 (messenger-design 9.3)
+// - PEM 개인 키 본문(메신저 티켓 서명 키, TLS 키 등) → 실패
+// - sb_publishable_…, anon JWT, URL, 정규식 안의 접두어 → 통과
 const SECRET = /sb_secret_[A-Za-z0-9_-]{10,}/g;
+const FM_SESSION = /fm_sess_[A-Za-z0-9_-]{20,}/g;
+const PRIVATE_PEM = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*[A-Za-z0-9+/=]{40,}/g;
 const JWT = /eyJ[A-Za-z0-9_-]{8,}\.(eyJ[A-Za-z0-9_-]{8,})\.[A-Za-z0-9_-]{8,}/g;
 
 function b64urlDecode(s) {
@@ -16,6 +20,8 @@ function b64urlDecode(s) {
 export function findSecrets(text) {
   const hits = [];
   for (const m of text.matchAll(SECRET)) hits.push({ kind: 'sb_secret 키', index: m.index });
+  for (const m of text.matchAll(FM_SESSION)) hits.push({ kind: '메신저 세션 토큰', index: m.index });
+  for (const m of text.matchAll(PRIVATE_PEM)) hits.push({ kind: 'PEM 개인 키', index: m.index });
   for (const m of text.matchAll(JWT)) {
     try {
       const payload = JSON.parse(b64urlDecode(m[1]));

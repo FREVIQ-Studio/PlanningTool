@@ -1,6 +1,7 @@
 // 빌드 전(--env)과 설치 파일·번들 생성 후(--bundle)에 비밀 키가 섞였는지 검사한다.
-//   --env    : 앱 번들에 들어갈 환경 파일(.env, .env.local, .env.production)의 VITE_ 값
-//   --bundle : dist/ 와 src-tauri/target/release/bundle/ 아래 모든 파일, 앱 exe, CLI 번들(cli/dist-sea/pt.cjs)
+//   --env    : 앱 번들에 들어갈 환경 파일(.env, .env.local, .env.production)의 VITE_ 값, cli/** 소스, messenger/** 소스
+//   --bundle : dist/ 와 src-tauri/target/release/bundle/ 아래 모든 파일, 앱 exe, CLI 번들(cli/dist-sea/pt.cjs),
+//              메신저 서버 번들(messenger/server/dist-sea/folio-messenger.cjs)
 // 값은 출력하지 않고 파일과 위치만 알린다.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -50,6 +51,17 @@ if (mode === '--env') {
       report(file, findCliSecrets(readFileSync(file, 'utf8')));
     }
   }
+  // 메신저 소스(messenger/**, 빌드 결과·의존성 제외)에 세션 토큰·개인 키·service 키가 없어야 한다 (messenger-design 9.3)
+  const messenger = join(root, 'messenger');
+  if (existsSync(messenger)) {
+    for (const name of readdirSync(messenger, { recursive: true })) {
+      if (/(?:^|[\\/])(?:dist|dist-sea|node_modules)(?:[\\/]|$)/.test(name)) continue;
+      const file = join(messenger, name);
+      if (!statSync(file).isFile() || !/\.(?:[cm]?[jt]sx?|json|toml|md|ps1|pem|key|txt|ya?ml|snap)$/.test(name)) continue;
+      checked++;
+      report(file, findSecrets(readFileSync(file, 'utf8')));
+    }
+  }
 } else if (mode === '--bundle') {
   const dirs = [join(root, 'dist'), join(root, 'src-tauri', 'target', 'release', 'bundle')];
   const exe = join(root, 'src-tauri', 'target', 'release', 'planning-tool.exe');
@@ -67,6 +79,9 @@ if (mode === '--env') {
   // 앱에 들어가는 CLI(pt.exe)의 JS 본체. 공개 값(URL·publishable 키)만 있어야 한다.
   const cliBundle = join(root, 'cli', 'dist-sea', 'pt.cjs');
   if (existsSync(cliBundle)) files.push(cliBundle);
+  // 메신저 서버 실행 파일의 JS 본체. 설정·비밀은 데이터 폴더에서 읽으므로 비밀 값이 없어야 한다.
+  const messengerBundle = join(root, 'messenger', 'server', 'dist-sea', 'folio-messenger.cjs');
+  if (existsSync(messengerBundle)) files.push(messengerBundle);
   for (const f of files) {
     checked++;
     // 바이너리도 latin1로 읽어 ASCII 문자열을 찾는다 (NSIS 설치 파일은 압축돼 있어 exe 본체를 따로 검사)

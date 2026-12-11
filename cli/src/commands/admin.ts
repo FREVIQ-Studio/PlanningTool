@@ -1,13 +1,27 @@
 // 8.18 관리자 (위험 등급 A: TTY 확인 또는 --yes, --reason 필수)
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { PtError, usage } from '../core/errors';
 import { promptHidden, readStdinLine } from '../core/prompt';
 import { userRef } from '../core/resolve';
+import { MessengerEndpoint } from '../../../messenger/protocol/src/index';
+import { MessengerClient, pushDirectory, readRegisteredEndpoint, rememberEndpoint, type Endpoint } from '../core/messenger';
+import type { Ctx } from '../core/context';
 import { A, cmd } from '../registry/types';
 
 const ROLE = z.enum(['admin', 'editor', 'viewer', 'ai_drafter']);
-const CAPS = ['doc.write', 'doc.canvas', 'doc.publish', 'doc.delete', 'lease', 'comment', 'issue.write', 'issue.delete', 'attachment', 'calendar', 'review', 'ack', 'notify', 'build.write', 'build.bulk', 'build.close', 'admin.users', 'admin.settings', 'admin.ops', 'profile'] as const;
+const CAPS = ['doc.write', 'doc.canvas', 'doc.publish', 'doc.delete', 'lease', 'comment', 'issue.write', 'issue.delete', 'attachment', 'calendar', 'review', 'ack', 'notify', 'build.write', 'build.bulk', 'build.close', 'admin.users', 'admin.settings', 'admin.ops', 'profile', 'chat.write', 'chat.manage', 'chat.admin'] as const;
+
+// 능력 목록은 서버(list_ai_capabilities)가 기준이다. 이전 서버면 이 pt가 아는 목록(CAPS)으로 검사한다(설계 10.3).
+async function knownCaps(ctx: Ctx): Promise<readonly string[]> {
+  try {
+    const r = await ctx.api.read<{ capabilities?: unknown }>('list_ai_capabilities');
+    if (Array.isArray(r?.capabilities) && r.capabilities.every((c) => typeof c === 'string')) return r.capabilities as string[];
+  } catch (e) {
+    if (!(e instanceof PtError) || !['UNSUPPORTED', 'NOT_FOUND'].includes(e.code)) throw e;
+  }
+  return CAPS;
+}
 
 export const adminCommands = [
   cmd({
@@ -26,6 +40,7 @@ export const adminCommands = [
       const delegate = a.delegate ? (await userRef(ctx, a.delegate)).id : null;
       if (a.role === 'ai_drafter' && !delegate) throw usage('AI 계정 승인에는 --delegate가 필요합니다.');
       await ctx.write('approve_user_v2', { p: { user_id: u.id, role: a.role, discipline: a.discipline ?? null, delegate_of: delegate } }, { summary: `${u.display_name} 승인: ${a.role}`, target: u.id });
+      await pushDirectory(ctx);
       return { data: { user_id: u.id, role: a.role, delegate_of: delegate } };
     },
   }),
@@ -35,6 +50,7 @@ export const adminCommands = [
     async run(ctx, a) {
       const u = await userRef(ctx, a.user);
       await ctx.write('set_user_role', { p_user_id: u.id, p_role: a.role, p_reason: a.reason }, { summary: `${u.display_name}: ${u.role} → ${a.role}`, target: u.id });
+      await pushDirectory(ctx);
       return { data: { user_id: u.id, from: u.role, role: a.role } };
     },
   }),
@@ -44,6 +60,7 @@ export const adminCommands = [
     async run(ctx, a) {
       const u = await userRef(ctx, a.user);
       await ctx.write('set_user_status', { p_user_id: u.id, p_status: a.status, p_reason: a.reason }, { summary: `${u.display_name}: ${u.status} → ${a.status}`, target: u.id });
+      await pushDirectory(ctx);
       return { data: { user_id: u.id, status: a.status } };
     },
   }),
@@ -53,6 +70,7 @@ export const adminCommands = [
     async run(ctx, a) {
       const ai = await userRef(ctx, a.ai), d = await userRef(ctx, a.delegate);
       await ctx.write('set_ai_delegate', { p_ai_user: ai.id, p_delegate: d.id, p_reason: a.reason }, { summary: `${ai.display_name}의 위임자 → ${d.display_name}` });
+      await pushDirectory(ctx);
       return { data: { ai_user: ai.id, delegate: d.id } };
     },
   }),
@@ -75,6 +93,7 @@ export const adminCommands = [
       let delivered: 'tty' | 'file';
       if (a.password_file) { writeFileSync(a.password_file, r.temp_password + '\n', { flag: 'wx', mode: 0o600 }); delivered = 'file'; }
       else { process.stderr.write(`\n${u.display_name}의 임시 비밀번호(한 번만 표시): ${r.temp_password}\n\n`); delivered = 'tty'; }
+      await pushDirectory(ctx);
       return { data: { user_id: u.id, temp_password_delivered: delivered } };
     },
   }),
@@ -87,7 +106,9 @@ export const adminCommands = [
       if (!ctx.g.yes && !ctx.g.confirmed) throw new PtError('CONFIRM_REQUIRED', `${u.display_name} 계정을 삭제합니다. --yes가 필요합니다.`);
       if (ctx.readOnly) throw new PtError('FORBIDDEN', '읽기 전용 모드입니다.', { reason: 'read_only' });
       try {
-        return { data: { user_id: u.id, ...(await ctx.api.edge<Record<string, unknown>>('admin-delete-user', { user_id: u.id, reason: a.reason })) } };
+        const r = await ctx.api.edge<Record<string, unknown>>('admin-delete-user', { user_id: u.id, reason: a.reason });
+        await pushDirectory(ctx);
+        return { data: { user_id: u.id, ...r } };
       } catch (e) {
         if (e instanceof PtError && e.outcome === 'unknown') e.next = [{ command: 'admin.user.list', args: {}, cli: 'pt admin user list' }];
         throw e;
@@ -119,14 +140,17 @@ export const adminCommands = [
     async run(ctx, a) {
       const u = await userRef(ctx, a.user);
       if (!u.is_ai) throw usage('AI 계정만 능력을 바꿉니다.');
-      for (const c of [...(a.grant ?? []), ...(a.revoke ?? [])]) if (!(CAPS as readonly string[]).includes(c)) throw usage(`알 수 없는 능력입니다: ${c}`);
+      const known = await knownCaps(ctx);
+      for (const c of [...(a.grant ?? []), ...(a.revoke ?? [])]) if (!known.includes(c)) throw usage(`알 수 없는 능력입니다: ${c}`, { capabilities: known });
       if (!a.preset && !a.grant?.length && !a.revoke?.length) throw usage('--preset, --grant, --revoke 중 하나가 필요합니다.');
       const p: Record<string, unknown> = { user_id: u.id, reason: a.reason };
       if (a.preset) p.preset = a.preset;
       if (a.grant?.length) p.grant = a.grant;
       if (a.revoke?.length) p.revoke = a.revoke;
       if (a.expires) p.expires_at = a.expires;
-      return { data: await ctx.write('set_ai_grants_admin', { p }, { summary: `${u.display_name} 능력 변경: ${JSON.stringify(p)}`, target: u.id }) };
+      const r = await ctx.write('set_ai_grants_admin', { p }, { summary: `${u.display_name} 능력 변경: ${JSON.stringify(p)}`, target: u.id });
+      await pushDirectory(ctx);
+      return { data: r };
     },
   }),
   cmd({
@@ -188,6 +212,62 @@ export const adminCommands = [
       await ctx.api.removeObjects(claimed.map((r) => r.path));
       const removed = await ctx.write<number>('finish_orphans_admin', args(claimed));
       return { data: { claimed: claimed.length, removed } };
+    },
+  }),
+  // 메신저 서버 주소 등록 (docs/design/messenger-design.md 4.3, 10.2, 16.2 N-3)
+  cmd({
+    name: 'admin.messenger.show', summary: '등록된 메신저 서버 주소·TLS 방식·기능 플래그', risk: 'R', human: 'member', args: z.object({}),
+    async run(ctx) {
+      const r = await readRegisteredEndpoint(ctx);
+      if (r.endpoint) rememberEndpoint(ctx.g.profile, r.endpoint, r.feature);
+      return {
+        data: {
+          registered: !!r.endpoint,
+          feature_enabled: r.feature,
+          urls: r.endpoint?.urls ?? [],
+          tls_mode: r.endpoint?.tls.mode ?? null,
+          ca_count: r.endpoint?.tls.mode === 'pinned' ? r.endpoint.tls.ca_pem.length : 0,
+          updated_at: r.endpoint?.updated_at ?? null,
+        },
+      };
+    },
+  }),
+  cmd({
+    name: 'admin.messenger.set', summary: '메신저 서버 등록(설치가 만든 endpoint.json) 후 접속·인증서·티켓을 시험', risk: 'A', cap: 'human.only', human: 'admin',
+    args: z.object({ file: z.string().optional().describe('endpoint.json 경로'), clear: A.bool('등록 지우기'), no_test: A.bool('등록 뒤 시험하지 않음'), reason: A.reason }),
+    async run(ctx, a) {
+      if (!!a.file === !!a.clear) throw usage('--file이나 --clear 중 하나를 주세요.');
+      if (a.clear) {
+        await ctx.write('set_messenger_endpoint', { p_endpoint: { clear: true, reason: a.reason ?? null } }, { summary: '메신저 서버 등록을 지웁니다.' });
+        rememberEndpoint(ctx.g.profile, null);
+        return { data: { registered: false } };
+      }
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(a.file!, 'utf8').replace(/^\uFEFF/, '')); } catch { throw usage(`endpoint.json을 읽을 수 없습니다: ${a.file}`); }
+      const parsed = MessengerEndpoint.partial({ updated_at: true }).safeParse(raw);
+      if (!parsed.success) {
+        throw new PtError('INVALID', 'endpoint.json 형식이 올바르지 않습니다.', { reason: 'validation', details: { issues: parsed.error.issues.slice(0, 5).map((i) => ({ path: i.path.join('.'), message: i.message })) } });
+      }
+      const { urls, tls } = parsed.data;
+      const r = await ctx.write<{ messenger_endpoint: Endpoint }>('set_messenger_endpoint', { p_endpoint: { urls, tls, reason: a.reason ?? null } },
+        { summary: `메신저 서버 등록: ${urls.join(', ')} (${tls.mode})` });
+      const ep = r.messenger_endpoint;
+      rememberEndpoint(ctx.g.profile, ep);
+      await pushDirectory(ctx).catch(() => undefined);
+      if (a.no_test) return { data: { registered: true, urls: ep.urls, tls_mode: ep.tls.mode, test: null } };
+      // 접속·인증서(등록된 루트로 표준 검증)·티켓 로그인을 시험한다. 실패해도 등록은 그대로다.
+      const test: Record<string, unknown> = { reachable: false, tls: false, auth: false };
+      try {
+        const c = new MessengerClient(ctx, ep);
+        const meta = await c.meta();
+        Object.assign(test, { reachable: true, tls: true, server_version: meta.server_version, aud: meta.aud, epoch: meta.epoch });
+        await c.ensure();
+        test.auth = true;
+      } catch (e) {
+        test.error = e instanceof PtError ? { code: e.code, reason: e.reason ?? null, message: e.message } : { code: 'INTERNAL', message: String(e) };
+        ctx.warn('등록은 했지만 메신저 서버 시험에 실패했습니다. test.error를 보세요.');
+      }
+      return { data: { registered: true, urls: ep.urls, tls_mode: ep.tls.mode, test } };
     },
   }),
 ];

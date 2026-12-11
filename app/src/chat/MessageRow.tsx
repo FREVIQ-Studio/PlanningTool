@@ -1,6 +1,6 @@
 // 메시지 한 줄 (설계 9.1): 아바타·이름·시간, 본문, 첨부, 공유 코드 카드, 반응, 답글 수, 마우스를 올리면 동작 도구.
 // 같은 사람이 5분 안에 이어 쓴 메시지는 이름 줄 없이 묶는다(0.5.5 댓글과 같은 기준).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MessageSquareText, Pencil, SmilePlus, Trash2 } from 'lucide-react';
 import { fmtDay, fmtTime, MsgAvatar } from '../v055/MessageList';
 import { EmojiPicker } from '../v055/EmojiPicker';
@@ -61,6 +61,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
   const [editing, setEditing] = useState<{ text: string; picked: Record<string, string> } | null>(null);
   const [saving, setSaving] = useState(false);
   const [pick, setPick] = useState(false);
+  const pickAnchor = useRef<HTMLButtonElement>(null);
   const cont = continuesFrom(prev, m);
   const name = authorName(m, users);
   const mine = !!me && m.user_id === me;
@@ -110,8 +111,8 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
     </div>
     {!deleted && !editing && m.kind === 'user' && <div className="chat-msg-tools" role="toolbar" aria-label="메시지 도구">
       <span className="v055-emoji-wrap">
-        <button type="button" className="v055-tool" aria-label="반응" title="반응" data-emoji-toggle onClick={() => setPick((v) => !v)}><SmilePlus size={15} /></button>
-        {pick && <EmojiPicker onPick={(e) => { setPick(false); react(e); }} onClose={() => setPick(false)} />}
+        <button ref={pickAnchor} type="button" className="v055-tool" aria-label="반응" title="반응" data-emoji-toggle onClick={() => setPick((v) => !v)}><SmilePlus size={15} /></button>
+        {pick && <EmojiPicker anchor={pickAnchor} onPick={(e) => { setPick(false); react(e); }} onClose={() => setPick(false)} />}
       </span>
       {!inThread && m.thread_root_id === null && <button type="button" className="v055-tool" aria-label="스레드에서 답글" title="스레드에서 답글" onClick={() => onOpenThread?.(m)}><MessageSquareText size={15} /></button>}
       {mine && <button type="button" className="v055-tool" aria-label="수정" title="수정" onClick={startEdit}><Pencil size={15} /></button>}

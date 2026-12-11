@@ -1,5 +1,5 @@
 // 메시지에 붙는 것: 공유 코드 카드, 첨부(이미지·파일), 반응.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Download, FileText, SmilePlus } from 'lucide-react';
 import { extractShareCodes, targetPath, type ShareTarget } from '../lib/shareCode';
@@ -92,6 +92,7 @@ export function Attachments({ files }: { files: FileMeta[] }) {
 
 export function Reactions({ m, me, users, onToggle }: { m: Message; me: string | undefined; users: Record<string, User>; onToggle: (emoji: string) => void }) {
   const [pick, setPick] = useState(false);
+  const pickAnchor = useRef<HTMLButtonElement>(null);
   if (!m.reactions.length) return null;
   return <div className="chat-reactions">
     {m.reactions.map((r) => {
@@ -101,8 +102,8 @@ export function Reactions({ m, me, users, onToggle }: { m: Message; me: string |
         title={who} onClick={() => onToggle(r.emoji)}><span>{r.emoji}</span><span>{r.count}</span></button>;
     })}
     <span className="v055-emoji-wrap">
-      <button type="button" className="chat-reaction chat-reaction-add" aria-label="반응 더하기" data-emoji-toggle onClick={() => setPick((v) => !v)}><SmilePlus size={14} /></button>
-      {pick && <EmojiPicker onPick={(e) => { setPick(false); onToggle(e); }} onClose={() => setPick(false)} />}
+      <button ref={pickAnchor} type="button" className="chat-reaction chat-reaction-add" aria-label="반응 더하기" data-emoji-toggle onClick={() => setPick((v) => !v)}><SmilePlus size={14} /></button>
+      {pick && <EmojiPicker anchor={pickAnchor} onPick={(e) => { setPick(false); onToggle(e); }} onClose={() => setPick(false)} />}
     </span>
   </div>;
 }

@@ -50,6 +50,7 @@
   position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 40; display: grid; grid-template-columns: repeat(8, 30px); gap: 2px;
   padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop);
 }
+.v055-emoji-pop.v055-emoji-pop-floating { position: fixed; bottom: auto; z-index: 1000; }
 .v055-emoji-pop button { width: 30px; height: 30px; padding: 0; justify-content: center; border: 0; background: transparent; border-radius: 6px; font-size: 18px; line-height: 1; }
 .v055-emoji-pop button:hover, .v055-emoji-pop button:focus-visible { background: var(--surface-2); }
 

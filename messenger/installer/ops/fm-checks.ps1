@@ -29,6 +29,8 @@ function Invoke-FmPrecheck {
     if ($t.Ok) { $r.Add((New-FmResult '0.5' '시간 동기화' 'pass' "W32Time 실행 중($($t.Type))")) }
     else { $r.Add((New-FmResult '0.5' '시간 동기화' 'warn' 'Windows 시간 동기화가 꺼져 있습니다. 시계가 60초 넘게 틀리면 로그인이 실패합니다.' '설정 → 시간 및 언어 → 날짜 및 시간 → "자동으로 시간 설정"을 켜세요.')) }
 
+    foreach ($fp in (Test-FmFolioPorts)) { $r.Add($fp) }
+
     $installed = Test-Path -LiteralPath $script:Ctx.Paths.ConfigJson
     $r.Add((New-FmResult '0.6' '기존 설치' 'pass' $(if ($installed) { '설정이 있습니다. 수리로 진행합니다.' } else { '새로 설치합니다.' })))
 
@@ -68,6 +70,22 @@ function Test-FmPortsForConfig($Config) {
     $busy2 = @(Get-FmPortConflict $ip $own)
     if ($busy2.Count) { $out += (New-FmResult '0.4' "내부 포트 $ip" 'warn' '다른 프로그램이 쓰고 있어 다른 번호를 고릅니다.') }
     else { $out += (New-FmResult '0.4' "내부 포트 $ip" 'pass') }
+    return $out
+}
+
+function Test-FmFolioPorts {
+    # Folio 서비스 셋은 정한 포트(127.0.0.1)를 쓴다. 다른 프로그램(예: 다른 PostgreSQL)이 쓰면 설치를 멈춘다(새 설치·수리 모두).
+    $p = $script:Ctx.Paths
+    $out = @()
+    if (Test-FmFolioEnabled) {
+        foreach ($f in @(@($script:FmFolioPgPort, 'PostgreSQL', @((Join-Path $p.PgBin 'postgres.exe'), $p.PgCtl)), @($script:FmFolioRestPort, 'PostgREST', @($p.PostgrestExe)), @($script:FmFolioPort, 'FolioServer', @($p.Exe)))) {
+            $busy3 = @(Get-FmPortConflict ([int]$f[0]) @($f[2]))
+            if ($busy3.Count) {
+                $who = ($busy3 | ForEach-Object { "$($_.Name)(PID $($_.Pid))" }) -join ', '
+                $out += (New-FmResult '0.9' "Folio $($f[1]) 포트 $($f[0])" 'fail' "다른 프로그램이 쓰고 있습니다: $who. 설치는 그 프로그램을 멈추지 않습니다." '그 프로그램을 끄거나 다른 포트로 옮긴 뒤 다시 실행하세요.')
+            } else { $out += (New-FmResult '0.9' "Folio $($f[1]) 포트 $($f[0])" 'pass' '비어 있거나 Folio 서버가 쓰고 있음') }
+        }
+    }
     return $out
 }
 
@@ -145,6 +163,19 @@ function Invoke-FmVerify {
     $pub = Invoke-FmTlsProbe -Address $Config.public_ip -Port ([int]$Config.external_port) -RootPems $pems -ExpectIp $Config.public_ip -PublicTrust:(-not $pinned)
     if ($pub.Status -eq 200) { $r.Add((New-FmResult '8' '공인 IP로 접속' 'pass' "$($Config.public_ip):$($Config.external_port)")) }
     else { $r.Add((New-FmResult '8' '공인 IP로 접속' 'warn' ("같은 망에서는 공유기(헤어핀 NAT)에 따라 실패할 수 있습니다: " + $pub.Error) '서버 주소를 Folio에 등록한 뒤 앱의 접속 시험으로 확인하세요. 계속 실패하면 공유기 포워딩(외부 포트 → 이 PC의 서버 포트)을 보세요.')) }
+
+    # 13. Folio 서버: FolioServer(/healthz)와 PostgREST가 127.0.0.1에서 답한다(바깥 경로는 2번과 같은 Caddy를 거친다)
+    if (Test-FmFolioEnabled) {
+        $fh = Invoke-FmLocalHttp -Port $script:FmFolioPort -Path '/healthz' -FakeKind 'folio'
+        $rh = Invoke-FmLocalHttp -Port $script:FmFolioRestPort -Path '/' -FakeKind 'rest'
+        if ($fh.Status -eq 200 -and $rh.Status -ge 200 -and $rh.Status -lt 500) { $r.Add((New-FmResult '13' 'Folio 서버' 'pass' "FolioServer 127.0.0.1:$($script:FmFolioPort), PostgREST 127.0.0.1:$($script:FmFolioRestPort)")) }
+        else {
+            $why = @()
+            if ($fh.Status -ne 200) { $why += "FolioServer 응답 $($fh.Status) $($fh.Error)".Trim() }
+            if (-not ($rh.Status -ge 200 -and $rh.Status -lt 500)) { $why += "PostgREST 응답 $($rh.Status) $($rh.Error)".Trim() }
+            $r.Add((New-FmResult '13' 'Folio 서버' 'fail' ($why -join '; ') 'messenger.bat status로 Folio 서비스를 보고 logs\folio, logs\postgrest, logs\postgres를 보세요.'))
+        }
+    }
 
     if ($Extended) {
         foreach ($pw in (Get-FmPowerResults '9')) { $r.Add($pw) }

@@ -127,8 +127,8 @@ export async function restoreDb(o: {
   }
 }
 
-/** 설치·업데이트: 부트스트랩(슈퍼유저) → 마이그레이션(postgres) */
-export async function migrateDb(o: { adminUrl: string; ownerUrl: string; bootstrapSql: string; migrationsDir: string; dbName: string }): Promise<{ applied: string[]; skipped: number; created: boolean }> {
+/** DB가 없으면 만들고 부트스트랩(역할·스키마, 여러 번 해도 같다)을 적용한다(슈퍼유저). 새로 만들었으면 true */
+export async function bootstrapDb(o: { adminUrl: string; bootstrapSql: string; dbName: string }): Promise<boolean> {
   const root = new pg.Client({ connectionString: urlWith(o.adminUrl, { db: 'postgres' }) });
   await root.connect();
   let created = false;
@@ -147,6 +147,12 @@ export async function migrateDb(o: { adminUrl: string; ownerUrl: string; bootstr
   } finally {
     await admin.end();
   }
+  return created;
+}
+
+/** 설치·업데이트: 부트스트랩(슈퍼유저) → 마이그레이션(postgres) */
+export async function migrateDb(o: { adminUrl: string; ownerUrl: string; bootstrapSql: string; migrationsDir: string; dbName: string }): Promise<{ applied: string[]; skipped: number; created: boolean }> {
+  const created = await bootstrapDb(o);
   const owner = new pg.Client({ connectionString: urlWith(o.ownerUrl, { db: o.dbName }) });
   await owner.connect();
   try {

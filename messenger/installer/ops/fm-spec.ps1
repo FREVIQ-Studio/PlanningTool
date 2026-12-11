@@ -28,6 +28,9 @@ function Get-FmSids {
         Caddy     = Get-FmServiceSid 'FolioMessengerCaddy'
         Backup    = Get-FmServiceSid 'FolioMessengerBackup'
         LiveKit   = Get-FmServiceSid $script:FmVoiceService
+        Pg        = Get-FmServiceSid $script:FmFolioPgService
+        Rest      = Get-FmServiceSid $script:FmFolioRestService
+        Folio     = Get-FmServiceSid $script:FmFolioService
     }
 }
 
@@ -152,6 +155,42 @@ function Get-FmAclPlan {
         Add-Plan $Paths.LogsLivekit $false @((New-FmAce $lk 'Modify'))
     }
 
+    # Folio 서버(설계 3.1): 서비스마다 자기 실행 파일·설정·로그·데이터만. 메신저 서비스는 Folio 설정·DB·첨부에 권한이 없다.
+    if (Test-FmFolioEnabled) {
+        $pg = $s.Pg; $rest = $s.Rest; $fo = $s.Folio
+        $plan[0].Aces = @($plan[0].Aces) + @((New-FmAce $pg 'ReadExecute' 'This'), (New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This'))
+        foreach ($i in $plan) {
+            if ($i.Path -eq $Paths.Bin) { $i.Aces = @($i.Aces) + @((New-FmAce $rest 'ReadExecute'), (New-FmAce $fo 'ReadExecute')) }
+            if ($i.Path -eq $Paths.Services) { $i.Aces = @($i.Aces) + @((New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This')) }
+            if ($i.Path -eq $Paths.Config) { $i.Aces = @($i.Aces) + @((New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This')) }
+            if ($i.Path -eq $Paths.Logs) { $i.Aces = @($i.Aces) + @((New-FmAce $pg 'ReadExecute' 'This'), (New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This')) }
+            if ($i.Path -eq $d.Root) { $i.Aces = @($i.Aces) + @((New-FmAce $pg 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This')) }
+        }
+        # PostgreSQL 바이너리: DB 서비스, PostgREST(libpq.dll), 백업 서비스(pg_dump)가 읽는다.
+        # 사용자 그룹 읽기도 둔다: initdb·pg_ctl은 관리자 권한을 버린 제한 토큰으로 자기를 다시 실행하므로 관리자 권한만으로는 자기 파일을 못 읽는다.
+        Add-Plan $Paths.Pgsql $false @((New-FmAce $pg 'ReadExecute'), (New-FmAce $rest 'ReadExecute'), (New-FmAce $s.Backup 'ReadExecute'), (New-FmAce $script:SidUsers 'ReadExecute'))
+        Add-Plan (Join-Path $Paths.Services $script:FmFolioRestService) $false @((New-FmAce $rest 'ReadExecute'))
+        Add-Plan (Join-Path $Paths.Services $script:FmFolioService) $false @((New-FmAce $fo 'ReadExecute'))
+        # config\folio: 백업에 담는 설정. 메신저는 못 읽는다(상속을 끊는다). 파일마다 쓰는 서비스만 더한다.
+        Add-Plan $Paths.FolioConfig $true ($admin + @((New-FmAce $s.Backup 'ReadExecute'), (New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This')))
+        Add-Plan $Paths.FolioJson $false @((New-FmAce $fo 'Read')) 'File'
+        Add-Plan $Paths.FolioJwtSecret $false @((New-FmAce $fo 'Read'), (New-FmAce $rest 'Read')) 'File'
+        Add-Plan $Paths.PostgrestConf $false @((New-FmAce $rest 'Read')) 'File'
+        Add-Plan $Paths.FolioTicketKey $false @((New-FmAce $fo 'Read')) 'File' $true
+        # config\folio-db: DB 비밀번호·접속 주소. 백업에 넣지 않는다. 접속 주소는 그 역할을 쓰는 서비스 하나만 읽는다.
+        Add-Plan $Paths.FolioDbSecrets $true ($admin + @((New-FmAce $rest 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This'), (New-FmAce $s.Backup 'ReadExecute' 'This')))
+        Add-Plan $Paths.FolioRestUrl $true ($admin + @((New-FmAce $rest 'Read'))) 'File'
+        Add-Plan $Paths.FolioServerUrl $true ($admin + @((New-FmAce $fo 'Read'))) 'File'
+        Add-Plan $Paths.FolioBackupUrl $true ($admin + @((New-FmAce $s.Backup 'Read'))) 'File'
+        Add-Plan $Paths.LogsPostgres $false @((New-FmAce $pg 'Modify'))
+        Add-Plan $Paths.LogsPostgrest $false @((New-FmAce $rest 'Modify'))
+        Add-Plan $Paths.LogsFolio $false @((New-FmAce $fo 'Modify'))
+        # 데이터: DB 클러스터는 PostgreSQL 서비스만(백업은 pg_dump로 한다). 첨부는 FolioServer가 쓰고 백업 서비스는 물려받은 읽기.
+        Add-Plan $d.Folio $false @((New-FmAce $pg 'ReadExecute' 'This'), (New-FmAce $fo 'ReadExecute' 'This'))
+        Add-Plan $d.FolioPg $true ($admin + @((New-FmAce $pg 'Modify'))) 'Dir' $true
+        Add-Plan $d.FolioStorage $false @((New-FmAce $fo 'Modify'))
+    }
+
     # 클라우드 폴더: 사용자 권한(동기화 프로그램이 읽어야 한다)은 그대로 두고 백업 서비스 쓰기만 더한다.
     # 메신저 서비스는 명시적으로 쓰기·지우기를 막는다.
     if ($CloudBackupDir) {
@@ -162,7 +201,10 @@ function Get-FmAclPlan {
 
 function Get-FmDataSubdirs([string] $DataDir) {
     $d = Get-FmDataPaths $DataDir
-    return @($d.Root, $d.Db, $d.Files, $d.Tmp, $d.Run, $d.Backups, $d.Local, $d.Staging, $d.Update)
+    $dirs = @($d.Root, $d.Db, $d.Files, $d.Tmp, $d.Run, $d.Backups, $d.Local, $d.Staging, $d.Update)
+    # Folio DB 클러스터 폴더(folio\pg)는 initdb가 만든다.
+    if (Test-FmFolioEnabled) { $dirs += @($d.Folio, $d.FolioStorage) }
+    return $dirs
 }
 
 # ---------------------------------------------------------------- Caddyfile (설계 4.4, 4.5)
@@ -227,6 +269,22 @@ function New-FmCaddyfile {
         "`theader_up -X-Forwarded-For",
         "}"
     )
+    if (Test-FmFolioEnabled) {
+        # Folio 서버(설계 3.1): 같은 포트에서 경로로 나눈다. Caddy는 바깥에서 온 X-Forwarded-For를 믿지 않고 접속 주소로 다시 쓴다.
+        # 프록시 비밀은 보내지 않는다(FolioServer는 apikey와 JWT로 막는다). 본문 한도는 버킷 기본 한도(50MB)와 multipart 머리.
+        $lines += @(
+            "`t@folio path /rest/v1* /auth/v1* /storage/v1* /realtime/v1* /functions/v1*",
+            "`thandle @folio {",
+            "`t`trequest_body {",
+            "`t`t`tmax_size 60MiB",
+            "`t`t}",
+            "`t`treverse_proxy 127.0.0.1:$($script:FmFolioPort) {",
+            "`t`t`theader_up X-Forwarded-For {remote_host}",
+            "`t`t`theader_up -X-Real-IP",
+            "`t`t}",
+            "`t}"
+        )
+    }
     if (Test-FmVoiceEnabled) {
         # 음성(설계 selfhost-voice 3장): 같은 포트에서 경로로 나눈다.
         # /rtc는 LiveKit 신호(WebSocket). 웹훅은 LiveKit이 127.0.0.1로 직접 부르므로 바깥에서는 404.
@@ -239,9 +297,11 @@ function New-FmCaddyfile {
             "`t`t`theader_up X-Real-IP {remote_host}",
             "`t`t`theader_up -X-Forwarded-For",
             "`t`t}",
-            "`t}",
-            "`thandle {"
+            "`t}"
         )
+    }
+    if ((Test-FmVoiceEnabled) -or (Test-FmFolioEnabled)) {
+        $lines += "`thandle {"
         $lines += @($body | ForEach-Object { "`t`t" + $_ })
         $lines += "`t}"
     } else {
@@ -255,7 +315,7 @@ function New-FmCaddyfile {
 
 function ConvertTo-FmXmlText([string] $Value) { return [System.Security.SecurityElement]::Escape($Value) }
 
-function Get-FmServiceSpecs($Paths) {
+function Get-FmServiceSpecs($Paths, [string] $DataDir) {
     $cfg = $Paths.ConfigJson
     return @(
         # 메신저·백업: WinSW로 감싼다. 감싸개가 강제 종료되면 Node가 고아로 남으므로 --exit-with-parent(0단계 결과 6.1)
@@ -275,7 +335,116 @@ function Get-FmServiceSpecs($Paths) {
             Description = 'Folio 메신저 백업: 공개 키로 암호화해 클라우드 드라이브 폴더에 쓴다.'
             Exe = $Paths.Exe; Arguments = @('backup-service', '--config', $cfg, '--exit-with-parent'); LogDir = $Paths.LogsBackup; Env = @{}
         }
-    ) + @(Get-FmVoiceServiceSpecs $Paths)
+    ) + @(Get-FmVoiceServiceSpecs $Paths) + @(Get-FmFolioServiceSpecs $Paths $DataDir)
+}
+
+function Get-FmFolioServiceSpecs($Paths, [string] $DataDir) {
+    if (-not (Test-FmFolioEnabled)) { return @() }
+    if (-not $DataDir) { throw 'Folio 서비스 설정에는 데이터 폴더가 필요합니다.' }
+    $d = Get-FmDataPaths $DataDir
+    $sys = $env:SystemRoot; if (-not $sys) { $sys = 'C:\Windows' }
+    return @(
+        # PostgreSQL: pg_ctl의 Windows 서비스 모드로 sc.exe에 직접 등록한다(pg_ctl register가 만드는 것과 같은 binPath).
+        # 서비스를 멈추면 pg_ctl이 빠른 종료(fast)를 보낸다.
+        [pscustomobject]@{
+            Name = $script:FmFolioPgService; Display = 'Folio Server DB (PostgreSQL)'; Kind = 'native'
+            Description = 'Folio 서버 DB(PostgreSQL, 127.0.0.1에서만 듣는다).'
+            Exe = $Paths.PgCtl; Arguments = @('runservice', '-N', $script:FmFolioPgService, '-D', $d.FolioPg, '-w'); LogDir = $Paths.LogsPostgres; Env = @{}; Depends = @()
+        },
+        # PostgREST: libpq.dll을 pgsql\bin에서 찾는다(PATH). 비밀은 설정 파일이 @파일로 읽는다.
+        [pscustomobject]@{
+            Name = $script:FmFolioRestService; Display = 'Folio Server REST (PostgREST)'; Kind = 'winsw'
+            Description = 'Folio 서버 REST(PostgREST, 127.0.0.1에서만 듣는다).'
+            Exe = $Paths.PostgrestExe; Arguments = @($Paths.PostgrestConf); LogDir = $Paths.LogsPostgrest
+            Env = [ordered]@{ PATH = "$($Paths.PgBin);$sys\System32;$sys" }; Depends = @($script:FmFolioPgService)
+        },
+        [pscustomobject]@{
+            Name = $script:FmFolioService; Display = 'Folio Server'; Kind = 'winsw'
+            Description = 'Folio 서버: 로그인, 파일, 실시간, REST 앞단(127.0.0.1에서만 듣는다).'
+            Exe = $Paths.Exe; Arguments = @('folio-serve', '--config', $Paths.FolioJson, '--exit-with-parent'); LogDir = $Paths.LogsFolio; Env = @{}; Depends = @($script:FmFolioPgService)
+        }
+    )
+}
+
+# ---------------------------------------------------------------- Folio 서버 설정 (설계 4)
+
+function ConvertTo-FmBase64Url([byte[]] $Bytes) { return ([Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')) }
+
+function New-FmAnonKey([string] $JwtSecret) {
+    # 앱에 넣는 공개 키(anon JWT, HS256). 같은 비밀이면 늘 같은 값이다(만료 없음: 앱 빌드에 들어간다).
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $head = ConvertTo-FmBase64Url ($utf8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
+    $body = ConvertTo-FmBase64Url ($utf8.GetBytes('{"iss":"folio","role":"anon"}'))
+    $h = New-Object System.Security.Cryptography.HMACSHA256 (, $utf8.GetBytes($JwtSecret))
+    try { $sig = ConvertTo-FmBase64Url ($h.ComputeHash($utf8.GetBytes("$head.$body"))) } finally { $h.Dispose() }
+    return "$head.$body.$sig"
+}
+
+function ConvertTo-FmConfPath([string] $Path) { return $Path.Replace('\', '/') }
+
+function New-FmPostgrestConf($Paths) {
+    # 비밀(DB 접속 주소, JWT 비밀)은 @파일로 읽는다. 이 파일 자체에는 비밀이 없다.
+    $nl = "`r`n"
+    return ((@(
+                '# Folio 서버 PostgREST 설정. install.bat이 만든다. 손으로 고치지 않는다.',
+                "db-uri = `"@$(ConvertTo-FmConfPath $Paths.FolioRestUrl)`"",
+                'db-schemas = "public"',
+                'db-anon-role = "anon"',
+                'db-pool = 10',
+                "jwt-secret = `"@$(ConvertTo-FmConfPath $Paths.FolioJwtSecret)`"",
+                'jwt-aud = "authenticated"',
+                'server-host = "127.0.0.1"',
+                "server-port = $($script:FmFolioRestPort)",
+                'log-level = "warn"',
+                ''
+            )) -join $nl)
+}
+
+function New-FmFolioJson($Config, $Paths, [string] $AnonKey, $Ticket) {
+    # FolioServer 설정(messenger/folio/src/config.ts). 비밀은 파일 경로만 둔다.
+    $d = Get-FmDataPaths $Config.data_dir
+    return [ordered]@{
+        listen          = [ordered]@{ host = '127.0.0.1'; port = $script:FmFolioPort }
+        anon_key        = $AnonKey
+        jwt_secret_file = $Paths.FolioJwtSecret
+        db_url_file     = $Paths.FolioServerUrl
+        postgrest_url   = "http://127.0.0.1:$($script:FmFolioRestPort)"
+        issuer          = 'folio'
+        storage_dir     = $d.FolioStorage
+        functions       = [ordered]@{ messenger_ticket = $Ticket }
+        log_dir         = $Paths.LogsFolio
+    }
+}
+
+function New-FmPgConf($Paths) {
+    # initdb가 만든 postgresql.conf 끝에서 include로 읽는다. 127.0.0.1에서만 듣는다.
+    $nl = "`r`n"
+    return ((@(
+                '# Folio 서버 PostgreSQL 설정. install.bat이 만든다. 손으로 고치지 않는다.',
+                "listen_addresses = '127.0.0.1'",
+                "port = $($script:FmFolioPgPort)",
+                'max_connections = 100',
+                "password_encryption = 'scram-sha-256'",
+                'logging_collector = on',
+                "log_directory = '$(ConvertTo-FmConfPath $Paths.LogsPostgres)'",
+                "log_filename = 'postgresql-%a.log'",
+                'log_truncate_on_rotation = on',
+                'log_rotation_age = 1d',
+                'log_rotation_size = 0',
+                "log_line_prefix = '%m [%p] %q%u@%d '",
+                ''
+            )) -join $nl)
+}
+
+function New-FmPgHba {
+    $nl = "`r`n"
+    return ((@(
+                '# Folio 서버 접속 규칙. install.bat이 만든다. 127.0.0.1(과 ::1)에서 비밀번호(scram)로만 붙는다.',
+                '# TYPE  DATABASE  USER  ADDRESS       METHOD',
+                'host    all       all   127.0.0.1/32  scram-sha-256',
+                'host    all       all   ::1/128       scram-sha-256',
+                ''
+            )) -join $nl)
 }
 
 function Get-FmVoiceServiceSpecs($Paths) {
@@ -346,6 +515,7 @@ function New-FmWinswXml($Spec) {
     $x.Add("  <logpath>$(ConvertTo-FmXmlText $Spec.LogDir)</logpath>")
     $x.Add('  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>8</keepFiles></log>')
     foreach ($k in $Spec.Env.Keys) { $x.Add("  <env name=`"$k`" value=`"$(ConvertTo-FmXmlText $Spec.Env[$k])`"/>") }
+    if ($Spec.PSObject.Properties['Depends']) { foreach ($dep in @($Spec.Depends)) { $x.Add("  <depend>$(ConvertTo-FmXmlText $dep)</depend>") } }
     $x.Add('</service>')
     return (($x -join "`r`n") + "`r`n")
 }

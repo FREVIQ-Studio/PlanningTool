@@ -23,6 +23,19 @@ $script:FmVoiceHttpPort = 7880   # 127.0.0.1에서만 듣는다. 신호(/rtc)는
 $script:FmVoiceTcpPort = 7881    # WebRTC TCP(UDP가 막힌 망의 대안)
 $script:FmVoiceUdpPort = 7882    # WebRTC UDP(한 포트로 여러 참가자를 받는다)
 $script:FmVoice = $false
+# Folio 서버(docs/design/folio-server-design.md 3, 5): bin\postgrest.exe가 배포물에 있을 때만 켠다(Set-FmFolioEnabled).
+# 켜면 서비스 셋(PostgreSQL, PostgREST, FolioServer)과 나가는 연결 차단 규칙 셋이 는다. 셋 다 127.0.0.1에서만 듣는다.
+$script:FmFolioPgService = 'FolioPostgres'
+$script:FmFolioRestService = 'FolioPostgREST'
+$script:FmFolioService = 'FolioServer'
+$script:FmFolioServices = @($script:FmFolioPgService, $script:FmFolioRestService, $script:FmFolioService)
+$script:FmFolioRules = @('FolioPostgres-Out-Block', 'FolioPostgREST-Out-Block', 'FolioServer-Out-Block')
+$script:FmFolioPgPort = 5432
+$script:FmFolioRestPort = 3000
+$script:FmFolioPort = 8090
+$script:FmFolioAdminRole = 'folio_admin'   # initdb 슈퍼유저. postgres는 부트스트랩이 만드는 일반 소유자 역할이다
+$script:FmFolioDb = 'folio'
+$script:FmFolio = $false
 $script:FmDefaultPort = 8443
 $script:FmDefaultInternalPort = 8787
 $script:FmReservedPorts = @(443)   # 서버 PC의 443은 SVN이 쓴다(오너 확인). 메신저가 잡지 않는다.
@@ -32,20 +45,38 @@ $script:Ctx = $null
 function Set-FmVoiceEnabled([bool] $On) {
     # 서비스·규칙 목록을 음성 여부에 맞춰 다시 만든다(여러 번 불러도 같다).
     $script:FmVoice = $On
+    Update-FmServiceLists
+}
+
+function Set-FmFolioEnabled([bool] $On) {
+    $script:FmFolio = $On
+    Update-FmServiceLists
+}
+
+function Update-FmServiceLists {
     $script:FmServiceNames = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
     $script:FmStartOrder = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
     $script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessenger', 'FolioMessengerCaddy')
     $script:FmRuleNames = @($script:FmRuleIn, $script:FmRuleOut, $script:FmRuleOutBackup)
-    if ($On) {
+    if ($script:FmVoice) {
         # LiveKit은 메신저 다음, Caddy 앞에 켠다(메신저가 방 목록을 맞추고, Caddy가 /rtc를 넘긴다). 멈출 때는 메신저 다음.
         $script:FmServiceNames += $script:FmVoiceService
         $script:FmStartOrder = @('FolioMessenger', $script:FmVoiceService, 'FolioMessengerCaddy', 'FolioMessengerBackup')
         $script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessenger', $script:FmVoiceService, 'FolioMessengerCaddy')
         $script:FmRuleNames += @($script:FmRuleVoiceTcp, $script:FmRuleVoiceUdp)
     }
+    if ($script:FmFolio) {
+        # Folio: DB → PostgREST → FolioServer를 맨 앞에 켠다(Caddy가 열리기 전에 준비). 멈출 때는 메신저 쪽 다음, Caddy 앞에 서버들, DB는 맨 끝.
+        $script:FmServiceNames += $script:FmFolioServices
+        $script:FmStartOrder = @($script:FmFolioServices) + @($script:FmStartOrder)
+        $caddyAt = [array]::IndexOf($script:FmStopOrder, 'FolioMessengerCaddy')
+        $script:FmStopOrder = @($script:FmStopOrder[0..($caddyAt - 1)]) + @($script:FmFolioService, $script:FmFolioRestService, 'FolioMessengerCaddy', $script:FmFolioPgService)
+        $script:FmRuleNames += $script:FmFolioRules
+    }
 }
 
 function Test-FmVoiceEnabled { return [bool]$script:FmVoice }
+function Test-FmFolioEnabled { return [bool]$script:FmFolio }
 
 # ---------------------------------------------------------------- 콘솔·인코딩
 
@@ -129,6 +160,32 @@ function Get-FmPaths([string] $Root) {
         LogsCaddy     = Join-Path $Root 'logs\caddy'
         LogsBackup    = Join-Path $Root 'logs\backup'
         LogsLivekit   = Join-Path $Root 'logs\livekit'
+        # Folio 서버: PostgreSQL 바이너리(처음 설치 때만 배포물에 든다), PostgREST, 부트스트랩·마이그레이션
+        Pgsql         = Join-Path $Root 'pgsql'
+        PgBin         = Join-Path $Root 'pgsql\bin'
+        PgCtl         = Join-Path $Root 'pgsql\bin\pg_ctl.exe'
+        Initdb        = Join-Path $Root 'pgsql\bin\initdb.exe'
+        PostgrestExe  = Join-Path $Root 'bin\postgrest.exe'
+        Folio         = Join-Path $Root 'folio'
+        FolioBootstrap = Join-Path $Root 'folio\db\bootstrap.sql'
+        FolioMigrations = Join-Path $Root 'folio\migrations'
+        # config\folio: 백업에 들어가는 설정(설정, JWT 비밀, PostgREST 설정, 메신저 티켓 키). 백업 서비스가 읽는다.
+        FolioConfig   = Join-Path $Root 'config\folio'
+        FolioJson     = Join-Path $Root 'config\folio\folio.json'
+        FolioJwtSecret = Join-Path $Root 'config\folio\jwt-secret'
+        PostgrestConf = Join-Path $Root 'config\folio\postgrest.conf'
+        FolioTicketKey = Join-Path $Root 'config\folio\messenger-ticket.pem'
+        # config\folio-db: DB 비밀번호와 접속 주소. 백업에 넣지 않는다(역할마다 자기 파일만 읽는다).
+        FolioDbSecrets = Join-Path $Root 'config\folio-db'
+        FolioAdminUrl = Join-Path $Root 'config\folio-db\admin.url'
+        FolioAdminPw  = Join-Path $Root 'config\folio-db\admin.password'
+        FolioOwnerUrl = Join-Path $Root 'config\folio-db\postgres.url'
+        FolioRestUrl  = Join-Path $Root 'config\folio-db\authenticator.url'
+        FolioServerUrl = Join-Path $Root 'config\folio-db\folio_server.url'
+        FolioBackupUrl = Join-Path $Root 'config\folio-db\folio_backup.url'
+        LogsFolio     = Join-Path $Root 'logs\folio'
+        LogsPostgrest = Join-Path $Root 'logs\postgrest'
+        LogsPostgres  = Join-Path $Root 'logs\postgres'
         State         = Join-Path $Root 'state'
         UpdateState   = Join-Path $Root 'state\update.json'
         Endpoint      = Join-Path $Root 'endpoint.json'
@@ -155,6 +212,10 @@ function Get-FmDataPaths([string] $DataDir) {
             LastBackup  = Join-Path $d 'backups\last_backup.json'
             RunNow      = Join-Path $d 'backups\run-now.json'
             Update      = Join-Path $d 'update'
+            # Folio: PostgreSQL 클러스터(PostgreSQL 서비스만), 첨부(FolioServer만 쓴다)
+            Folio       = Join-Path $d 'folio'
+            FolioPg     = Join-Path $d 'folio\pg'
+            FolioStorage = Join-Path $d 'folio\storage'
         })
 }
 
@@ -326,6 +387,16 @@ function Set-FmServerKeys($Config) {
             token_ttl_s     = 600
         }
     } elseif ($Config.Contains('voice')) { $Config.Remove('voice') }
+    # Folio: 있으면 백업 서비스가 Folio DB(pg_dump, 백업 역할)·첨부·설정 폴더를 함께 담는다. 비밀은 파일 경로만.
+    if (Test-FmFolioEnabled) {
+        $p = $script:Ctx.Paths
+        $Config['folio'] = [ordered]@{
+            pg_bin             = $p.PgBin
+            backup_db_url_file = $p.FolioBackupUrl
+            storage_dir        = (Get-FmDataPaths $Config['data_dir']).FolioStorage
+            config_dir         = $p.FolioConfig
+        }
+    } elseif ($Config.Contains('folio')) { $Config.Remove('folio') }
 }
 
 function Write-FmConfig($Config) {

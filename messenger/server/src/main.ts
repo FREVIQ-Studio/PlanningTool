@@ -21,7 +21,7 @@
 //   rollback-info --config <p> --snapshot <db 사본>             {messages_since, schema_changed}
 //
 // Folio 서버(docs/design/folio-server-design.md): folio-serve, folio-check-config, folio-db-passwords, folio-db-migrate,
-// folio-restore-db. 설명은 messenger/folio/src/ops/cli.ts
+// folio-restore-db, folio-dump-db. 설명은 messenger/folio/src/ops/cli.ts
 //
 // 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 실패면 {ok:false, error}와 0 아닌 종료 코드. 비밀은 출력하지 않는다.
 import { loadConfigFile } from './config';

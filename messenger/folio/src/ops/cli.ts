@@ -2,19 +2,22 @@
 //
 //   folio-serve --config <folio.json> [--exit-with-parent]       서비스 FolioServer
 //   folio-check-config --config <folio.json>                     설정·비밀 파일·저장 폴더 확인 {ok}
-//   folio-db-passwords --admin-url-file <f> --secrets-dir <d> [--db folio] [--port 5432]
-//                                                                 로그인 역할 비밀번호를 (없으면 만들고) 정한다.
-//                                                                 <d>\<역할>.url에 접속 주소를 쓴다 {ok, roles, created}
+//   folio-db-passwords --admin-url-file <f> --secrets-dir <d> [--bootstrap <sql>] [--db folio]
+//                                                                 로그인 역할 비밀번호를 (없으면 만들고) 정한다. --bootstrap이 있으면
+//                                                                 먼저 DB를 만들고 부트스트랩해 역할을 둔다(새 클러스터).
+//                                                                 <d>\<역할>.url에 접속 주소를 쓴다 {ok, roles, created, db_created}
 //   folio-db-migrate --admin-url-file <f> --owner-url-file <f> --bootstrap <sql> --migrations <dir> [--db folio]
 //                                                                 DB 만들기 → 부트스트랩 → 마이그레이션 {ok, applied, skipped, created}
 //   folio-restore-db --admin-url-file <f> --pg-bin <d> --dump <p> --bootstrap <sql> [--db folio]
 //                                                                 덤프로 새 DB를 만들어 바꿔 넣는다 {ok, restored, previous, profiles}
+//   folio-dump-db --admin-url-file <f> --pg-bin <d> --out <p> [--db folio]
+//                                                                 업데이트 직전 사본(pg_dump -Fc). 파일이 있으면 실패 {ok, bytes}
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { loadFolioConfig, readSecrets, resolveFrom } from '../config';
-import { LOGIN_ROLES, migrateDb, restoreDb, setRolePasswords, urlWith, type LoginRole } from './dbops';
+import { bootstrapDb, dumpDb, LOGIN_ROLES, migrateDb, restoreDb, setRolePasswords, urlWith, type LoginRole } from './dbops';
 
 const arg = (args: string[], name: string) => {
   const i = args.indexOf(name);
@@ -27,7 +30,7 @@ const need = (v: string | undefined, what: string) => {
 const readUrl = (p: string) => readFileSync(p, 'utf8').trim();
 const out = (v: unknown) => process.stdout.write(JSON.stringify(v) + '\n');
 
-export const FOLIO_COMMANDS = ['folio-serve', 'folio-check-config', 'folio-db-passwords', 'folio-db-migrate', 'folio-restore-db'];
+export const FOLIO_COMMANDS = ['folio-serve', 'folio-check-config', 'folio-db-passwords', 'folio-db-migrate', 'folio-restore-db', 'folio-dump-db'];
 
 /** 처리했으면 종료 코드(-1은 계속 돈다), 모르는 명령이면 null */
 export async function runFolioCommand(cmd: string, args: string[], opts: { watchParent?: (onGone: () => void) => void } = {}): Promise<number | null> {
@@ -80,6 +83,8 @@ export async function runFolioCommand(cmd: string, args: string[], opts: { watch
     case 'folio-db-passwords': {
       const adminUrl = readUrl(need(arg(args, '--admin-url-file'), '--admin-url-file'));
       const dir = need(arg(args, '--secrets-dir'), '--secrets-dir');
+      const bootstrap = arg(args, '--bootstrap');
+      const dbCreated = bootstrap ? await bootstrapDb({ adminUrl, bootstrapSql: readFileSync(bootstrap, 'utf8'), dbName: db }) : false;
       mkdirSync(dir, { recursive: true });
       const pw: Partial<Record<LoginRole, string>> = {};
       const created: string[] = [];
@@ -99,7 +104,7 @@ export async function runFolioCommand(cmd: string, args: string[], opts: { watch
         await admin.end();
       }
       for (const role of LOGIN_ROLES) writeFileSync(join(dir, `${role}.url`), urlWith(adminUrl, { user: role, password: pw[role]!, db }));
-      out({ ok: true, roles: [...LOGIN_ROLES], created });
+      out({ ok: true, roles: [...LOGIN_ROLES], created, db_created: dbCreated });
       return 0;
     }
     case 'folio-db-migrate': {
@@ -122,6 +127,14 @@ export async function runFolioCommand(cmd: string, args: string[], opts: { watch
         dbName: db,
       });
       out({ ok: true, ...r });
+      return 0;
+    }
+    case 'folio-dump-db': {
+      const outPath = need(arg(args, '--out'), '--out');
+      if (existsSync(outPath)) throw new Error('사본 파일이 이미 있습니다.');
+      const adminUrl = readUrl(need(arg(args, '--admin-url-file'), '--admin-url-file'));
+      await dumpDb(need(arg(args, '--pg-bin'), '--pg-bin'), urlWith(adminUrl, { db }), outPath);
+      out({ ok: true, bytes: statSync(outPath).size });
       return 0;
     }
     default:

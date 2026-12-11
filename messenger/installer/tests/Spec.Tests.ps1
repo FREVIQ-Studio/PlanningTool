@@ -54,7 +54,7 @@ Describe 'fm-spec 순수 함수' {
         Assert-Match $t '(?m)^https://203\.0\.113\.10:8443 \{'
         Assert-NotMatch $t '192\.168\.0\.10' '내부 주소용 인증서를 따로 내지 않는다'
         Assert-Match $t 'issuer internal'
-        Assert-Match $t 'max_size 26MB'
+        Assert-Match $t 'max_size 26MiB'   # 25MiB 파일 + 헤더가 들어가야 한다(MB는 10^6)
         Assert-Match $t 'storage file_system "C:/FolioMessenger/caddy/data"'
         # 0단계 결과
         Assert-Match $t '(?m)^\s*persist_config off\s*$'

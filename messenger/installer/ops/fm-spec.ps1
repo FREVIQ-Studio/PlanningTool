@@ -195,7 +195,8 @@ function New-FmCaddyfile {
     }
     $lines += @(
         "`trequest_body {",
-        "`t`tmax_size ${maxMb}MB",
+        # MiB: Caddy의 MB는 1000*1000이라 26MB(26,000,000)는 25MiB 파일(26,214,400)보다 작다(실제 설치 시험에서 25MB 첨부가 끊겼다)
+        "`t`tmax_size ${maxMb}MiB",
         "`t}",
         "`treverse_proxy 127.0.0.1:$([int]$Config.internal_port) {",
         "`t`theader_up X-Folio-Proxy-Secret `"$ProxySecret`"",

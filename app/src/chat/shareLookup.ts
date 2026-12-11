@@ -3,6 +3,8 @@
 // 화면에 보이는 코드를 종류별로 잠깐(40ms) 모아 한 번에 묻고, 5분 동안 다시 묻지 않는다.
 import { select } from '../lib/api';
 import type { ShareTarget } from '../lib/shareCode';
+import { getActiveController } from './session';
+import { channelTitle } from './store';
 
 export interface ShareInfo { title: string; status?: string | null; extra?: string | null }
 type Kind = ShareTarget['kind'];
@@ -29,6 +31,13 @@ export const fetchShareInfo: Fetcher = async (kind, ids) => {
   } else if (kind === 'issue') {
     const rows = await select<{ id: number; title: string; status: string }[]>((s) => s.from('v_issues').select('id,title,status').in('id', ids.map(Number)));
     for (const r of rows) out.set(String(r.id), { title: r.title, status: r.status });
+  } else if (kind === 'chat') {
+    // 메신저 채널 이름은 지금 붙어 있는 메신저가 안다. 들어가지 않은 채널은 코드만 보인다
+    const d = getActiveController()?.store.get();
+    for (const id of ids) {
+      const c = d?.channels[Number(id)];
+      if (d && c) out.set(id, { title: `${c.kind === 'public' || c.kind === 'private' ? '#' : ''}${channelTitle(c, d.users, d.me?.id)}` });
+    }
   } else {
     const rows = await select<{ name: string; title: string; status: string }[]>((s) => s.from('builds').select('name,title,status').in('name', ids));
     for (const r of rows) out.set(r.name, { title: r.title || `빌드 ${r.name}`, status: r.status });

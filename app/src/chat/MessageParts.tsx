@@ -9,7 +9,7 @@ import type { FileMeta, Message, User } from './protocol';
 import { cachedShareInfo, lookupShare, type ShareInfo } from './shareLookup';
 import { chat, errorText } from './transport';
 
-const KIND_LABEL: Record<ShareTarget['kind'], string> = { doc: '기획서', item: '항목', issue: '이슈', build: '빌드' };
+const KIND_LABEL: Record<ShareTarget['kind'], string> = { doc: '기획서', item: '항목', issue: '이슈', build: '빌드', chat: '메신저' };
 
 function ShareCard({ code, target }: { code: string; target: ShareTarget }) {
   const nav = useNavigate();

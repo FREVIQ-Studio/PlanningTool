@@ -296,6 +296,16 @@ export class ChatController {
       return c ? { ...d, channels: { ...d.channels, [channelId]: { ...c, me: r.me } } } : d;
     });
   }
+  async updateChannel(channelId: number, patch: { name?: string; topic?: string }): Promise<ChannelView> {
+    const r = await this.t.request('channelUpdate', { params: { channel_id: channelId }, body: patch });
+    this.putChannel(r.channel);
+    return r.channel;
+  }
+  async archive(channelId: number): Promise<ChannelView> {
+    const r = await this.t.request('channelArchive', { params: { channel_id: channelId } });
+    this.putChannel(r.channel);
+    return r.channel;
+  }
   browse() {
     return this.t.request('channelList', { query: { scope: 'all', include_dm: 'false', include_archived: 'false' } as never });
   }

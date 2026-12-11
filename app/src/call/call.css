@@ -66,7 +66,8 @@ html {
 .cw-incoming-actions .cw-btn { width: 40px; height: 40px; border-radius: 50%; }
 
 /* 플로팅 막대(펼침) */
-.cw-float { width: 272px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cw-float { width: 288px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cw-float.cw-wide { width: 640px; }
 .cw-head { display: flex; align-items: center; gap: 8px; cursor: grab; }
 .cw-head .cw-btn { width: 26px; height: 26px; border-radius: 8px; background: transparent; color: var(--cw-sub); }
 .cw-head .cw-btn:hover, .cw-head .cw-btn.cw-on { background: var(--cw-soft-hover); color: var(--text); }
@@ -86,6 +87,42 @@ html {
 .cw-pill .cw-title { font-size: 12.5px; }
 .cw-pill .cw-status { font-size: 11px; }
 .cw-pill .cw-btn { width: 28px; height: 28px; border-radius: 50%; }
+
+/* 0.7.2: 신호(연결 품질), 빠른 설정·음량 판, 화면 공유 미리보기 */
+.cw-signal { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--cw-sub); cursor: help; }
+.cw-signal-good { color: var(--ok); }
+.cw-signal-fair { color: var(--warn); }
+.cw-signal-poor { color: var(--danger); }
+.cw-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--cw-soft); }
+.cw-field { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; font-size: 12px; }
+.cw-field select {
+  min-width: 0; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--cw-edge); border-radius: 6px; padding: 3px 4px;
+}
+.cw-slider { display: grid; grid-template-columns: 72px 1fr 40px; align-items: center; gap: 6px; font-size: 12px; }
+.cw-slider input { width: 100%; accent-color: var(--ok); }
+.cw-slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--cw-sub); }
+.cw-link { align-self: flex-start; border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12px; color: var(--link); cursor: pointer; text-decoration: underline; }
+.cw-people li { cursor: default; }
+.cw-share-mark { flex: none; color: var(--ok); }
+.cw-vol-mark { flex: none; margin-left: auto; font-size: 11px; color: var(--cw-sub); }
+.cw-screens { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 6px; }
+.cw-thumb {
+  position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--cw-edge); border-radius: 8px; overflow: hidden;
+  background: var(--text); cursor: zoom-in; aspect-ratio: 16 / 9;
+}
+.cw-thumb:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.cw-shot { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--text); }
+.cw-shot-wait { display: grid; place-items: center; color: var(--surface); font-size: 12px; min-height: 60px; }
+.cw-thumb-name {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; font-size: 11px; text-align: left; color: var(--surface);
+  background: color-mix(in srgb, var(--text) 70%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cw-thumb-zoom { position: absolute; top: 4px; right: 4px; color: var(--surface); opacity: .8; }
+.cw-screen-big { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.cw-screen-big .cw-shot { border-radius: 8px; max-height: 360px; aspect-ratio: 16 / 9; cursor: zoom-out; }
+.cw-screen-big figcaption { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cw-screen-big figcaption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-screen-big figcaption .cw-btn { width: 28px; height: 28px; }
 
 @media (prefers-reduced-motion: reduce) {
   .cw-card, .cw-ring-pulse { animation: none; }

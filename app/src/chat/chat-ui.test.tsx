@@ -53,7 +53,12 @@ describe('ChannelPanel', () => {
       prefs: { enabled: true, dm: true, mention: true, thread_reply: true },
       online_user_ids: [BOB],
     });
-    render(<MemoryRouter initialEntries={['/chat/c/1']}><Routes><Route path="*" element={<ChannelPanel ctl={{} as ChatController} data={data} canCreate={false} />} /></Routes></MemoryRouter>);
+    const view = (d: typeof data) => <MemoryRouter initialEntries={['/chat/c/1']}><Routes><Route path="*" element={<ChannelPanel ctl={{} as ChatController} data={d} canCreate={false} />} /></Routes></MemoryRouter>;
+    const { rerender } = render(view({ ...data, status: { state: 'live' } }));
+    // 잘 붙어 있을 때는 '연결됨'을 보이지 않는다(0.7.2). 끊기면 보인다
+    expect(screen.queryByRole('status')).toBeNull();
+    rerender(view({ ...data, status: { state: 'reconnecting' } }));
+    expect(screen.getByRole('status').textContent).toContain('다시 연결하는 중');
     expect(screen.getByLabelText('멘션 2개').textContent).toBe('2');
     expect(screen.getByLabelText('안 읽은 메시지 3개').textContent).toBe('3');
     expect(screen.getByText('일반').closest('a')?.className).toContain('chat-ch-unread');

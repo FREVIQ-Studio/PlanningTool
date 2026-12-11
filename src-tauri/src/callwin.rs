@@ -164,7 +164,8 @@ pub fn call_window_size(app: AppHandle, state: tauri::State<'_, CallWinState>, w
     if !(width.is_finite() && height.is_finite()) {
         return;
     }
-    let (w, h) = (width.clamp(120.0, 640.0), height.clamp(36.0, 640.0));
+    // 0.7.2: 화면 공유를 크게 볼 때 넓어진다
+    let (w, h) = (width.clamp(120.0, 1000.0), height.clamp(36.0, 900.0));
     *state.size.lock().unwrap_or_else(|p| p.into_inner()) = (w, h);
     if let Some(win) = app.get_webview_window(LABEL) {
         let _ = win.set_size(tauri::LogicalSize::new(w, h));

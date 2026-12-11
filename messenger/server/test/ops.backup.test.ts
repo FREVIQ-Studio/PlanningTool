@@ -210,6 +210,19 @@ describe('backup service', () => {
     expect(readLastBackup(cfg())).toMatchObject({ ok: true, request_id: 'from-script' });
   });
 
+  it('run-now(지금 백업)은 2시간 안의 로컬 스냅샷이 있어도 지금 DB를 담는다', async () => {
+    await snapshot(s.ctx.db, cfg().paths.backupsLocal, Date.now()); // 새 첨부보다 앞선 스냅샷
+    const { token } = await s.login(U.editor);
+    const up = await s.upload(token, Buffer.from('스냅샷 뒤 첨부'), 'late.txt', 'text/plain');
+    const ch = (await s.call('channelCreate', { token, body: { kind: 'public', name: '늦은-글' } })).body.channel.id;
+    await s.call('messageSend', { token, params: { channel_id: ch }, body: { body: '스냅샷 뒤 글', file_ids: [up.body.file.id] } });
+    const total = (s.ctx.db.get<{ n: number }>("select count(distinct sha256) as n from files where status = 'ready'"))!.n;
+    writeFileSync(cfg().paths.runNow, JSON.stringify({ request_id: 'fresh' }));
+    await backupService(cfg(), { once: true });
+    expect(readLastBackup(cfg())).toMatchObject({ ok: true, request_id: 'fresh', files_added: 1 });
+    expect(readdirSync(join(cloud, 'FolioMessenger', 'files'), { recursive: true }).filter((n) => String(n).endsWith('.age'))).toHaveLength(total);
+  });
+
   it('picks up run-now.json while running and stops on abort', async () => {
     const ac = new AbortController();
     const loop = backupService(cfg(), { signal: ac.signal, pollMs: 20 });

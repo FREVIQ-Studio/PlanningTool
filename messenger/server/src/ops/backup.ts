@@ -224,12 +224,13 @@ export function readLastBackup(cfg: ResolvedConfig): LastBackup | null {
  */
 export async function runBackup(
   cfg: ResolvedConfig,
-  opts: { configPath?: string; requestId?: string; now?: number; log?: Logger } = {},
+  /** freshSnapshot: 지금 DB에서 스냅샷을 새로 뜬다("지금 백업" 요청). 아니면 2시간 안의 로컬 스냅샷을 쓴다(매일 백업) */
+  opts: { configPath?: string; requestId?: string; now?: number; log?: Logger; freshSnapshot?: boolean } = {},
 ): Promise<BackupResult> {
   const now = opts.now ?? Date.now();
   const prev = readLastBackup(cfg);
   try {
-    const result = await backupOnce(cfg, now, opts.configPath);
+    const result = await backupOnce(cfg, now, opts.configPath, !!opts.freshSnapshot);
     writeAtomic(cfg.paths.lastBackup, JSON.stringify({
       ...(opts.requestId ? { request_id: opts.requestId } : {}),
       ok: true, finished_at: new Date().toISOString(), last_success_at: new Date().toISOString(),
@@ -248,7 +249,7 @@ export async function runBackup(
   }
 }
 
-async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string): Promise<BackupResult> {
+async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string, freshSnapshot = false): Promise<BackupResult> {
   const root = cloudRoot(cfg);
   if (!cfg.backup.public_key) throw new BackupError('설정에 backup.public_key가 없습니다.');
   const recipient = age.parseRecipient(cfg.backup.public_key);
@@ -259,7 +260,8 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string)
   let work: string | null = null;
   try {
     // 1·2. 최신 로컬 스냅샷. 없거나 오래됐으면 지금 DB에서 하나 뜬다(임시 폴더)
-    let snap = latestLocalSnapshot(cfg);
+    // "지금 백업"은 지금 상태를 담아야 한다. 최대 2시간 전 스냅샷을 쓰면 그 뒤의 글·첨부가 빠졌다(실제 설치 시험에서 발견)
+    let snap = freshSnapshot ? null : latestLocalSnapshot(cfg);
     if (!snap || now - snap.createdAt > SNAPSHOT_FRESH_MS) {
       if (!existsSync(cfg.paths.db)) throw new BackupError('DB 파일이 없습니다.');
       // 시스템 임시 폴더가 아니라 <data>\backups\staging(설치가 만들고 백업 계정만 쓴다)에 뜬다. 가상 서비스 계정의 첫 실행에는
@@ -556,7 +558,7 @@ export async function backupService(
     const now = Date.now();
     if (req || opts.once) {
       try {
-        await runBackup(cfg, { configPath: opts.configPath, requestId: req?.request_id, log: opts.log });
+        await runBackup(cfg, { configPath: opts.configPath, requestId: req?.request_id, log: opts.log, freshSnapshot: !!req });
       } catch {
         /* last_backup.json에 남았다 */
       }

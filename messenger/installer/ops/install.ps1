@@ -279,6 +279,8 @@ try {
             if ($v.exit_code -ne 0) { throw "설정 검증 실패: $([string](Get-FmValue (ConvertTo-FmHashtable $v) 'error' $v.raw))" }
             Write-FmOk '설정 검증(folio-messenger.exe check-config)'
         }
+        # 프록시 비밀은 새 설치에서 여기서 처음 만들어진다. 3단계 때는 파일이 없어 config 폴더 권한을 물려받았으므로 다시 맞춘다.
+        Set-FmAllAcls $cfg
         $caddy = Get-FmServiceInfo 'FolioMessengerCaddy'
         if ($caddyChanged -and $caddy -and $caddy.Status -eq 'Running') { Stop-FmService 'FolioMessengerCaddy' }
         Start-FmService 'FolioMessengerCaddy'

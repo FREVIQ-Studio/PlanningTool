@@ -13,7 +13,7 @@
 
 ## B. 서버 배포물 만들기 (이 PC)
 
-- [ ] 서버 PC에 지금 설치된 서버 버전을 확인한다(`messenger.bat status`의 "버전"). 새 서버 버전은 이보다 커야 한다.
+- [x] 지금 운영 서버 버전: 0.1.0(`https://14.37.84.73:8443/v1/meta`, 2026-12-11). 새 서버 버전은 0.2.0. 0.1.0은 GitHub 릴리스 없이 `_release/messenger-v0.1.0`을 서버 PC로 복사해 설치했다. 이 PC에서 서버 PC로 원격 접속할 길이 없으므로 C는 오너가 서버 PC에서 한다.
 - [ ] `node messenger/server/scripts/build-sea.mjs` → `folio-messenger.exe`.
 - [ ] LiveKit 1.14.0 Windows 실행 파일을 공식 릴리스에서 받고 sha256을 맞춘다(시험 때 값 `9cb90138…d1e`).
 - [ ] 지난 배포물과 같은 `caddy.exe`·`winsw.exe`·`defaults.json`으로 `New-ReleaseLayout.ps1 -ServerExe … -CaddyExe … -WinswExe … -LivekitExe … -Defaults … -Version <서버 버전> -Zip`.

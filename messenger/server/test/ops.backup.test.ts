@@ -14,6 +14,7 @@ import { ReleaseError, verifyMinisign } from '../src/ops/release';
 import { lastBackupAt } from '../src/http/routes';
 import { Db } from '../src/db/db';
 import { TestServer, U } from './helpers';
+import { SERVER_VERSION } from '../src/version';
 
 const PASS = '오너의 백업 암호 123';
 const LOGN = 10; // 시험용. 실제 recovery-key.age는 logN 18
@@ -307,7 +308,7 @@ describe('rollback-info and status', () => {
   it('writes run/status.json', () => {
     writeStatus(s.ctx);
     const st = JSON.parse(readFileSync(cfg().paths.status, 'utf8'));
-    expect(st).toMatchObject({ connections: 0, version: '0.1.0' });
+    expect(st).toMatchObject({ connections: 0, version: SERVER_VERSION });
     expect(st.db_bytes).toBeGreaterThan(0);
     expect(st.files_bytes).toBeGreaterThan(0);
   });

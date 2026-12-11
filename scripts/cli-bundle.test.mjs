@@ -27,6 +27,17 @@ describe('앱 설치 파일의 CLI(pt.exe)', () => {
     expect(() => defaultServer({ VITE_SUPABASE_URL: 'https://x', VITE_SUPABASE_PUBLISHABLE_KEY: jwt('supabase_admin') })).toThrow(/비밀/);
   });
 
+  it('서버 모드 앱의 pt는 연결 정보(고정 CA)를 함께 넣는다', () => {
+    const ca = '-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----';
+    const ep = { urls: ['https://203.0.113.5:8443/', 'https://192.168.0.10:8443'], tls: { mode: 'pinned', ca_pem: [ca] }, updated_at: '2026-12-12T00:00:00Z' };
+    const env = { VITE_APP_BACKEND: 'server', VITE_APP_SERVER_ENDPOINT: JSON.stringify(ep), VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_a', VITE_SUPABASE_URL: 'https://x.supabase.co' };
+    expect(defaultServer(env)).toEqual({
+      url: 'https://203.0.113.5:8443', key: 'sb_publishable_a',
+      endpoint: { urls: ['https://203.0.113.5:8443', 'https://192.168.0.10:8443'], tls: { mode: 'pinned', ca_pem: [ca] } },
+    });
+    expect(() => defaultServer({ ...env, VITE_APP_SERVER_ENDPOINT: 'nope' })).toThrow();
+  });
+
   it('SEA 설정은 경고 없이 스냅숏·코드 캐시 없이 만든다', () => {
     expect(seaConfig('a.cjs', 'pt.exe')).toEqual({ main: 'a.cjs', output: 'pt.exe', disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false });
   });

@@ -6,6 +6,7 @@
 ## 먼저 확인할 것
 
 1. `pt auth status` — 로그인한 프로필과 서버. 로그인이 없으면 사람에게 `pt auth login`을 부탁한다.
+   서버 PC의 Folio 서버는 사람이 `pt auth login --endpoint endpoint.json --key <공개 키>`로 처음 로그인한다(사설 CA 고정).
 2. `pt auth whoami` — 내 역할, AI 계정 여부(`is_ai`).
 3. `pt auth caps` — AI 계정이면 허용된 능력과 실효 역할. 능력이 없으면 서버가 FORBIDDEN(4)을 낸다.
 4. `pt help --for-me --json` — 지금 계정으로 쓸 수 있는 명령만.

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
+import { backendOf, serverEndpointOf } from './gen-csp.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = join(root, 'cli', 'dist-sea');
@@ -21,12 +22,15 @@ export function seaConfig(main, output) {
 }
 
 export function defaultServer(env) {
-  const url = env.VITE_SUPABASE_URL?.trim();
+  const server = backendOf(env) === 'server';
+  // 서버 모드 앱(Folio 서버 설계 4.7): 주소는 연결 정보의 첫 주소, 고정 CA 연결 정보도 넣는다(공개 값)
+  const ep = server ? serverEndpointOf(env.VITE_APP_SERVER_ENDPOINT) : null;
+  const url = server ? new URL(ep.urls[0]).origin : env.VITE_SUPABASE_URL?.trim();
   const key = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
   if (!url || !key) return null;
   if (!/^https:\/\//.test(url)) throw new Error('VITE_SUPABASE_URL은 https:// 주소여야 합니다.');
   if (/^sb_secret_|service_role/i.test(key) || (/^eyJ/.test(key) && jwtRole(key) !== 'anon')) throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY에 비밀 키가 들어 있습니다.');
-  return { url, key };
+  return ep ? { url, key, endpoint: { urls: ep.urls.map((u) => new URL(u).origin), tls: ep.tls } } : { url, key };
 }
 
 function jwtRole(key) {

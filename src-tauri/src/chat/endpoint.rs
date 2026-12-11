@@ -28,7 +28,7 @@ pub struct Endpoint {
 }
 
 /// https://<IPv4 | [IPv6] | 호스트>(:포트)?/? 만 받는다. 경로·질의·사용자 정보 없음
-fn url_ok(s: &str) -> Result<Url, String> {
+pub(crate) fn url_ok(s: &str) -> Result<Url, String> {
     if s.len() > 200 || !s.starts_with("https://") {
         return Err("https:// 주소여야 합니다.".into());
     }
@@ -49,6 +49,21 @@ fn pem_certs(pem: &str) -> Result<Vec<CertificateDer<'static>>, String> {
         return Err("PEM 인증서가 없습니다.".into());
     }
     Ok(certs)
+}
+
+/// 이 PC의 같은 망 주소 입력: "172.30.1.58", "172.30.1.58:8443", "https://172.30.1.58:8443".
+/// 포트가 없으면 공인 주소의 포트를 쓴다
+pub fn parse_lan(input: &str, primary: &Url) -> Result<Url, String> {
+    let s = input.trim().trim_end_matches('/');
+    if s.is_empty() || s.len() > 200 {
+        return Err("같은 망 주소를 넣으세요.".into());
+    }
+    let with_scheme = if s.contains("://") { s.to_string() } else { format!("https://{s}") };
+    let mut u = url_ok(&with_scheme)?;
+    if u.port().is_none() && !s.rsplit_once(':').map(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).unwrap_or(false) {
+        u.set_port(primary.port()).map_err(|_| "포트를 정하지 못했습니다.".to_string())?;
+    }
+    Ok(u)
 }
 
 impl Endpoint {
@@ -201,6 +216,18 @@ pub(crate) mod tests {
         let mut p = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         p.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
         p.self_signed(&key).unwrap().pem()
+    }
+
+    #[test]
+    fn lan_input_forms() {
+        let primary = Url::parse("https://203.0.113.5:8443").unwrap();
+        for input in ["172.30.1.58", "172.30.1.58:8443", "https://172.30.1.58:8443/", " 172.30.1.58 "] {
+            assert_eq!(parse_lan(input, &primary).unwrap().as_str(), "https://172.30.1.58:8443/", "{input}");
+        }
+        assert_eq!(parse_lan("172.30.1.58:9443", &primary).unwrap().port(), Some(9443));
+        assert!(parse_lan("http://172.30.1.58", &primary).is_err());
+        assert!(parse_lan("172.30.1.58/x", &primary).is_err());
+        assert!(parse_lan("", &primary).is_err());
     }
 
     #[test]

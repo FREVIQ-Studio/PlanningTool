@@ -234,9 +234,27 @@ fn build_client(tls: &Arc<ClientConfig>, user_agent: &str) -> Result<reqwest::Cl
 }
 
 impl Transport {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(ep: &Endpoint, app_version: &str) -> Result<Transport, String> {
+        Transport::with_lan(ep, app_version, None)
+    }
+
+    /// lan: 이 PC에서만 쓰는 같은 망 주소(선택). 먼저 시도하고, 인증서 이름·Host는 공인 주소(첫 주소)로 둔다
+    pub fn with_lan(ep: &Endpoint, app_version: &str, lan: Option<&Url>) -> Result<Transport, String> {
         ep.validate()?;
-        let urls = ep.base_urls();
+        let mut urls = ep.base_urls();
+        // 같은 망 주소를 처음부터 먼저 시도한다(실패하면 다음 주소, 붙은 주소를 기억)
+        let mut first_try = 0;
+        if let Some(l) = lan {
+            match urls.iter().position(|u| authority_of(u) == authority_of(l)) {
+                Some(i) => first_try = i,
+                None if !urls.is_empty() => {
+                    urls.push(l.clone());
+                    first_try = urls.len() - 1;
+                }
+                None => {}
+            }
+        }
         let primary = urls.first().cloned().ok_or("주소가 없습니다.")?;
         let tls = client_config(&ep.tls)?;
         let user_agent = format!("Folio/{app_version}");
@@ -250,7 +268,7 @@ impl Transport {
                 bases.push(Base { url, client: build_client(&cfg, &user_agent)?, host: Some(authority_of(&primary)) });
             }
         }
-        Ok(Transport { bases, preferred: AtomicUsize::new(0), tls, primary, user_agent })
+        Ok(Transport { bases, preferred: AtomicUsize::new(first_try), tls, primary, user_agent })
     }
 
     pub fn tls(&self) -> Arc<ClientConfig> {

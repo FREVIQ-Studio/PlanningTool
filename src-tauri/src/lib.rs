@@ -753,7 +753,7 @@ pub fn run() {
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
             set_unread_badge, set_quick_bug_shortcut,
             preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info,
-            chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
+            chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_set_lan, chat::chat_get_lan, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
             chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
             chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
             chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image

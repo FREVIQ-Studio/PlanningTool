@@ -292,6 +292,24 @@ async fn http_through_pinned_ca_with_idempotency_and_failover() {
     assert_eq!(file.body, b"\x89PNG....");
 }
 
+/// 등록된 주소는 공인 주소 하나뿐이고, 이 PC에만 같은 망 주소를 따로 정한 경우(lan.json)
+#[tokio::test]
+async fn lan_override_connects_locally_but_verifies_public_name() {
+    let pki = pki();
+    let log: Shared = Default::default();
+    let port = serve(&pki, log.clone()).await;
+    let ep = endpoint(vec![format!("https://127.0.0.2:{port}")], &pki.ca_pem);
+    let lan = super::endpoint::parse_lan("127.0.0.1", &url::Url::parse(&ep.urls[0]).unwrap()).unwrap();
+    assert_eq!(lan.port(), Some(port), "포트가 없으면 공인 주소의 포트");
+    let t = Transport::with_lan(&ep, "0.6.0", Some(&lan)).unwrap();
+    assert_eq!(t.base_order()[0], 1, "같은 망 주소를 먼저 시도한다");
+    let meta = Transport::prepare(routes::find("meta").unwrap(), None, None, None, None, None).unwrap();
+    assert_eq!(t.send_json(&meta, Duration::from_secs(5)).await.unwrap()["epoch"], "ep1");
+    assert_eq!(t.ws_targets()[0], (1, format!("127.0.0.1:{port}"), format!("wss://127.0.0.2:{port}/v1/ws")));
+    let l = log.lock().unwrap();
+    assert_eq!(l.http[0].headers["host"], format!("127.0.0.2:{port}"));
+}
+
 #[tokio::test]
 async fn rejects_server_outside_pinned_root() {
     let pki = pki();

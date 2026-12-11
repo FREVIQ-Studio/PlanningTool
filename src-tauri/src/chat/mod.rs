@@ -63,6 +63,8 @@ struct Picked {
 #[derive(Default)]
 struct Core {
     endpoint: Option<Endpoint>,
+    /// 이 PC에서만 쓰는 같은 망 주소(lan.json). 연결은 이 주소로, 인증서 이름·Host는 공인 주소로(0단계 결과 2)
+    lan: Option<url::Url>,
     transport: Option<Arc<Transport>>,
     user_id: Option<String>,
     token: Option<String>,
@@ -105,6 +107,14 @@ fn endpoint_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("messenger").join("endpoint.json"))
 }
 
+fn lan_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("messenger").join("lan.json"))
+}
+
+fn build_transport(app: &AppHandle, ep: &Endpoint, lan: Option<&url::Url>) -> Result<Transport, String> {
+    Transport::with_lan(ep, &app_version(app), lan)
+}
+
 fn image_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("messenger").join("files"))
 }
@@ -112,11 +122,17 @@ fn image_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// 앱 시작 때: 기억한 연결 정보를 읽는다(Supabase에 닿지 않아도 붙을 수 있게, 설계 4.6)
 pub fn init(app: &AppHandle) {
     let state = app.state::<ChatState>();
+    let lan = lan_file(app)
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .and_then(|v| v.get("url").and_then(Value::as_str).and_then(|s| endpoint::url_ok(s).ok()));
+    state.lock().lan = lan.clone();
     let Ok(path) = endpoint_file(app) else { return };
     let Ok(raw) = std::fs::read(&path) else { return };
     let Ok(v) = serde_json::from_slice::<Value>(&raw) else { return };
     if let Ok(ep) = Endpoint::parse(&v) {
-        if let Ok(t) = Transport::new(&ep, &app_version(app)) {
+        if let Ok(t) = build_transport(app, &ep, lan.as_ref()) {
             let mut c = state.lock();
             c.transport = Some(Arc::new(t));
             c.endpoint = Some(ep);
@@ -198,7 +214,8 @@ pub async fn chat_set_endpoint(app: AppHandle, state: tauri::State<'_, ChatState
         }
         return Ok(EndpointSet { changed: false, first: false });
     }
-    let t = Transport::new(&ep, &app_version(&app)).map_err(ChatError::invalid)?;
+    let lan = state.lock().lan.clone();
+    let t = build_transport(&app, &ep, lan.as_ref()).map_err(ChatError::invalid)?;
     persist_endpoint(&app, &ep).map_err(|e| ChatError::new("config", e))?;
     let had_ws = {
         let mut c = state.lock();
@@ -221,6 +238,52 @@ fn persist_endpoint(app: &AppHandle, ep: &Endpoint) -> Result<(), String> {
     files::write_atomic(&path, &serde_json::to_vec_pretty(ep).map_err(|e| e.to_string())?)
 }
 
+/// 이 PC의 같은 망 주소를 정하거나(문자열) 지운다(null). 정한 주소를 돌려준다.
+/// 사무실 안 PC가 공유기 사정(헤어핀 NAT)으로 공인 주소에 못 붙을 때 쓴다
+#[tauri::command]
+pub fn chat_set_lan(app: AppHandle, state: tauri::State<'_, ChatState>, lan: Option<String>) -> Result<Option<String>, ChatError> {
+    let ep = state.lock().endpoint.clone();
+    let url = match lan.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => {
+            let primary = ep.as_ref().and_then(|e| e.base_urls().into_iter().next())
+                .ok_or_else(|| ChatError::new("config", "메신저 서버 주소가 아직 없습니다."))?;
+            Some(endpoint::parse_lan(s, &primary).map_err(ChatError::invalid)?)
+        }
+    };
+    let path = lan_file(&app).map_err(|e| ChatError::new("config", e))?;
+    match &url {
+        Some(u) => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| ChatError::new("config", e.to_string()))?;
+            }
+            files::write_atomic(&path, &serde_json::to_vec_pretty(&json!({ "url": u.as_str() })).unwrap_or_default())
+                .map_err(|e| ChatError::new("config", e))?;
+        }
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let had_ws = {
+        let mut c = state.lock();
+        c.lan = url.clone();
+        if let Some(ep) = &ep {
+            c.transport = Some(Arc::new(build_transport(&app, ep, url.as_ref()).map_err(ChatError::invalid)?));
+        }
+        c.ws.is_some()
+    };
+    if had_ws {
+        state.stop_ws();
+        start_ws(&app, &state)?;
+    }
+    Ok(url.map(|u| u.as_str().trim_end_matches('/').to_string()))
+}
+
+#[tauri::command]
+pub fn chat_get_lan(state: tauri::State<'_, ChatState>) -> Option<String> {
+    state.lock().lan.as_ref().map(|u| u.as_str().trim_end_matches('/').to_string())
+}
+
 /// 기억한 연결 정보(없으면 null). 공개 값이다
 #[tauri::command]
 pub fn chat_get_endpoint(state: tauri::State<'_, ChatState>) -> Option<Endpoint> {
@@ -229,9 +292,10 @@ pub fn chat_get_endpoint(state: tauri::State<'_, ChatState>) -> Option<Endpoint>
 
 /// 등록 전 접속 시험: 이 연결 정보로 GET /v1/meta(주소·인증서 확인). 기억하지 않는다
 #[tauri::command]
-pub async fn chat_test_endpoint(app: AppHandle, endpoint: Value) -> Result<Value, ChatError> {
+pub async fn chat_test_endpoint(app: AppHandle, state: tauri::State<'_, ChatState>, endpoint: Value) -> Result<Value, ChatError> {
     let ep = Endpoint::parse(&endpoint).map_err(ChatError::invalid)?;
-    let t = Transport::new(&ep, &app_version(&app)).map_err(ChatError::invalid)?;
+    let lan = state.lock().lan.clone();
+    let t = build_transport(&app, &ep, lan.as_ref()).map_err(ChatError::invalid)?;
     let p = Transport::prepare(routes::find("meta").expect("meta"), None, None, None, None, None)?;
     t.send_json(&p, Duration::from_secs(15)).await
 }

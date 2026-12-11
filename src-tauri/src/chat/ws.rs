@@ -122,35 +122,34 @@ pub fn backoff_delay(attempt: u32, min: Duration, max: Duration) -> Duration {
     base.mul_f64(0.5 + r as f64 / 2000.0)
 }
 
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
-
 enum Outcome {
     Stop,
     Closed(u16, String),
     Failed(String),
 }
 
+type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// 주소 순서대로 TCP를 직접 열고, 요청은 첫 주소로 보낸다(같은 망용 둘째 주소도 TLS 이름·Host는 공인 주소, 0단계 결과 2)
 async fn connect(cfg: &Config) -> Result<Ws, String> {
     let mut last = String::from("주소 없음");
-    for (idx, url) in cfg.transport.ws_urls() {
-        let mut req = match url.as_str().into_client_request() {
-            Ok(r) => r,
-            Err(e) => {
-                last = e.to_string();
-                continue;
+    for (idx, addr, url) in cfg.transport.ws_targets() {
+        let attempt = async {
+            let tcp = tokio::net::TcpStream::connect(addr.as_str()).await.map_err(|e| e.to_string())?;
+            let _ = tcp.set_nodelay(true);
+            let mut req = url.as_str().into_client_request().map_err(|e| e.to_string())?;
+            if let Ok(v) = cfg.transport.user_agent().parse() {
+                req.headers_mut().insert("user-agent", v);
             }
+            let connector = Connector::Rustls(cfg.transport.tls());
+            tokio_tungstenite::client_async_tls_with_config(req, tcp, None, Some(connector)).await.map_err(|e| e.to_string())
         };
-        if let Ok(v) = cfg.transport.user_agent().parse() {
-            req.headers_mut().insert("user-agent", v);
-        }
-        let connector = Connector::Rustls(cfg.transport.tls());
-        let fut = tokio_tungstenite::connect_async_tls_with_config(req, None, true, Some(connector));
-        match tokio::time::timeout(Duration::from_secs(15), fut).await {
+        match tokio::time::timeout(Duration::from_secs(15), attempt).await {
             Ok(Ok((ws, _))) => {
                 cfg.transport.mark_good(idx);
                 return Ok(ws);
             }
-            Ok(Err(e)) => last = e.to_string(),
+            Ok(Err(e)) => last = e,
             Err(_) => last = "연결 시간 초과".into(),
         }
     }
@@ -372,6 +371,6 @@ mod tests {
         assert_eq!(h, json!({"t": "hello", "v": 1, "token": "fm_sess_abc", "resume": {"epoch": "ep1", "last_event_id": 18234}, "client": {"kind": "app", "version": "0.6.0", "agent": null}}));
         let h: Value = serde_json::from_str(&hello(&cfg, &None)).unwrap();
         assert_eq!(h["resume"], Value::Null);
-        assert_eq!(t.ws_urls(), vec![(0, "wss://127.0.0.1:8443/v1/ws".to_string())]);
+        assert_eq!(t.ws_targets(), vec![(0, "127.0.0.1:8443".to_string(), "wss://127.0.0.1:8443/v1/ws".to_string())]);
     }
 }

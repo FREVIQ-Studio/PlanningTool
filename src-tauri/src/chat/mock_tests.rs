@@ -1,5 +1,7 @@
 //! 작은 가짜 메신저 서버로 전송 계층을 시험한다(서버 구현 전, 계약 messenger/protocol 기준).
-//! - 사설 CA(rcgen)로 127.0.0.1 인증서를 내고, 앱은 그 루트 하나만 믿는다(pinned).
+//! - 사설 CA(rcgen)로 127.0.0.2("공인 주소" 역할) 인증서를 내고, 서버는 127.0.0.1("같은 망 주소")에서만 듣는다.
+//!   앱은 첫 주소(127.0.0.2)에 못 붙으면 127.0.0.1로 붙되 인증서 이름과 Host는 127.0.0.2로 둔다(0단계 결과 2).
+//! - 사설 CA(rcgen), 앱은 그 루트 하나만 믿는다(pinned).
 //! - HTTP: 멱등 헤더, 오류 본문, 업로드 헤더, 주소 넘김(첫 주소가 닫혀 있을 때)
 //! - WebSocket: hello → ready(resumed:false) → /v1/sync → 같은 연결에 hello(커서) → 이벤트(중복·과거 번호 버림),
 //!   ping/pong, 1012 뒤 커서로 다시 붙기, 4001에서 멈춤
@@ -36,7 +38,7 @@ fn pki() -> Pki {
     ca.distinguished_name.push(rcgen::DnType::CommonName, "Folio Messenger Test Root");
     let ca_cert = ca.self_signed(&ca_key).unwrap();
     let leaf_key = rcgen::KeyPair::generate().unwrap();
-    let leaf = rcgen::CertificateParams::new(vec!["127.0.0.1".to_string()]).unwrap();
+    let leaf = rcgen::CertificateParams::new(vec!["127.0.0.2".to_string()]).unwrap();
     let leaf_cert = leaf.signed_by(&leaf_key, &ca_cert, &ca_key).unwrap();
     let cfg = rustls::ServerConfig::builder_with_provider(super::endpoint::provider())
         .with_safe_default_protocol_versions()
@@ -62,6 +64,7 @@ struct Req {
 struct Log {
     http: Vec<Req>,
     ws_in: Vec<Vec<Value>>, // 연결마다 받은 프레임
+    ws_hosts: Vec<String>,
     receipts: HashMap<String, String>,
 }
 
@@ -202,7 +205,10 @@ async fn serve(pki: &Pki, log: Shared) -> u16 {
                     let ws = WebSocketStream::from_raw_socket(tls, Role::Server, None).await;
                     let conn = {
                         let mut n = ws_conns.lock().unwrap();
-                        log.lock().unwrap().ws_in.push(Vec::new());
+                        let mut l = log.lock().unwrap();
+                        l.ws_in.push(Vec::new());
+                        l.ws_hosts.push(req.headers.get("host").cloned().unwrap_or_default());
+                        drop(l);
                         *n += 1;
                         *n - 1
                     };
@@ -236,9 +242,9 @@ fn endpoint(urls: Vec<String>, ca_pem: &str) -> Endpoint {
     Endpoint { urls, tls: Tls::Pinned { ca_pem: vec![ca_pem.to_string()] }, updated_at: TS.into() }
 }
 
-async fn closed_port() -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    l.local_addr().unwrap().port()
+/// 첫 주소는 아무도 듣지 않는 127.0.0.2, 둘째 주소가 실제로 듣는 127.0.0.1
+fn lan_urls(port: u16) -> Vec<String> {
+    vec![format!("https://127.0.0.2:{port}"), format!("https://127.0.0.1:{port}")]
 }
 
 #[tokio::test]
@@ -246,15 +252,14 @@ async fn http_through_pinned_ca_with_idempotency_and_failover() {
     let pki = pki();
     let log: Shared = Default::default();
     let port = serve(&pki, log.clone()).await;
-    let dead = closed_port().await;
-    let ep = endpoint(vec![format!("https://127.0.0.1:{dead}"), format!("https://127.0.0.1:{port}")], &pki.ca_pem);
+    let ep = endpoint(lan_urls(port), &pki.ca_pem);
     let t = Transport::new(&ep, "0.6.0").unwrap();
 
     // 인증 전 경로, 첫 주소가 닫혀 있으면 둘째 주소로
     let meta = Transport::prepare(routes::find("meta").unwrap(), None, None, None, None, None).unwrap();
     let v = t.send_json(&meta, Duration::from_secs(5)).await.unwrap();
     assert_eq!(v["epoch"], "ep1");
-    assert_eq!(t.base_order()[0].0, 1, "성공한 주소를 먼저 쓴다");
+    assert_eq!(t.base_order()[0], 1, "성공한 주소를 먼저 쓴다");
 
     // 같은 요청 ID로 다시 보내면 서버가 duplicate: true
     let rid = "8e0f7a1c-0000-4000-8000-000000000001";
@@ -279,6 +284,8 @@ async fn http_through_pinned_ca_with_idempotency_and_failover() {
     assert_eq!(posted.headers["x-pt-input-hash"], "9fa2fe646fa66d15dbb05c8b1ee353cf6aaec3adedc9a7f92d3288826b356eb0");
     assert_eq!(posted.headers["authorization"], "Bearer fm_sess_test");
     assert!(l.http.iter().all(|r| !r.headers.contains_key("origin")), "Origin 헤더를 보내지 않는다");
+    let host = format!("127.0.0.2:{port}");
+    assert!(l.http.iter().all(|r| r.headers.get("host") == Some(&host)), "같은 망 주소로 붙어도 Host는 첫 주소");
     let file = l.http.iter().find(|r| r.path == "/v1/files").unwrap();
     assert_eq!(file.headers["x-pt-file-name"], "%ED%99%94%EB%A9%B4.png");
     assert_eq!(file.headers["content-type"], "image/png");
@@ -290,7 +297,7 @@ async fn rejects_server_outside_pinned_root() {
     let pki = pki();
     let other = pki_other_root();
     let port = serve(&pki, Default::default()).await;
-    let t = Transport::new(&endpoint(vec![format!("https://127.0.0.1:{port}")], &other), "0.6.0").unwrap();
+    let t = Transport::new(&endpoint(lan_urls(port), &other), "0.6.0").unwrap();
     let meta = Transport::prepare(routes::find("meta").unwrap(), None, None, None, None, None).unwrap();
     let e = t.send_json(&meta, Duration::from_secs(5)).await.unwrap_err();
     assert_eq!(e.kind, "tls", "{e:?}");
@@ -324,7 +331,7 @@ async fn websocket_resync_resume_and_close_codes() {
     let pki = pki();
     let log: Shared = Default::default();
     let port = serve(&pki, log.clone()).await;
-    let t = Arc::new(Transport::new(&endpoint(vec![format!("https://127.0.0.1:{port}")], &pki.ca_pem), "0.6.0").unwrap());
+    let t = Arc::new(Transport::new(&endpoint(lan_urls(port), &pki.ca_pem), "0.6.0").unwrap());
     let mut cfg = ws::Config::new(t, "fm_sess_test".into(), "0.6.0".into());
     cfg.backoff_min = Duration::from_millis(20);
     cfg.backoff_max = Duration::from_millis(100);
@@ -359,6 +366,7 @@ async fn websocket_resync_resume_and_close_codes() {
 
     let l = log.lock().unwrap();
     // 연결 0: hello(커서 없음) → hello(sync 커서) → pong
+    assert!(l.ws_hosts.iter().all(|h| *h == format!("127.0.0.2:{port}")), "{:?}", l.ws_hosts);
     assert_eq!(l.ws_in[0][0]["t"], "hello");
     assert_eq!(l.ws_in[0][0]["resume"], Value::Null);
     assert_eq!(l.ws_in[0][0]["token"], "fm_sess_test");

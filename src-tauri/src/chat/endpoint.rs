@@ -2,11 +2,14 @@
 //! - 연결 정보 형식은 messenger/protocol/src/endpoint.ts MessengerEndpoint와 같다.
 //! - pinned: 등록된 루트(최대 2개)만 믿는다. 검증은 rustls/webpki 표준 그대로(체인, 기간, IP 주소 일치). 검증을 끄지 않는다.
 //! - public: 운영 체제의 신뢰 저장소(rustls-platform-verifier)로 검증한다.
+//! - 둘째 주소(같은 망용)는 그 주소로 붙되 첫 주소 이름으로 검증하고 Host도 첫 주소로 보낸다(0단계 결과 2).
 use std::sync::Arc;
 
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::WebPkiServerVerifier;
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -98,10 +101,34 @@ pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 /// 연결 정보로 rustls 설정을 만든다. HTTPS(reqwest)와 WebSocket(tungstenite)이 같은 설정을 쓴다.
 pub fn client_config(tls: &Tls) -> Result<Arc<ClientConfig>, String> {
-    let builder = ClientConfig::builder_with_provider(provider())
+    let verifier = base_verifier(tls)?;
+    finish(ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-        .map_err(|e| e.to_string())?;
-    let mut cfg = match tls {
+        .map_err(|e| e.to_string())?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier))
+}
+
+/// 같은 망용 둘째 주소(0단계 결과 2): 그 주소로 붙되 인증서는 첫 주소(공인 IP) 이름으로 검증한다.
+/// Caddy에는 공인 IP 사이트 하나만 있고, 같은 망 클라이언트도 Host를 공인 IP로 보낸다.
+pub fn client_config_verifying_as(tls: &Tls, name: ServerName<'static>) -> Result<Arc<ClientConfig>, String> {
+    let inner = base_verifier(tls)?;
+    finish(ClientConfig::builder_with_provider(provider())
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .map_err(|e| e.to_string())?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(VerifyAs { inner, name })))
+}
+
+fn finish(b: rustls::ConfigBuilder<ClientConfig, rustls::client::WantsClientCert>) -> Result<Arc<ClientConfig>, String> {
+    let mut cfg = b.with_no_client_auth();
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Arc::new(cfg))
+}
+
+/// 표준 검증기: pinned는 등록된 루트만 넣은 webpki 검증(체인·기간·이름), public은 운영 체제 검증
+fn base_verifier(tls: &Tls) -> Result<Arc<dyn ServerCertVerifier>, String> {
+    match tls {
         Tls::Pinned { ca_pem } => {
             let mut roots = RootCertStore::empty();
             for p in ca_pem {
@@ -109,15 +136,59 @@ pub fn client_config(tls: &Tls) -> Result<Arc<ClientConfig>, String> {
                     roots.add(c).map_err(|e| format!("루트 인증서를 쓸 수 없습니다: {e}"))?;
                 }
             }
-            builder.with_root_certificates(roots).with_no_client_auth()
+            let v = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider()).build().map_err(|e| e.to_string())?;
+            Ok(v)
         }
         Tls::Public => {
-            use rustls_platform_verifier::BuilderVerifierExt;
-            builder.with_platform_verifier().map_err(|e| e.to_string())?.with_no_client_auth()
+            let v = rustls_platform_verifier::Verifier::new(provider()).map_err(|e| e.to_string())?;
+            Ok(Arc::new(v))
         }
-    };
-    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-    Ok(Arc::new(cfg))
+    }
+}
+
+/// 검증은 안쪽 표준 검증기가 그대로 한다. 확인할 이름만 첫 주소의 것으로 바꾼다
+#[derive(Debug)]
+struct VerifyAs {
+    inner: Arc<dyn ServerCertVerifier>,
+    name: ServerName<'static>,
+}
+
+impl ServerCertVerifier for VerifyAs {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        self.inner.verify_server_cert(end_entity, intermediates, &self.name, ocsp_response, now)
+    }
+    fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
+/// 주소의 호스트를 TLS 이름으로(IP면 IP 이름)
+pub fn server_name_of(u: &Url) -> Result<ServerName<'static>, String> {
+    let host = u.host_str().ok_or("주소에 호스트가 없습니다.")?.trim_start_matches('[').trim_end_matches(']').to_string();
+    ServerName::try_from(host).map_err(|_| "주소의 호스트를 TLS 이름으로 쓸 수 없습니다.".to_string())
+}
+
+/// Host 머리글 값(host[:port])
+pub fn authority_of(u: &Url) -> String {
+    let host = u.host_str().unwrap_or_default();
+    let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_string() };
+    match u.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host,
+    }
 }
 
 #[cfg(test)]

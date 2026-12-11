@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use url::Url;
 
-use super::endpoint::{client_config, Endpoint};
+use super::endpoint::{authority_of, client_config, client_config_verifying_as, server_name_of, Endpoint};
 use super::hash;
 use super::routes::{Method, Route};
 
@@ -206,28 +206,51 @@ pub struct Prepared {
     pub body: Body,
 }
 
-pub struct Transport {
+/// 주소 하나: 붙는 주소, 그 주소용 클라이언트, 보낼 Host(둘째 주소면 첫 주소의 것)
+struct Base {
+    url: Url,
     client: reqwest::Client,
-    bases: Vec<Url>,
+    host: Option<String>,
+}
+
+pub struct Transport {
+    bases: Vec<Base>,
     preferred: AtomicUsize,
+    /// 첫 주소 이름으로 검증하는 설정(WebSocket은 어느 주소로 붙든 이 설정과 첫 주소 이름을 쓴다)
     tls: Arc<ClientConfig>,
+    primary: Url,
     user_agent: String,
+}
+
+fn build_client(tls: &Arc<ClientConfig>, user_agent: &str) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .use_preconfigured_tls((**tls).clone())
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .user_agent(user_agent)
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 impl Transport {
     pub fn new(ep: &Endpoint, app_version: &str) -> Result<Transport, String> {
         ep.validate()?;
+        let urls = ep.base_urls();
+        let primary = urls.first().cloned().ok_or("주소가 없습니다.")?;
         let tls = client_config(&ep.tls)?;
         let user_agent = format!("Folio/{app_version}");
-        let client = reqwest::Client::builder()
-            .use_preconfigured_tls((*tls).clone())
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .user_agent(user_agent.clone())
-            .build()
-            .map_err(|e| e.to_string())?;
-        Ok(Transport { client, bases: ep.base_urls(), preferred: AtomicUsize::new(0), tls, user_agent })
+        let mut bases = Vec::new();
+        for (i, url) in urls.into_iter().enumerate() {
+            if i == 0 {
+                bases.push(Base { url, client: build_client(&tls, &user_agent)?, host: None });
+            } else {
+                // 같은 망용 둘째 주소: 그 주소로 붙고, 인증서·Host는 첫 주소 것(0단계 결과 2)
+                let cfg = client_config_verifying_as(&ep.tls, server_name_of(&primary)?)?;
+                bases.push(Base { url, client: build_client(&cfg, &user_agent)?, host: Some(authority_of(&primary)) });
+            }
+        }
+        Ok(Transport { bases, preferred: AtomicUsize::new(0), tls, primary, user_agent })
     }
 
     pub fn tls(&self) -> Arc<ClientConfig> {
@@ -238,11 +261,11 @@ impl Transport {
         &self.user_agent
     }
 
-    /// 지금 먼저 쓰는 주소부터 차례로
-    pub fn base_order(&self) -> Vec<(usize, Url)> {
+    /// 지금 먼저 쓰는 주소부터 차례로(번호)
+    pub fn base_order(&self) -> Vec<usize> {
         let n = self.bases.len();
         let p = self.preferred.load(Ordering::Relaxed) % n.max(1);
-        (0..n).map(|i| ((p + i) % n, self.bases[(p + i) % n].clone())).collect()
+        (0..n).map(|i| (p + i) % n).collect()
     }
 
     pub fn mark_good(&self, idx: usize) {
@@ -299,8 +322,8 @@ impl Transport {
         Ok(Prepared { method: route.method, path_and_query, headers, body })
     }
 
-    fn request(&self, base: &Url, p: &Prepared, timeout: Duration) -> reqwest::RequestBuilder {
-        let url = format!("{}{}", base.as_str().trim_end_matches('/'), p.path_and_query);
+    fn request(&self, base: &Base, p: &Prepared, timeout: Duration) -> reqwest::RequestBuilder {
+        let url = format!("{}{}", base.url.as_str().trim_end_matches('/'), p.path_and_query);
         let m = match p.method {
             Method::Get => reqwest::Method::GET,
             Method::Post => reqwest::Method::POST,
@@ -308,7 +331,10 @@ impl Transport {
             Method::Put => reqwest::Method::PUT,
             Method::Delete => reqwest::Method::DELETE,
         };
-        let mut rb = self.client.request(m, url).timeout(timeout);
+        let mut rb = base.client.request(m, url).timeout(timeout);
+        if let Some(h) = &base.host {
+            rb = rb.header("host", h);
+        }
         for (k, v) in &p.headers {
             rb = rb.header(*k, v);
         }
@@ -322,8 +348,8 @@ impl Transport {
     /// 보내고 응답을 그대로 돌려준다(상태 코드 확인 전). 닿지 않으면 다음 주소로
     pub async fn send_raw(&self, p: &Prepared, timeout: Duration) -> Result<reqwest::Response, ChatError> {
         let mut last = ChatError::new("config", "메신저 서버 주소가 없습니다.");
-        for (idx, base) in self.base_order() {
-            match self.request(&base, p, timeout).send().await {
+        for idx in self.base_order() {
+            match self.request(&self.bases[idx], p, timeout).send().await {
                 Ok(r) => {
                     self.mark_good(idx);
                     return Ok(r);
@@ -354,15 +380,18 @@ impl Transport {
         serde_json::from_slice(&bytes).map_err(|_| ChatError::new("network", "메신저 서버 응답을 읽지 못했습니다."))
     }
 
-    /// wss://주소/v1/ws (주소 순서대로)
-    pub fn ws_urls(&self) -> Vec<(usize, String)> {
+    /// WebSocket: (번호, 붙을 주소 host:port, 요청 주소). 요청 주소는 늘 첫 주소라 TLS 이름과 Host가 첫 주소 것이다
+    pub fn ws_targets(&self) -> Vec<(usize, String, String)> {
+        let request = format!("wss://{}/v1/ws", authority_of(&self.primary));
         self.base_order()
             .into_iter()
-            .map(|(i, u)| {
-                let host = u.host_str().unwrap_or_default();
-                let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_string() };
-                let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
-                (i, format!("wss://{host}{port}/v1/ws"))
+            .map(|i| {
+                let u = &self.bases[i].url;
+                let mut addr = authority_of(u);
+                if u.port().is_none() {
+                    addr.push_str(":443");
+                }
+                (i, addr, request.clone())
             })
             .collect()
     }

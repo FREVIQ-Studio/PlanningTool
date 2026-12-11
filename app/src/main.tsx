@@ -9,6 +9,7 @@ import { startDeepLinks } from './lib/native';
 import './styles.css';
 import { initTheme } from './components/ui/index';
 import { startAppZoom } from './v054/zoom';
+import { backend, ensureRelay } from './lib/backend';
 
 initTheme();
 // 화면 배율(Ctrl+휠, Ctrl+=/-/0)은 로그인 전부터 (v0.5.4)
@@ -24,7 +25,10 @@ const qc = new QueryClient({
 // 데이터 라우터(useBlocker로 저장 안 한 편집을 지킴) 안에서 App이 경로를 나눈다
 const router = createHashRouter([{ path: '*', element: <App /> }]);
 
-createRoot(document.getElementById('root')!).render(
+// 서버 모드: 첫 화면 전에 로컬 중계를 띄운다(실시간 WebSocket 주소를 동기로 정해야 한다). 실패해도 화면은 띄운다
+const ready = backend === 'server' ? ensureRelay().catch(() => undefined) : Promise.resolve();
+
+void ready.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
       <ToastProvider>
@@ -36,4 +40,4 @@ createRoot(document.getElementById('root')!).render(
       </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,
-);
+));

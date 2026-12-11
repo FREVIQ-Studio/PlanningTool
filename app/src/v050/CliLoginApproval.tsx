@@ -8,11 +8,13 @@ import { Button, Dialog } from '../components/ui/index';
 import { useToast } from '../components/ui';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabase';
+import { projectUrl } from '../lib/project';
 import { deliverCliLogin, listenCliLogin, type CliLoginRequest } from '../lib/native';
 import '../components/HtmlPreview.css';
 
 export function appServerHost(): string {
-  try { return new URL(import.meta.env.VITE_SUPABASE_URL ?? '').host.toLowerCase(); } catch { return ''; }
+  // 서버 모드 빌드는 서버 주소(lib/project.ts), cloud는 VITE_SUPABASE_URL
+  try { return new URL(projectUrl ?? '').host.toLowerCase(); } catch { return ''; }
 }
 
 export function cliLoginBlockReason(r: CliLoginRequest, app: { host: string; isAi: boolean; active: boolean }): string | null {

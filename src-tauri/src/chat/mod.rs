@@ -667,8 +667,15 @@ mod tests {
     }
 }
 
-/// 로컬 중계 주소(selfhost-voice-design 3장). 음성(LiveKit) 신호가 쓴다. 처음 부를 때 띄우고 앱이 끝날 때까지 둔다.
+/// 로컬 중계 주소(selfhost-voice-design 3장). 음성(LiveKit) 신호와, 서버 모드 빌드의 Supabase 호출(Folio 서버 설계 4.6)이 쓴다.
+/// 처음 부를 때 띄우고 앱이 끝날 때까지 둔다. 로그인과 상관없이 연결 정보만 있으면 된다.
 /// 보낼 곳은 지금 등록된 메신저 연결 정보(고정 CA·같은 망 주소)다
+fn relay_prefixes() -> Vec<&'static str> {
+    let mut p = vec!["/rtc"];
+    p.extend_from_slice(relay::FOLIO_PREFIXES);
+    p
+}
+
 #[tauri::command]
 pub async fn chat_relay(app: AppHandle, state: tauri::State<'_, ChatState>) -> Result<relay::RelayInfo, ChatError> {
     let mut slot = state.relay.lock().await;
@@ -677,7 +684,7 @@ pub async fn chat_relay(app: AppHandle, state: tauri::State<'_, ChatState>) -> R
     }
     let handle = app.clone();
     let upstream: relay::Upstream = Arc::new(move || handle.state::<ChatState>().transport().ok());
-    let info = relay::start(relay::RelayConfig { secret: relay::new_secret(), prefixes: vec!["/rtc"], upstream })
+    let info = relay::start(relay::RelayConfig { secret: relay::new_secret(), prefixes: relay_prefixes(), upstream })
         .await
         .map_err(|e| ChatError::new("network", format!("로컬 중계를 열지 못했습니다: {e}")))?;
     *slot = Some(info.clone());

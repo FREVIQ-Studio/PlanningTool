@@ -2,13 +2,14 @@
 // - 몇 초 뒤 사라지고, 마우스를 올리고 있으면 남는다. 누르면 본 창이 앞으로 와서 그 화면으로 간다. X로 닫는다.
 // - 최대 5장. 최신이 맨 아래, 위로 갈수록 작고 흐리다. 새 카드가 오거나 닫히면 나머지는 미끄러지듯 자리를 옮긴다
 //   (FLIP: transform·opacity만 움직인다). 쌓인 카드는 창 아래에 붙어 있고, 창이 줄어드는 것은 자리를 다 옮긴 뒤다.
-// - 모양 세 가지(글래스·소프트 모던·미니멀 슬릭)는 popup://style로 바뀐다. 밝기는 앱 테마를 따른다.
+// - 모양 세 가지(글래스·소프트 모던·미니멀 슬릭)는 popup://style로 바뀐다. 색은 앱 테마(토큰)를 따른다.
 // - 소프트 모던은 빠른 답장·읽음 처리를 한다(popup_reply·popup_mark_read, 카드 ID만 보낸다).
 // - 창 크기와 자리는 Rust가 정한다. 여기서는 내용 높이만 알린다(popup_layout, 0이면 숨김).
 // - 글자는 모두 textContent로 넣는다(서버가 준 미리보기를 HTML로 해석하지 않는다).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import '../styles/tokens.css';
+import { startTheme } from '../theme/store';
 import './popup.css';
 import {
   avatarHue, canAct, cardLabel, cardPill, depthOf, isPopupStyle, relTime, splitMentions, DEFAULT_STYLE, MAX_CARDS, SHOW_MS,
@@ -33,14 +34,8 @@ const EXIT_MS = 240;
 /** 남은 카드가 자리를 옮기는 시간(popup.css .fn-slot transition과 같다) */
 const SETTLE_MS = 380;
 
-function applyTheme() {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem('ui-theme'); } catch { /* 기본 */ }
-  const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-}
-applyTheme();
-window.addEventListener('storage', (e) => { if (e.key === 'ui-theme') applyTheme(); });
+// 앱과 같은 테마(색 토큰)를 쓴다. 본 창에서 테마를 바꾸면 storage 이벤트로 바로 따라온다
+startTheme();
 
 let layoutQueued = false;
 function layout() {

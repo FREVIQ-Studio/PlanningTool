@@ -28,7 +28,7 @@
 .shell-dashboard-narrow { grid-column: span 5; }
 .shell-dashboard-extra { grid-column: 1 / -1; }
 .shell-dashboard h2 { margin: 0 0 10px; font-size: 15px; }
-.shell-dashboard-hero .ui-chip { color: #fff; background: rgba(12,38,33,.45); }
+.shell-dashboard-hero .ui-chip { color: var(--hero-text); background: color-mix(in srgb, var(--hero-text) 18%, transparent); }
 .shell-dashboard-list .changes li { display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; row-gap: 4px; }
 .shell-dashboard-list .changes .what { grid-column: 2 / -1; grid-row: 1; }
 .shell-dashboard-list .changes .act { grid-column: 1; grid-row: 1; }

@@ -98,7 +98,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
       {deleted ? <div className="chat-msg-deleted">삭제된 메시지입니다.</div>
         : editing ? <Composer value={editing.text} onChange={(text) => setEditing({ ...editing, text })} picked={editing.picked}
           onPick={(picked) => setEditing({ ...editing, picked })} members={members} label="메시지 수정" placeholder="메시지 수정"
-          maxLength={8000} onSubmit={() => void save()} onCancel={() => setEditing(null)} submitLabel="저장" pending={saving} autoFocus compact />
+          maxLength={8000} onSubmit={() => void save()} onCancel={() => setEditing(null)} submitLabel="저장" pending={saving} autoFocus compact imeEnterSends />
         : <>
           {m.body && <div className="chat-msg-body"><ChatText body={m.body} />{m.edited_at && <span className="chat-edited" title={fmtDateTime(m.edited_at)}> (수정됨)</span>}</div>}
           <Attachments files={m.files} />

@@ -5,6 +5,10 @@ import { chat } from './transport';
 
 let active: ChatController | null = null;
 
+export function getActiveController(): ChatController | null {
+  return active;
+}
+
 export function setActiveController(c: ChatController | null, only?: ChatController): void {
   if (only && active !== only) return;
   active = c;

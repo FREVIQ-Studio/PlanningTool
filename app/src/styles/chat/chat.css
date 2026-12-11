@@ -23,6 +23,21 @@
 .chat-ch-unread .chat-ch-name { font-weight: 700; }
 .chat-ch-muted { opacity: .6; }
 .chat-ch-more { color: var(--muted); font-size: 13px; }
+/* 0.6.2: 메신저 알림 전체 켜기·끄기 단추, 채널 오른쪽 클릭 메뉴 */
+.chat-notify-toggle.off { color: var(--muted); }
+.chat-cm-root { position: fixed; z-index: 1000; }
+.chat-cm { min-width: 210px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop); font-size: 13px; }
+.chat-cm hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+.chat-cm-head { padding: 4px 8px 6px; font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.chat-cm-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; white-space: nowrap; }
+.chat-cm-item:hover:not(:disabled), .chat-cm-item:focus-visible, .chat-cm-item[aria-expanded="true"] { background: var(--accent-weak); outline: 0; }
+.chat-cm-item:disabled { color: var(--muted); cursor: default; }
+.chat-cm-icon { display: inline-block; width: 15px; flex: none; }
+.chat-cm-chev { margin-left: auto; color: var(--muted); }
+.chat-cm-danger { color: var(--danger); }
+.chat-cm-parent { position: relative; }
+.chat-cm-sub { position: absolute; top: -5px; left: calc(100% + 4px); }
+.chat-cm-sub.chat-cm-sub-left { left: auto; right: calc(100% + 4px); }
 .chat-ch-badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .chat-presence { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; }
 .chat-presence.on { background: var(--ok); border-color: var(--ok); }

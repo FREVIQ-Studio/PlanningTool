@@ -91,10 +91,10 @@ export function ChatPage({ mode }: { mode: Mode }) {
   const channel = channelId ? data.channels[channelId] : undefined;
 
   if (mode === 'home') {
-    if (!data.synced) return <ChatShell ctl={ctl} data={data} canCreate={canCreate}><div className="chat-loading">연결하는 중…</div></ChatShell>;
+    if (!data.synced) return <ChatShell ctl={ctl} data={data} uid={uid} canCreate={canCreate}><div className="chat-loading">연결하는 중…</div></ChatShell>;
     const id = defaultChannel(data, readLast(uid));
     if (id) return <Navigate to={`/chat/c/${id}`} replace />;
-    return <ChatShell ctl={ctl} data={data} canCreate={canCreate}><div className="chat-empty">들어간 채널이 없습니다. 왼쪽 "채널 찾아보기"에서 참여하세요.</div></ChatShell>;
+    return <ChatShell ctl={ctl} data={data} uid={uid} canCreate={canCreate}><div className="chat-empty">들어간 채널이 없습니다. 왼쪽 "채널 찾아보기"에서 참여하세요.</div></ChatShell>;
   }
 
   const openThread = (m: Message) => {
@@ -121,12 +121,22 @@ export function ChatPage({ mode }: { mode: Mode }) {
   const side = threadId && mode === 'channel'
     ? <ThreadPanel key={threadId} ctl={ctl} data={data} rootId={threadId} channel={channel} onClose={closeThread} readOnly={readOnly} />
     : null;
-  return <ChatShell ctl={ctl} data={data} canCreate={canCreate} side={side}>{center}</ChatShell>;
+  return <ChatShell ctl={ctl} data={data} uid={uid} canCreate={canCreate} side={side}>{center}</ChatShell>;
 }
 
-function ChatShell({ ctl, data, canCreate, side, children }: { ctl: ChatController; data: ChatData; canCreate: boolean; side?: React.ReactNode; children: React.ReactNode }) {
-  return <div className={`chat-page${side ? ' chat-with-thread' : ''}`}>
-    <ChannelPanel ctl={ctl} data={data} canCreate={canCreate} />
+/** 메신저 안에서는 WebView 기본 메뉴(링크 열기·저장·복사, 기타 도구)를 띄우지 않는다(0.6.2).
+ *  입력칸(붙여넣기)과 글자를 골라 둔 경우(복사)는 기본 메뉴를 그대로 둔다 */
+export function suppressWebviewMenu(e: { target: EventTarget | null; preventDefault: () => void }): void {
+  const el = e.target as Element | null;
+  if (el?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+  const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+  e.preventDefault();
+}
+
+function ChatShell({ ctl, data, uid, canCreate, side, children }: { ctl: ChatController; data: ChatData; uid: string | undefined; canCreate: boolean; side?: React.ReactNode; children: React.ReactNode }) {
+  return <div className={`chat-page${side ? ' chat-with-thread' : ''}`} onContextMenu={suppressWebviewMenu}>
+    <ChannelPanel ctl={ctl} data={data} uid={uid} canCreate={canCreate} />
     <div className="chat-center">
       <AutostartHint />
       {data.notices.map((n, i) => <div key={i} className={`banner ${n.level === 'warn' ? 'warn' : 'info'}`} role="status">{n.text}</div>)}

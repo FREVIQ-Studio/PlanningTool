@@ -127,10 +127,13 @@ export function filterMentionables(members: Mentionable[], query: string, limit 
     .map((x) => x.m);
 }
 
-export function MentionInput({ value, onChange, members, multiline = true, enterSends = false, onSubmit, picked, onPick, label, ...rest }: {
+export function MentionInput({ value, onChange, members, multiline = true, enterSends = false, imeEnterSends = false, onSubmit, picked, onPick, label, ...rest }: {
   value: string; onChange: (v: string) => void; members: Mentionable[]; multiline?: boolean;
   // v0.5.5: 여러 줄 입력에서도 Enter로 보내고 Shift+Enter로 줄을 바꾼다(슬랙 방식)
   enterSends?: boolean;
+  // 0.6.2 메신저: 한글 조합 중에 누른 Enter도 "보내기"로 본다. 조합이 확정된 뒤에 보낸다(마지막 글자를 잃거나 겹치지 않게).
+  // 꺼져 있으면 조합을 확정하는 Enter와 그 직후 따라오는 Enter는 아무 일도 하지 않는다(그 Enter가 줄을 바꿀 수 있다).
+  imeEnterSends?: boolean;
   onSubmit?: () => void; picked: Record<string, string>; onPick: (p: Record<string, string>) => void; label: string;
   rows?: number; placeholder?: string; maxLength?: number; disabled?: boolean;
 }) {
@@ -141,6 +144,20 @@ export function MentionInput({ value, onChange, members, multiline = true, enter
   const [active, setActive] = useState(0);
   const composing = useRef(false);
   const composeEndAt = useRef(-Infinity);
+  // imeEnterSends: 조합 중 Enter로 보내기를 예약했는지, 보낸 직후 따라오는 Enter를 삼킬 기한
+  const sendAfterCompose = useRef(false);
+  const swallowEnterUntil = useRef(-Infinity);
+  const afterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const submitRef = useRef(onSubmit);
+  submitRef.current = onSubmit;
+  useEffect(() => () => { if (afterTimer.current) clearTimeout(afterTimer.current); }, []);
+  const sendReserved = () => {
+    if (!sendAfterCompose.current) return;
+    sendAfterCompose.current = false;
+    if (afterTimer.current) { clearTimeout(afterTimer.current); afterTimer.current = null; }
+    swallowEnterUntil.current = performance.now() + 150;
+    submitRef.current?.();
+  };
   const options = useMemo(() => (q ? filterMentionables(members, q.query) : []), [q, members]);
   const open = !!q && options.length > 0;
   const current = open ? Math.min(active, options.length - 1) : 0;
@@ -189,6 +206,13 @@ export function MentionInput({ value, onChange, members, multiline = true, enter
       if (key === 'ArrowDown') { e.preventDefault(); setActive((current + 1) % options.length); return; }
       if (key === 'ArrowUp') { e.preventDefault(); setActive((current - 1 + options.length) % options.length); return; }
     }
+    if (imeEnterSends && onSubmit && key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !open) {
+      // 조합 중 Enter: 기본 동작(조합 확정)은 그대로 두고, 확정된 뒤에 보낸다
+      if (imeBusy) { sendAfterCompose.current = true; return; }
+      // 조합이 끝나며 따라오는 Enter(WebView2): 줄바꿈을 막고 예약한 보내기를 지금 한다
+      if (sendAfterCompose.current) { e.preventDefault(); sendReserved(); return; }
+      if (performance.now() < swallowEnterUntil.current) { e.preventDefault(); return; }
+    }
     // 한글 조합 중 Enter·Tab은 조합 확정이므로 가로채지 않는다. 조합이 막 끝난 직후 같은 키도 무시한다(WebView 차이).
     if (imeBusy || e.timeStamp - composeEndAt.current < 30) return;
     if (open) {
@@ -207,7 +231,11 @@ export function MentionInput({ value, onChange, members, multiline = true, enter
     // 조합 중 글자도 검색어로 쓴다(onChange가 늦는 환경 대비). 조합이 끝나면 확정 글자로 다시 맞춘다.
     onCompositionStart: () => { composing.current = true; },
     onCompositionUpdate: () => { requestAnimationFrame(syncFromBox); },
-    onCompositionEnd: (e: { timeStamp: number }) => { composing.current = false; composeEndAt.current = e.timeStamp; requestAnimationFrame(syncFromBox); },
+    onCompositionEnd: (e: { timeStamp: number }) => {
+      composing.current = false; composeEndAt.current = e.timeStamp; requestAnimationFrame(syncFromBox);
+      // 따라오는 Enter가 없는 환경: 확정 글자가 반영된 뒤 예약한 보내기를 한다
+      if (sendAfterCompose.current) { if (afterTimer.current) clearTimeout(afterTimer.current); afterTimer.current = setTimeout(sendReserved, 60); }
+    },
     onClick: (e: { currentTarget: { value: string; selectionStart: number | null } }) => sync(e.currentTarget.value, e.currentTarget.selectionStart ?? 0),
     onBlur: () => setTimeout(() => setQ(null), 150),
     ...rest,

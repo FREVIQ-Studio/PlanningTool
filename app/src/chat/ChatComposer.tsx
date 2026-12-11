@@ -142,6 +142,6 @@ export function ChatComposer({ ctl, channelId, threadRootId, members, placeholde
     </ul>}
     <Composer value={text} onChange={change} onSubmit={submit} members={mentionables} picked={picked} onPick={setPicked}
       label={label} placeholder={placeholder} maxLength={8000} onAttachClick={() => void pickFiles()} attachBusy={busy}
-      canSendEmpty={ready.length > 0} drop={drop} />
+      canSendEmpty={ready.length > 0} drop={drop} imeEnterSends />
   </div>;
 }

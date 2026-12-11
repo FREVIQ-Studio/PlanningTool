@@ -11,12 +11,12 @@ import { MessengerEndpoint, TicketFunctionResponse } from './protocol';
 import { badgeCount, emptyData, type ChatData } from './store';
 import { chat, errorText } from './transport';
 import { setActiveController } from './session';
+import { dueUnmutes, readChatNotify, setMuteUntil, useChatNotify } from './notifyPrefs';
 
 const Ctx = createContext<ChatController | null>(null);
 
 const enabledKey = (uid: string) => `folio.chat.enabled.${uid}`;
-export const TOASTS_KEY = 'folio.chat.toasts';
-export const readToastsPref = () => { try { return localStorage.getItem(TOASTS_KEY) !== '0'; } catch { return true; } };
+export { TOASTS_KEY } from './notifyPrefs';
 
 /** app_meta.features.messenger + messenger_endpoint. Supabase에 닿지 않으면 이 PC에 기억한 값 */
 export function useMessengerEnabled(): { enabled: boolean; endpoint: MessengerEndpoint | null } {
@@ -69,7 +69,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const r = await chat.setEndpoint(endpoint);
         if (r.changed) toastRef.current('메신저 서버 주소가 바뀌었습니다.');
       }
-      await chat.setToasts(readToastsPref());
+      await chat.setToasts(readChatNotify(uid));
       if (!gone) await c.start();
     })().catch((e) => {
       if (!gone) c.store.update((d) => ({ ...d, status: { state: 'stopped', detail: errorText(e) } }));
@@ -83,6 +83,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     // endpoint 객체는 epKey로 비교한다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, uid, epKey]);
+
+  // 메신저 알림 전체 켜기·끄기(0.6.2): 바뀌면 Rust 토스트에도 바로 알린다
+  const notifyOn = useChatNotify(uid);
+  useEffect(() => {
+    if (ctl) void chat.setToasts(notifyOn).catch(() => {});
+  }, [ctl, notifyOn]);
+
+  // 기한 있는 채널 음소거(0.6.2): 기한이 지나면 음소거를 푼다. 앱이 꺼져 있던 동안 지난 것은 다음 확인 때 푼다
+  useEffect(() => {
+    if (!ctl || !uid) return;
+    const busy = new Set<number>();
+    const tick = () => {
+      if (!ctl.store.get().synced) return;
+      for (const id of dueUnmutes(uid, Date.now(), ctl.store.get().channels)) {
+        if (busy.has(id)) continue;
+        busy.add(id);
+        void ctl.setChannelPrefs(id, { muted: false }).then(() => setMuteUntil(uid, id, null)).catch(() => {}).finally(() => busy.delete(id));
+      }
+    };
+    const first = setTimeout(tick, 3_000);
+    const timer = setInterval(tick, 30_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [ctl, uid]);
 
   // 네트워크 복구·창 활성화 때는 바로 다시 붙는다(설계 7.5)
   useEffect(() => {

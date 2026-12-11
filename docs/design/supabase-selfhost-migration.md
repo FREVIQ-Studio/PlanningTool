@@ -1,6 +1,8 @@
 # Supabase 클라우드 → 팀 서버 PC 이전: 리허설 결과와 실제 이전 계획
 
 상태: 리허설을 마쳤다. 실제 이전은 오너 승인을 기다린다. (2026-12-11)
+
+> **바뀜(2026-12-11 오너 결정):** 서버 PC에는 Docker를 쓰지 않는다. 실행 방식은 `docs/design/folio-server-design.md`(Windows 서비스, 사설 CA, 앱 중계)를 따른다. 이 문서의 데이터 옮기기 결과(덤프·복원·권한 맞춤·첨부 대조·시간·찾은 문제)와 스크립트는 그대로 쓴다. 4장(주소·인증서 방식)과 5장의 Docker 설치 부분은 더 이상 계획이 아니다.
 대상: DB, Auth(계정·비밀번호·세션), Storage(첨부), Realtime, Edge Function, app_meta.
 스크립트: `scripts/selfhost/` (dump.sh, restore.sh, compare.sh, storage-copy.mjs, storage-meta.sh, rollback-data.sh)
 

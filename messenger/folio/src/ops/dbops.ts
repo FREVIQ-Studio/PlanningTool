@@ -40,16 +40,17 @@ export async function databaseExists(admin: pg.Client, name: string): Promise<bo
   return !!(await admin.query(`select 1 from pg_database where datname = $1`, [name])).rowCount;
 }
 
-function pgArgs(url: string): { args: string[]; env: NodeJS.ProcessEnv } {
+export function pgArgs(url: string): { args: string[]; env: NodeJS.ProcessEnv } {
   const u = new URL(url);
   const args = ['-h', u.hostname, '-p', u.port || '5432', '-U', decodeURIComponent(u.username), '-d', decodeURIComponent(u.pathname.slice(1))];
-  const env: NodeJS.ProcessEnv = { ...process.env, PGAPPNAME: 'folio-ops', PGCONNECT_TIMEOUT: '10' };
+  // 클라이언트 인코딩은 늘 UTF-8(Windows 콘솔 코드 페이지를 따르면 한글이 깨진다)
+  const env: NodeJS.ProcessEnv = { ...process.env, PGAPPNAME: 'folio-ops', PGCONNECT_TIMEOUT: '10', PGCLIENTENCODING: 'UTF8' };
   delete env.PGPASSWORD;
   if (u.password) env.PGPASSWORD = decodeURIComponent(u.password);
   return { args, env };
 }
 
-function run(exe: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
+export function run(exe: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(exe, args, { env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let err = '';
@@ -63,7 +64,7 @@ function run(exe: string, args: string[], env: NodeJS.ProcessEnv): Promise<void>
   });
 }
 
-const tool = (pgBin: string, name: string) => {
+export const tool = (pgBin: string, name: string) => {
   const p = join(pgBin, process.platform === 'win32' ? `${name}.exe` : name);
   if (!existsSync(p)) throw new Error(`${name}을(를) 찾을 수 없습니다: ${pgBin}`);
   return p;

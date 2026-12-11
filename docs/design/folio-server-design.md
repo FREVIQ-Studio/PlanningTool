@@ -1,6 +1,6 @@
 # Folio 서버: Supabase 없이 서버 PC에서 돌리기 (설계)
 
-상태: 설계 초안(Codex gpt-6-luna 검토 반영). 오너 승인 전에는 구현하지 않는다. (2026-12-11)
+상태: 오너 승인(2026-12-11), 구현 중(PR 1~5 머지, PR 6 이전 도구).
 관련: 이전 리허설 결과 `docs/design/supabase-selfhost-migration.md`(데이터 옮기기 결과는 그대로 쓴다), 메신저 `docs/design/messenger-design.md`, 운영 `docs/design/messenger-operator-guide.md`
 
 ## 0. 오너 결정과 이 설계의 전제
@@ -206,6 +206,19 @@ RLS 규칙을 서버 코드로 옮기지 않는다. 지금 권한 규칙(정책 
    - 세션과 갱신 토큰은 옮기지 않는다(모두 다시 로그인).
 2. 이 PC의 Windows 시험 스택에 넣는다. 점검 스크립트(구조·권한 비교, 행 수, 해시)를 통과하면 **이전 묶음** 하나로 만든다. 묶음은 age로 암호화하고 오너 복구 키로 연다. 비밀번호 해시가 들어 있기 때문이다.
 3. 오너가 묶음을 서버 PC로 옮긴다. `messenger.bat` → "Folio 데이터 가져오기"가 빈 Folio DB에 넣고 점검한다.
+
+명령(PR 6, `messenger/server/src/ops/folio-migrate.ts`). 개발 PC에서는 저장소에서 빌드한 `folio-messenger.exe`로 부른다. 결과는 JSON 한 줄이고 비밀은 찍지 않는다.
+
+| 순서 | 명령 | 하는 일 |
+| --- | --- | --- |
+| 1 | `folio-export-cloud --env-dir <메인 체크아웃> --pg-bin <d> --out <새 폴더>` | `.env.local`의 `SUPABASE_DB_URL`로 붙어 세션 안에서 읽기 전용을 건 뒤 한 스냅숏으로 행 수·마이그레이션·구조·권한 지문·`change_log` 최대 id를 읽는다. 앱 데이터는 `pg_dump --data-only`, 계정·첨부 메타는 필요한 열만 CSV, 첨부는 백업 계정(열람자)으로 받아 해시를 적는다 |
+| 2 | `folio-load-export --admin-url-file <f> --pg-bin <d> --export <d> --storage-dir <d> --db <새 DB>` | 부트스트랩·마이그레이션만 한 빈 시험 DB에 한 트랜잭션으로 넣고 점검(행 수, 마이그레이션, 첨부 해시, 구조·권한 지문) |
+| 3 | `folio-make-bundle … --recipient <서버 백업 공개 키> --out <새 폴더>` | 점검을 통과한 시험 DB를 `pg_dump -Fc`로 떠서 첨부와 함께 age로 암호화한다. 평문 내보내기 폴더와 시험 DB는 바로 지운다 |
+| 4 | `folio-cloud-unchanged --env-dir <d> --export <d>` | 6.3의 4번. 덤프 뒤 클라우드 `change_log` 최대 id가 그대로인지 확인(다르면 종료 코드 5, 1번부터 다시) |
+| 5 | 서버 PC `messenger.bat folio-import` | 묶음 풀기 → 해시 대조 → 빈 DB에 되살리기 → 첨부 → 점검 → 이 릴리스의 마이그레이션 → 시작 → 점검 |
+| 6 | `node scripts/folio/smoke.mjs --base <FolioServer> --anon-key-file <f> --info <f>` | 실제 supabase-js로 로그인(옮긴 비밀번호 해시), RLS 읽기, 첨부 해시, 세션 갱신, 실시간 구독, 로그아웃 |
+
+관리자 리허설: `messenger/installer/tools/Rehearse-FolioInstall.ps1`이 이 PC에서 실제 서비스로 설치 → 가져오기 → 점검 → 다시 가져오기 거절 → 백업 → 업데이트 → 되돌리기 → 모두 지우기를 한 바퀴 돈다(키트: 배포물 두 개, 리허설 백업 키로 암호화한 운영 사본 묶음).
 
 ### 6.3 다운타임 (약 60분, 읽기는 그동안 됨)
 

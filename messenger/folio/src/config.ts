@@ -25,7 +25,7 @@ export const FolioConfigSchema = z.object({
     session_max_days: z.number().int().min(1).max(365).default(90),
     password_min: z.number().int().min(6).max(72).default(8),
     magiclink_ttl_s: z.number().int().min(60).max(3600).default(600),
-  }).default({} as never),
+  }).prefault({}),
   /** 첨부 저장 폴더(예: C:\FolioServer\data\storage). 버킷별 하위 폴더, .tmp(올리는 중), .quarantine(행 없는 파일) */
   storage_dir: z.string().min(1),
   functions: z.object({

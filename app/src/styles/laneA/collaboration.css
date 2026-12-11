@@ -34,7 +34,7 @@
 .a-notification-list a { display: block; padding: var(--sp-3); color: var(--text); }
 .a-notification-list small, .a-delegate { display: block; color: var(--muted); }
 .a-notifications-compact .a-notification-list { max-height: 54vh; overflow: auto; }
-.a-export-preview { width: 100%; height: min(55vh, 650px); border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
+.a-export-preview { width: 100%; height: min(55vh, 650px); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); }
 .a-flow svg { display: block; width: 100%; max-height: 220px; }
 .a-flow-grid { stroke: var(--line); stroke-width: 1; }
 .a-flow-area { fill: var(--accent-weak); }

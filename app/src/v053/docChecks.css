@@ -27,7 +27,7 @@ button.v053-check-btn:hover:not(:disabled) { background: var(--surface-2); }
 .v053-check-pop {
   position: fixed; z-index: 1000; max-width: 280px; padding: 8px 10px; border-radius: 8px;
   background: var(--surface); color: var(--text); border: 1px solid var(--line);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); font-size: 12px; line-height: 1.5; pointer-events: none;
+  box-shadow: var(--shadow-pop); font-size: 12px; line-height: 1.5; pointer-events: none;
   display: flex; flex-direction: column; gap: 2px;
 }
 .v053-pop-mine { font-weight: 700; }

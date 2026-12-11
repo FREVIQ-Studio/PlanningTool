@@ -6,7 +6,7 @@
   border: 1px solid color-mix(in srgb, var(--muted) 38%, var(--line)); border-radius: var(--r-md);
   background: var(--surface); transition: border-color .12s, box-shadow .12s;
 }
-.v055-composer.v055-focus { border-color: color-mix(in srgb, var(--text) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent), 0 1px 6px rgba(16,24,40,.06); }
+.v055-composer.v055-focus { border-color: color-mix(in srgb, var(--text) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent), var(--shadow-card); }
 .v055-composer.v055-drop-over { border-color: var(--accent); border-style: dashed; background: var(--accent-weak); }
 .v055-composer .v3-mention-wrap { position: relative; }
 .v055-composer textarea {
@@ -101,7 +101,7 @@
 
 .v055-actions {
   position: absolute; top: -12px; right: 8px; z-index: 2; display: none; gap: 1px; padding: 2px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: 0 2px 8px rgba(16,24,40,.10);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-soft);
 }
 .v055-msg:hover .v055-actions, .v055-msg:focus-within .v055-actions { display: flex; }
 .v055-actions .v055-act { display: inline-grid; place-items: center; width: 28px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }

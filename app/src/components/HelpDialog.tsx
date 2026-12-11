@@ -10,7 +10,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
   const groups = shortcutGroups(useInputPrefs());
   const routed = useInRouterContext();
   return <Dialog title="단축키와 제스처" onClose={onClose} wide>
-    <p className="shell-help-note">저장하지 않은 편집이 있으면 화면을 옮기기 전에 경고합니다. {routed && <Link to="/settings" onClick={onClose}>설정에서 바꾸기</Link>}</p>
+    <p className="shell-help-note">저장하지 않은 편집이 있으면 화면을 옮기기 전에 경고합니다. {routed && <Link to="/settings?c=input" onClick={onClose}>설정에서 바꾸기</Link>}</p>
     {groups.map((group) => <section key={group.title} className="shell-help-group">
       <h4>{group.title}</h4>
       <table className="table shell-help-table"><tbody>

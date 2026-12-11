@@ -42,7 +42,7 @@ export async function handleReset(req: Request, deps: ResetDeps): Promise<Respon
 
   let body: { user_id?: string; reason?: string };
   try {
-    body = await req.json();
+    body = (await req.json()) as typeof body;
   } catch {
     return json(400, { message: '요청 형식이 올바르지 않습니다.' });
   }

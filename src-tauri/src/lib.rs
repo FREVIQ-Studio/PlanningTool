@@ -20,6 +20,8 @@ mod chat;
 // 알림 창과 소리 (0.6.3)
 mod popup;
 mod sound;
+// DM 통화 수신 창·항상 위 통화 막대 (0.7.1)
+mod callwin;
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 // 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
@@ -769,6 +771,7 @@ pub fn run() {
         .manage(PreviewStore::default())
         .manage(chat::ChatState::default())
         .manage(popup::PopupState::default())
+        .manage(callwin::CallWinState::default())
         .register_uri_scheme_protocol("ptpreview", |ctx, request| {
             let store = ctx.app_handle().state::<PreviewStore>();
             preview_response(&store, request.uri().path())
@@ -816,6 +819,10 @@ pub fn run() {
             if let Err(e) = popup::create(_app.handle()) {
                 eprintln!("알림 창을 만들지 못했습니다: {e}");
             }
+            // 통화 창도 숨겨 만들어 둔다(트레이에 있어도 전화가 오면 바로 뜨게)
+            if let Err(e) = callwin::create(_app.handle()) {
+                eprintln!("통화 창을 만들지 못했습니다: {e}");
+            }
             // Windows 시작 시 자동 실행이면 창 없이 트레이로 시작한다
             if std::env::args().any(|a| a == AUTOSTART_ARG) {
                 if let Some(w) = _app.get_webview_window("main") {
@@ -850,7 +857,8 @@ pub fn run() {
             chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image, chat::chat_relay,
             popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
             popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
-            chat::popup_reply, chat::popup_mark_read
+            chat::popup_reply, chat::popup_mark_read,
+            callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring
         ])
         .run(tauri::generate_context!())
         .expect("Folio를 시작하지 못했습니다");

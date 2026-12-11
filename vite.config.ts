@@ -35,10 +35,10 @@ export default defineConfig({
   plugins: [excalidrawNoCdnFallback(), react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: '127.0.0.1' },
-  // notify.html: Folio 알림 창(0.6.3, src-tauri/src/popup.rs)
+  // notify.html: Folio 알림 창(0.6.3, src-tauri/src/popup.rs), call.html: 통화 창(0.7.1, src-tauri/src/callwin.rs)
   build: {
     outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 2000,
-    rollupOptions: { input: { main: page('index.html'), notify: page('notify.html') } },
+    rollupOptions: { input: { main: page('index.html'), notify: page('notify.html'), call: page('call.html') } },
   },
   test: {
     root: '.',

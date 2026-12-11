@@ -13,7 +13,7 @@
 // 닫기 코드: errors.ts WS_CLOSE.
 import { z } from 'zod';
 import { ChannelId, Epoch, EventId, MessageId, ResumeCursor, Seq, Timestamp, UserId } from './ids';
-import { Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem } from './models';
+import { CallEndReason, CallInfo, Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem } from './models';
 import { PROTOCOL_VERSION } from './version';
 
 // ── 클라이언트 → 서버 ────────────────────────────
@@ -152,13 +152,22 @@ export const VoiceStateEvent = z.object({
   ch: ChannelId,
   d: z.object({ channel_id: ChannelId, user_ids: z.array(UserId) }),
 });
+/**
+ * DM 통화 상태(0.7.1). 그 DM 구성원에게. call이 null이면 끝났다(reason에 까닭).
+ * 접속 직후 진행 중인 통화를 한 번씩 다시 보낸다. 옛 앱은 번호 없는 모르는 프레임을 버린다.
+ */
+export const CallStateEvent = z.object({
+  t: z.literal('call.state'),
+  ch: ChannelId,
+  d: z.object({ channel_id: ChannelId, call: CallInfo.nullable(), reason: CallEndReason.nullable() }),
+});
 export const ServerNoticeEvent = z.object({
   t: z.literal('server.notice'),
   d: z.object({ level: z.enum(['info', 'warn']), code: z.string().nullable(), text: z.string() }),
 });
 
 export const ServerFrame = z.union([
-  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent]),
+  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent, CallStateEvent]),
   ServerEvent,
 ]);
 export type ServerFrame = z.infer<typeof ServerFrame>;

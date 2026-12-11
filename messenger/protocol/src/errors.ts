@@ -44,6 +44,10 @@ export const ERROR_REASONS = [
   'post_title_too_long', // 제목 100자 초과
   'title_not_allowed', // 포스트형 채널의 글이 아닌데 제목을 줬다
   'not_voice_channel', // 음성 입장은 음성 채널에서만
+  'not_dm_channel', // 통화는 DM·그룹 DM에서만(0.7.1)
+  'no_call', // DM 음성 입장은 진행 중인 통화가 있을 때만(0.7.1)
+  'call_not_found', // 받을 통화가 없다(이미 끝났다)
+  'no_one_to_call', // 통화를 걸 상대가 없다
   // 401 인증
   'session_missing',
   'session_expired',

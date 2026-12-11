@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "call",
+  "description": "Folio 통화 창(0.7.1): 본 창과 이벤트 주고받기, 끌어서 옮기기",
+  "windows": ["call"],
+  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
+}

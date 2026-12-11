@@ -13,6 +13,7 @@ import { DayDivider, MessageRow, needsDayDivider } from './MessageRow';
 import { ChatComposer } from './ChatComposer';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
+import { CallBanner, CallButton, CallRecord, isCallRecord } from './CallParts';
 import { errorText } from './transport';
 
 export function useMembers(data: ChatData): Mentionable[] {
@@ -134,6 +135,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
       <h2>{isDm ? <Users size={16} /> : channel.kind === 'private' ? <Lock size={16} /> : <Hash size={16} />}<span>{title}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
+        <CallButton ctl={ctl} channel={channel} />
         {archived && <span className="chat-pill"><Archive size={13} /> 보관됨</span>}
         <span className="chat-pill" title="구성원 수"><Users size={13} /> {channel.member_count}</span>
         {channel.me && <IconButton label={channel.me.starred ? '즐겨찾기 빼기' : '즐겨찾기'} aria-pressed={channel.me.starred} onClick={() => void toggle('starred')}>
@@ -143,6 +145,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
         {!isDm && !channel.is_default && <IconButton label="채널 나가기" onClick={() => void leave()}><LogOut size={16} /></IconButton>}
       </div>
     </header>
+    <CallBanner ctl={ctl} channel={channel} users={data.users} />
     {!list ? <div className="chat-loading">불러오는 중…</div>
       : <VirtualList key={`${channel.id}:${focusId ?? ''}:${jump}`} items={rows} startAtBottom={!focusId || jump > 0} label={`${title} 메시지`}
         itemKey={(r) => (r.kind === 'msg' ? `m${r.m.id}` : r.kind === 'pending' ? `p${r.p.requestId}` : 'top')}
@@ -153,8 +156,9 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
           if (r.kind === 'pending') return <PendingRow p={r.p} ctl={ctl} />;
           return <>
             {needsDayDivider(r.prev, r.m) && <DayDivider iso={r.m.created_at} />}
-            <MessageRow m={r.m} prev={needsDayDivider(r.prev, r.m) ? undefined : r.prev} ctl={ctl} users={data.users} me={data.me?.id}
-              members={members} online={data.online} highlight={r.m.id === focusId} unreadMark={r.m.id === firstUnreadId} onOpenThread={onOpenThread} />
+            {isCallRecord(r.m) ? <CallRecord m={r.m} me={data.me?.id} />
+              : <MessageRow m={r.m} prev={needsDayDivider(r.prev, r.m) || (r.prev && isCallRecord(r.prev)) ? undefined : r.prev} ctl={ctl} users={data.users} me={data.me?.id}
+                members={members} online={data.online} highlight={r.m.id === focusId} unreadMark={r.m.id === firstUnreadId} onOpenThread={onOpenThread} />}
           </>;
         }} />}
     {!atBottom && list && <button type="button" className="chat-jump" onClick={() => { void ctl.loadLatest(channel.id).then(() => { setJump((n) => n + 1); setAtBottom(true); }); }}>최근 메시지로</button>}

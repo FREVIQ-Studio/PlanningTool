@@ -122,6 +122,27 @@ export const ChannelMember = z.object({
 });
 export type ChannelMember = z.infer<typeof ChannelMember>;
 
+// ── DM 통화 (0.7.1) ─────────────────────────────────
+// 1:1 DM과 그룹 DM에서 거는 음성 통화. 서버 메모리에만 있다(다시 뜨면 사라진다). 음성은 음성 채널과 같은 LiveKit 방(ch-<채널 ID>)을 쓴다.
+export const CallPhase = z.enum(['ringing', 'active']);
+export const CallInfo = z.object({
+  id: z.string().min(1).max(64),
+  channel_id: ChannelId,
+  caller_id: UserId,
+  /** ringing: 받기를 기다림. active: 누군가 받았다 */
+  state: CallPhase,
+  /** 벨이 울리는 사람(건 사람 뺀 구성원) */
+  invited_ids: z.array(UserId),
+  /** 거절한 사람 */
+  declined_ids: z.array(UserId),
+  started_at: Timestamp,
+  answered_at: Timestamp.nullable(),
+});
+export type CallInfo = z.infer<typeof CallInfo>;
+/** 통화가 끝난 까닭. ended: 통화한 뒤 끝남, declined: 거절, missed: 아무도 받지 않음(시간 초과), canceled: 건 사람이 받기 전에 끊음 */
+export const CallEndReason = z.enum(['ended', 'declined', 'missed', 'canceled']);
+export type CallEndReason = z.infer<typeof CallEndReason>;
+
 // ── 메시지 ───────────────────────────────────────
 export const MessageKind = z.enum(['user', 'system']);
 export const ClientKind = z.enum(['app', 'cli', 'mcp']);

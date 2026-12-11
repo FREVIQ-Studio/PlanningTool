@@ -8,12 +8,13 @@
 // 인증 전·후 연결 자리를 따로 센다: 인증 전 전체 30·IP당 5·3초, 인증 뒤 전체 200·사용자당 5(넘으면 가장 오래된 것을 닫는다).
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { ClientFrame, LIMITS, PROTOCOL_VERSION, WS_CLOSE, type ResyncReason } from '@folio/messenger-protocol';
+import { ClientFrame, LIMITS, PROTOCOL_VERSION, WS_CLOSE, type CallEndReason, type CallInfo, type ResyncReason } from '@folio/messenger-protocol';
 import type { AppContext, EventSink } from '../context';
 import { authenticate, epoch, reverifyDeadline } from '../auth/sessions';
 import { ApiError } from '../util/errors';
 import { canReceive, frameOf, type EventRow } from '../services/events';
 import { voiceRooms } from '../services/voice';
+import { liveCalls } from '../services/calls';
 import { acceptKey, WsConn } from './wsframe';
 
 export const WS_LIMITS = {
@@ -203,6 +204,7 @@ export class Hub implements EventSink {
     if (conn.state === 'replaying') conn.state = 'live';
     this.sendPresenceSnapshot(conn);
     this.sendVoiceSnapshot(conn);
+    this.sendCallSnapshot(conn);
   }
 
   private maxEventId(): number {
@@ -308,6 +310,26 @@ export class Hub implements EventSink {
     for (const [ch, users] of voiceRooms(this.ctx.db)) {
       const can = this.voiceAudience(ch);
       if (can?.(conn.userId)) this.send(conn, JSON.stringify({ t: 'voice.state', ch, d: { channel_id: ch, user_ids: users } }));
+    }
+  }
+
+  // ── DM 통화 (0.7.1): 그 DM 구성원에게. 앱 연결만(CLI·MCP는 통화하지 않는다) ──
+
+  private members(channelId: number): Set<string> {
+    return new Set(this.ctx.db.all<{ user_id: string }>('select user_id from channel_members where channel_id = ?', channelId).map((r) => r.user_id));
+  }
+
+  callState(channelId: number, call: CallInfo | null, reason: CallEndReason | null): void {
+    const members = this.members(channelId);
+    const frame = JSON.stringify({ t: 'call.state', ch: channelId, d: { channel_id: channelId, call, reason } });
+    for (const c of this.conns) if (c.state === 'live' && c.kind === 'app' && c.userId && members.has(c.userId)) this.send(c, frame);
+  }
+
+  private sendCallSnapshot(conn: Conn): void {
+    if (!conn.userId || conn.kind !== 'app') return;
+    for (const call of liveCalls(this.ctx.db)) {
+      if (!this.members(call.channel_id).has(conn.userId)) continue;
+      this.send(conn, JSON.stringify({ t: 'call.state', ch: call.channel_id, d: { channel_id: call.channel_id, call, reason: null } }));
     }
   }
 

@@ -12,6 +12,7 @@ import { badgeCount, emptyData, type ChatData } from './store';
 import { chat, errorText } from './transport';
 import { setActiveController } from './session';
 import { dueUnmutes, readChatNotify, setMuteUntil, useChatNotify } from './notifyPrefs';
+import { CallHost } from './CallHost';
 
 const Ctx = createContext<ChatController | null>(null);
 
@@ -116,7 +117,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener('online', poke); window.removeEventListener('focus', poke); };
   }, [ctl]);
 
-  return <Ctx.Provider value={ctl}>{children}</Ctx.Provider>;
+  // DM 통화·통화 창(0.7.1): 어느 화면에 있어도 전화를 받는다
+  return <Ctx.Provider value={ctl}>{children}{ctl && <CallHost ctl={ctl} />}</Ctx.Provider>;
 }
 
 export function useChatController(): ChatController | null {

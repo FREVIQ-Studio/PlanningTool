@@ -10,6 +10,7 @@ import * as ch from '../services/channels';
 import * as msg from '../services/messages';
 import { search } from '../services/search';
 import { joinVoice } from '../services/voice';
+import { answerCall, declineCall, endCall, startCall } from '../services/calls';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
 import { E } from '../util/errors';
@@ -270,6 +271,11 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     replay: (_c, ref) => ({ channel_ids: JSON.parse(ref) as number[] }),
   },
   voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
+  // DM 통화(0.7.1): 신호만, 상태는 메모리. 판정은 services/calls.ts(DM 구성원, 사람만)
+  callStart: { policy: 'channel.member', kind: 'read', run: (c) => startCall(c.ctx, c.actor, P(c, 'channel_id')) },
+  callAnswer: { policy: 'channel.member', kind: 'read', run: (c) => answerCall(c.ctx, c.actor, P(c, 'channel_id')) },
+  callDecline: { policy: 'channel.member', kind: 'read', run: (c) => declineCall(c.ctx, c.actor, P(c, 'channel_id')) },
+  callEnd: { policy: 'channel.member', kind: 'read', run: (c) => endCall(c.ctx, c.actor, P(c, 'channel_id')) },
   markRead: {
     policy: 'channel.member',
     kind: 'write',

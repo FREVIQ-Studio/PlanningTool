@@ -14,6 +14,8 @@ pub const SOUNDS: &[(&str, &[u8])] = &[
     ("bell", include_bytes!("../sounds/bell.wav")),
     ("marimba", include_bytes!("../sounds/marimba.wav")),
     ("knock", include_bytes!("../sounds/knock.wav")),
+    // 통화 벨(0.7.1). 알림 소리 선택지에는 없다(app/src/notify/soundPrefs.ts)
+    ("ring", include_bytes!("../sounds/ring.wav")),
 ];
 
 const HEADER: usize = 44;

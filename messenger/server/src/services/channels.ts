@@ -1,5 +1,5 @@
 // 채널·구성원·읽음 (설계 6.2, 6.3, 5.6, 9.1)
-import { LIMITS, type ChannelView, type MyChannelPrefsRequest } from '@folio/messenger-protocol';
+import { LIMITS, type ChannelMode, type ChannelView, type MyChannelPrefsRequest } from '@folio/messenger-protocol';
 import type { z } from 'zod';
 import type { Actor, AppContext } from '../context';
 import { authorize, channelFor, readableChannelFor } from '../authz';
@@ -73,7 +73,7 @@ export function getChannel(ctx: AppContext, actor: Actor, id: number): ChannelVi
   return channelViewFor(ctx.db, a.channel, actor.id);
 }
 
-export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[] }): { id: number } {
+export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[]; mode?: ChannelMode }): { id: number } {
   authorize(actor, 'channel.create');
   const { db } = ctx;
   const name = body.name.normalize('NFC').trim();
@@ -83,8 +83,8 @@ export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'publ
   const others = activeUsers(ctx, body.member_ids.filter((u) => u.toLowerCase() !== actor.id), 'validation');
   const now = ctx.clock.now();
   const id = db.run(
-    'insert into channels (kind, name, name_key, topic, created_by, created_at) values (?, ?, ?, ?, ?, ?)',
-    body.kind, name, nameKey(name), body.topic, actor.id, now,
+    'insert into channels (kind, name, name_key, topic, created_by, created_at, mode) values (?, ?, ?, ?, ?, ?, ?)',
+    body.kind, name, nameKey(name), body.topic, actor.id, now, body.mode ?? 'chat',
   ).lastInsertRowid;
   const c = channelRow(ctx, id);
   // AI는 채널 소유자가 될 수 없다(설계 10.3)

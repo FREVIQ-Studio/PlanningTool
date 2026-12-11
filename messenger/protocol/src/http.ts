@@ -16,7 +16,7 @@ import {
   ChannelId, Epoch, EventId, FileId, MessageId, PageCursor, Seq, SessionId, Timestamp, UserId,
 } from './ids';
 import {
-  ChannelKind, ChannelMember, ChannelName, ChannelView, ClientKind, Emoji, FileMeta, LIMITS,
+  ChannelKind, ChannelMember, ChannelMode, ChannelName, ChannelView, ClientKind, Emoji, FileMeta, LIMITS,
   Message, MyMembership, NotificationItem, NotificationPrefs, NotifyLevel, SessionInfo, User,
 } from './models';
 
@@ -28,6 +28,14 @@ const Dup = { duplicate: z.boolean() };
 const Limit = z.coerce.number().int().min(1).max(LIMITS.pageLimitMax).default(LIMITS.pageLimitDefault);
 const QBool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
 const QInt = (s: z.ZodNumber) => z.coerce.number().pipe(s);
+
+/** 포스트형 채널 글 제목: 앞뒤 공백 없이 1~100자, 제어 문자 없음 */
+const PostTitle = z
+  .string()
+  .trim()
+  .min(1)
+  .max(LIMITS.postTitleMax)
+  .refine((s) => !/[\u0000-\u001f\u007f]/.test(s), { message: '제어 문자는 쓸 수 없습니다.' });
 
 export const ChannelParams = z.object({ channel_id: QInt(ChannelId) });
 export const MessageParams = z.object({ message_id: QInt(MessageId) });
@@ -124,6 +132,8 @@ export const ChannelCreateRequest = z.object({
   topic: z.string().max(LIMITS.channelTopicMax).default(''),
   /** 처음 함께 넣을 사람(비공개 채널 초대) */
   member_ids: z.array(UserId).max(100).default([]),
+  /** 채널 종류. 만든 뒤 바꾸지 않는다 */
+  mode: ChannelMode.default('chat'),
 });
 export const ChannelResponse = z.object({ channel: ChannelView, ...Dup });
 
@@ -172,12 +182,18 @@ export const MessageSendRequest = z.object({
   thread_root_id: MessageId.nullable().default(null),
   /** 올린 사람이 본인이고 아직 붙지 않은 ready 파일만 */
   file_ids: z.array(FileId).max(LIMITS.filesPerMessageMax).default([]),
+  /** 포스트형 채널의 새 글에만(필수). 그 밖에는 null */
+  title: PostTitle.nullable().default(null),
 }).refine((v) => v.body.trim().length > 0 || v.file_ids.length > 0, { message: '본문이나 파일이 있어야 합니다.' });
 /** client_msg_id = x-pt-request-id. 따로 보내지 않는다 */
 export const MessageResponse = z.object({ message: Message, ...Dup });
 
 export const MessageGetResponse = z.object({ message: Message });
-export const MessageEditRequest = z.object({ body: z.string().min(1).max(LIMITS.messageBodyMax) });
+export const MessageEditRequest = z.object({
+  body: z.string().min(1).max(LIMITS.messageBodyMax),
+  /** 포스트형 채널 글의 제목을 함께 바꿀 때만 */
+  title: PostTitle.optional(),
+});
 export const MessageDeleteResponse = z.object({
   id: MessageId,
   channel_id: ChannelId,

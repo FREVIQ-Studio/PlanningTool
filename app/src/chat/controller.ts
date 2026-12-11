@@ -1,6 +1,6 @@
 // 메신저 연결·세션·동작 (설계 5.3~5.5, 7.5~7.7, 8.1).
 // React 밖에 두어 시험할 수 있게 한다. 화면은 ChatProvider로 하나를 만들어 쓴다.
-import type { ChannelView, Message, NotificationItem, ServerEvent } from './protocol';
+import type { ChannelMode, ChannelView, Message, NotificationItem, ServerEvent } from './protocol';
 import {
   applyEphemeral, applyEvent, applyMessage, applyPage, applyReplies, applySync, ChatStore, setRead,
   type Ephemeral, type Pending, type SyncData,
@@ -178,8 +178,8 @@ export class ChatController {
 
   // ── 쓰기 ────────────────────────────────────────
   /** 보내기: "보내는 중"으로 먼저 보이고 응답·이벤트의 client_msg_id로 맞춘다. 실패하면 같은 요청 ID로 다시 보낸다 */
-  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = []): Promise<void> {
-    const p: Pending = { requestId: newRequestId(), channelId, threadRootId, body, files, createdAt: new Date().toISOString(), state: 'sending' };
+  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = [], title: string | null = null): Promise<void> {
+    const p: Pending = { requestId: newRequestId(), channelId, threadRootId, body, files, title, createdAt: new Date().toISOString(), state: 'sending' };
     this.store.update((d) => ({ ...d, pending: [...d.pending, p] }));
     await this.deliver(p.requestId);
   }
@@ -199,7 +199,7 @@ export class ChatController {
     try {
       const r = await this.t.request('messageSend', {
         params: { channel_id: p.channelId },
-        body: { body: p.body, thread_root_id: p.threadRootId, file_ids: p.files.map((f) => f.id) },
+        body: { body: p.body, thread_root_id: p.threadRootId, file_ids: p.files.map((f) => f.id), ...(p.title ? { title: p.title } : {}) },
         requestId: p.requestId,
       });
       this.store.update((d) => applyMessage({ ...d, pending: d.pending.filter((x) => x.requestId !== requestId) }, r.message));
@@ -220,8 +220,8 @@ export class ChatController {
     })();
   }
 
-  async edit(messageId: number, body: string): Promise<void> {
-    const r = await this.t.request('messageEdit', { params: { message_id: messageId }, body: { body } });
+  async edit(messageId: number, body: string, title?: string): Promise<void> {
+    const r = await this.t.request('messageEdit', { params: { message_id: messageId }, body: title === undefined ? { body } : { body, title } });
     this.store.update((d) => applyMessage(d, r.message));
   }
 
@@ -276,8 +276,8 @@ export class ChatController {
     const me = this.store.get().me?.id ?? '';
     this.store.update((d) => applyEvent(d, { id: 1, t: 'member.left', ch: channelId, ts: new Date().toISOString(), d: { channel_id: channelId, user_id: me, reason: 'left' } }));
   }
-  async create(kind: 'public' | 'private', name: string, topic: string, memberIds: string[]): Promise<ChannelView> {
-    const r = await this.t.request('channelCreate', { body: { kind, name, topic, member_ids: memberIds } });
+  async create(kind: 'public' | 'private', name: string, topic: string, memberIds: string[], mode: ChannelMode = 'chat'): Promise<ChannelView> {
+    const r = await this.t.request('channelCreate', { body: { kind, name, topic, member_ids: memberIds, mode } });
     this.putChannel(r.channel);
     return r.channel;
   }

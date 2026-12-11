@@ -11,6 +11,8 @@ import { fmtDateTime } from '../lib/format';
 import { useChatController, useChatData, useMessengerEnabled } from './ChatProvider';
 import { ChannelPanel } from './ChannelPanel';
 import { Conversation, ThreadPanel } from './Conversation';
+import { ForumView } from './ForumView';
+import { VoiceRoom } from './VoiceRoom';
 import { ChatText } from './ChatText';
 import { authorName } from './MessageRow';
 import type { ChatController } from './controller';
@@ -115,10 +117,14 @@ export function ChatPage({ mode }: { mode: Mode }) {
     center = <div className="chat-empty">{data.synced ? <>이 채널을 볼 수 없습니다. 들어가지 않은 채널이거나 없어진 채널입니다.
       <Button onClick={() => nav('/chat')}>메신저 처음으로</Button></> : '연결하는 중…'}</div>;
   } else {
-    center = <Conversation key={channel.id} ctl={ctl} data={data} channel={channel} focusId={focusId} threadId={threadId}
-      onOpenThread={openThread} readOnly={readOnly} />;
+    center = channel.mode === 'forum'
+      ? <ForumView key={channel.id} ctl={ctl} data={data} channel={channel} threadId={threadId} onOpenThread={openThread} readOnly={readOnly} />
+      : channel.mode === 'voice'
+        ? <VoiceRoom key={channel.id} ctl={ctl} data={data} channel={channel} />
+        : <Conversation key={channel.id} ctl={ctl} data={data} channel={channel} focusId={focusId} threadId={threadId}
+          onOpenThread={openThread} readOnly={readOnly} />;
   }
-  const side = threadId && mode === 'channel'
+  const side = threadId && mode === 'channel' && channel?.mode !== 'voice'
     ? <ThreadPanel key={threadId} ctl={ctl} data={data} rootId={threadId} channel={channel} onClose={closeThread} readOnly={readOnly} />
     : null;
   return <ChatShell ctl={ctl} data={data} uid={uid} canCreate={canCreate} side={side}>{center}</ChatShell>;

@@ -39,7 +39,7 @@ export async function shrinkImage(file: Blob & { name?: string }): Promise<{ blo
 
 export const BROADCAST: Mentionable[] = [{ id: 'channel', display_name: '채널' }, { id: 'here', display_name: '여기' }];
 
-export function ChatComposer({ ctl, channelId, threadRootId, members, placeholder, disabled, label }: {
+export function ChatComposer({ ctl, channelId, threadRootId, members, placeholder, disabled, label, postTitle, onSent }: {
   ctl: ChatController;
   channelId: number;
   threadRootId: number | null;
@@ -47,6 +47,9 @@ export function ChatComposer({ ctl, channelId, threadRootId, members, placeholde
   placeholder: string;
   label: string;
   disabled?: string | null;
+  /** 포스트형 채널의 새 글: 제목이 있어야 보낸다 */
+  postTitle?: string;
+  onSent?: () => void;
 }) {
   const toast = useToast();
   const draftKey = `${channelId}:${threadRootId ?? ''}`;
@@ -122,7 +125,10 @@ export function ChatComposer({ ctl, channelId, threadRootId, members, placeholde
     const body = encodeBroadcast(encodeMentions(text.trim(), mentionables, picked));
     if (!body && !ready.length) return;
     if (body.length > 8000) { toast('메시지는 8,000자까지입니다. 더 긴 글은 파일로 올리세요.', 'err'); return; }
-    void ctl.send(channelId, body, threadRootId, ready);
+    const title = postTitle?.normalize('NFC').trim() ?? '';
+    if (postTitle !== undefined && !title) { toast('글 제목을 넣으세요.', 'err'); return; }
+    void ctl.send(channelId, body, threadRootId, ready, postTitle !== undefined ? title : null);
+    onSent?.();
     setText('');
     setPicked({});
     setUploads((l) => l.filter((u) => u.state !== 'ready'));

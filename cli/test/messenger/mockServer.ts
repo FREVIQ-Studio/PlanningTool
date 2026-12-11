@@ -79,6 +79,7 @@ export async function startMockMessenger(o: MockOptions) {
       id: c.id, kind: c.kind, name: c.name, topic: c.topic, created_by: c.created_by, created_at: c.created_at, archived_at: c.archived_at,
       is_default: c.is_default, last_seq: c.last_seq, member_count: c.members.size,
       dm_user_ids: c.kind === 'dm' || c.kind === 'group_dm' ? [...c.members.keys()].sort() : [],
+      mode: 'chat', voice_user_ids: [],
       me: m ? { role: m.role, joined_at: m.joined_at, last_read_seq: m.last_read_seq, notify_level: 'all', muted: false, starred: false, unread_count: u.unread, mention_count: u.mention } : null,
     };
   };
@@ -98,6 +99,7 @@ export async function startMockMessenger(o: MockOptions) {
       mentions: x.deleted_at ? [] : mentionsOf(x, c),
       files: x.deleted_at ? [] : x.file_ids.map((id) => st.files.get(id)!.meta),
       reactions: [...x.reactions].filter(([, s]) => s.size).map(([emoji, s]) => ({ emoji, count: s.size, user_ids: [...s].sort() })),
+      title: null,
     };
   };
 

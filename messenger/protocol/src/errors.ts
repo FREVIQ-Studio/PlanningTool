@@ -39,6 +39,10 @@ export const ERROR_REASONS = [
   'file_not_attachable', // 남의 파일·이미 붙은 파일·ready 아님(설계 6.2 조건 3)
   'channel_archived',
   'dm_target_invalid',
+  'channel_is_voice', // 음성 채널에는 메시지를 쓸 수 없다(0.7.0)
+  'post_title_required', // 포스트형 채널의 새 글에는 제목이 필요하다
+  'post_title_too_long', // 제목 100자 초과
+  'title_not_allowed', // 포스트형 채널의 글이 아닌데 제목을 줬다
   // 401 인증
   'session_missing',
   'session_expired',

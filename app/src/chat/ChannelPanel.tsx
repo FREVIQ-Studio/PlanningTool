@@ -2,7 +2,7 @@
 // 0.6.2: 위쪽 종 단추로 메신저 알림 전체 켜기·끄기, 채널·DM 오른쪽 클릭 메뉴(ChannelMenu).
 import { useState, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Bell, BellOff, Hash, Lock, MessageSquareText, Plus, Search, Star } from 'lucide-react';
+import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Plus, Search, Star, Volume2 } from 'lucide-react';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, type ChatData } from './store';
@@ -33,7 +33,8 @@ function Item({ c, title, online, onMenu }: { c: ChannelView; title: string; onl
   return <NavLink to={`/chat/c/${c.id}`} className={`chat-ch${unread ? ' chat-ch-unread' : ''}${c.me?.muted ? ' chat-ch-muted' : ''}`}
     onContextMenu={(e) => onMenu(c, e)} aria-haspopup="menu">
     <span className="chat-ch-icon" aria-hidden="true">
-      {isDm ? <span className={`chat-presence${online ? ' on' : ''}`} /> : c.kind === 'private' ? <Lock size={14} /> : <Hash size={14} />}
+      {isDm ? <span className={`chat-presence${online ? ' on' : ''}`} /> : c.mode === 'voice' ? <Volume2 size={14} /> : c.mode === 'forum' ? <LayoutList size={14} />
+        : c.kind === 'private' ? <Lock size={14} /> : <Hash size={14} />}
     </span>
     <span className="chat-ch-name">{title}</span>
     {badge > 0 && <span className="chat-ch-badge" aria-label={`${isDm ? '안 읽은 메시지' : '멘션'} ${badge}개`}>{badge > 99 ? '99+' : badge}</span>}

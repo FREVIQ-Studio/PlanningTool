@@ -262,7 +262,10 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string)
     let snap = latestLocalSnapshot(cfg);
     if (!snap || now - snap.createdAt > SNAPSHOT_FRESH_MS) {
       if (!existsSync(cfg.paths.db)) throw new BackupError('DB 파일이 없습니다.');
-      work = mkdtempSync(join(tmpdir(), 'fm-backup-'));
+      // 시스템 임시 폴더가 아니라 <data>\backups\staging(설치가 만들고 백업 계정만 쓴다)에 뜬다. 가상 서비스 계정의 첫 실행에는
+      // 프로필이 없어 os.tmpdir()이 C:\Users\Default\…\Temp를 가리키고 쓰기가 거부된다(실제 설치 시험에서 발견)
+      mkdirSync(cfg.paths.backupStaging, { recursive: true });
+      work = mkdtempSync(join(cfg.paths.backupStaging, 'fm-backup-'));
       const live = new Db(cfg.paths.db);
       try {
         const info = await snapshot(live, work, now);

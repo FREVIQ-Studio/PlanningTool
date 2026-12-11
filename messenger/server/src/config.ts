@@ -78,6 +78,7 @@ export interface ResolvedConfig extends Config {
     backupsLocal: string;
     backupLock: string;
     lastBackup: string;
+    backupStaging: string;
     logs: string;
     instanceLock: string;
     /** 설치 스크립트가 "지금 백업" 요청으로 두는 파일 */
@@ -105,6 +106,8 @@ export function resolvePaths(cfg: Config, baseDir = process.cwd()): ResolvedConf
     /** 백업 서비스가 매일 백업 동안 두는 잠금. 있으면 야간 파일 정리를 하지 않는다(설계 12.5 1단계) */
     backupLock: join(data, 'backups', 'backup.lock'),
     lastBackup: join(data, 'backups', 'last_backup.json'),
+    /** 백업 서비스의 작업 폴더(스냅샷 사본). 설치가 만들고 메신저 계정은 읽지 못한다 */
+    backupStaging: join(data, 'backups', 'staging'),
     logs,
     instanceLock: join(data, 'messenger.lock'),
     runNow: join(data, 'backups', 'run-now.json'),

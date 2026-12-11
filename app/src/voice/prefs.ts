@@ -1,0 +1,177 @@
+// 음성 설정(이 PC에만 저장) (0.7.x 음성 고도화).
+// - 장치, 입력·출력 음량, 입력 감도, 노이즈 억제·에코 제거, 말하기 방식(음성 감지·푸시투톡), 입장·퇴장 소리.
+// - 사람별 음량(0~200%)과 사람별 음소거. 다른 사람에게는 영향이 없다.
+// - React 밖에서도 읽고(음성 연결, 마이크 처리) React 안에서는 useVoicePrefs로 구독한다.
+// - 음성 채널(chat/voice.ts)과 DM 통화가 함께 쓴다.
+import { useSyncExternalStore } from 'react';
+
+export type TalkMode = 'voice' | 'ptt';
+
+export interface VoicePrefs {
+  /** 마이크 장치(빈 값 = Windows 기본) */
+  inputDeviceId: string;
+  /** 스피커 장치(빈 값 = Windows 기본) */
+  outputDeviceId: string;
+  /** 입력 음량 % (0~200) */
+  inputVolume: number;
+  /** 출력 음량 % (0~200) */
+  outputVolume: number;
+  /** 입력 감도 자동 */
+  sensitivityAuto: boolean;
+  /** 수동 감도 문턱(dB, -100~0). 이보다 작은 소리는 보내지 않는다 */
+  sensitivityDb: number;
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  autoGainControl: boolean;
+  talkMode: TalkMode;
+  /** 푸시투톡 키(전역 단축키 표기, 예: "F8", "Ctrl+Space"). null이면 정하지 않음 */
+  pttKey: string | null;
+  /** 키를 뗀 뒤 마이크를 닫기까지(ms) */
+  pttReleaseMs: number;
+  /** 입장·퇴장·음소거 소리 */
+  sounds: boolean;
+}
+
+export interface UserVolume {
+  /** % (0~200) */
+  volume: number;
+  muted: boolean;
+}
+
+export const DEFAULT_PREFS: VoicePrefs = {
+  inputDeviceId: '',
+  outputDeviceId: '',
+  inputVolume: 100,
+  outputVolume: 100,
+  sensitivityAuto: true,
+  sensitivityDb: -50,
+  noiseSuppression: true,
+  echoCancellation: true,
+  autoGainControl: true,
+  talkMode: 'voice',
+  pttKey: null,
+  pttReleaseMs: 200,
+  sounds: true,
+};
+
+export const DEFAULT_USER_VOLUME: UserVolume = { volume: 100, muted: false };
+
+export const PREFS_KEY = 'folio.voice.prefs';
+export const USERS_KEY = 'folio.voice.users';
+
+const clamp = (n: unknown, lo: number, hi: number, d: number) =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+const str = (v: unknown, d: string, max = 256) => (typeof v === 'string' && v.length <= max ? v : d);
+
+/** 저장된 값을 믿지 않고 고친다(옛 판, 손으로 고친 값) */
+export function normalizePrefs(raw: unknown): VoicePrefs {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_PREFS;
+  return {
+    inputDeviceId: str(o.inputDeviceId, d.inputDeviceId),
+    outputDeviceId: str(o.outputDeviceId, d.outputDeviceId),
+    inputVolume: Math.round(clamp(o.inputVolume, 0, 200, d.inputVolume)),
+    outputVolume: Math.round(clamp(o.outputVolume, 0, 200, d.outputVolume)),
+    sensitivityAuto: bool(o.sensitivityAuto, d.sensitivityAuto),
+    sensitivityDb: Math.round(clamp(o.sensitivityDb, -100, 0, d.sensitivityDb)),
+    noiseSuppression: bool(o.noiseSuppression, d.noiseSuppression),
+    echoCancellation: bool(o.echoCancellation, d.echoCancellation),
+    autoGainControl: bool(o.autoGainControl, d.autoGainControl),
+    talkMode: o.talkMode === 'ptt' ? 'ptt' : 'voice',
+    pttKey: typeof o.pttKey === 'string' && o.pttKey.trim() && o.pttKey.length <= 40 ? o.pttKey : null,
+    pttReleaseMs: Math.round(clamp(o.pttReleaseMs, 0, 2000, d.pttReleaseMs)),
+    sounds: bool(o.sounds, d.sounds),
+  };
+}
+
+function normalizeUsers(raw: unknown): Record<string, UserVolume> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, UserVolume> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k || k.length > 64 || !v || typeof v !== 'object') continue;
+    const o = v as Record<string, unknown>;
+    out[k] = { volume: Math.round(clamp(o.volume, 0, 200, 100)), muted: bool(o.muted, false) };
+  }
+  return out;
+}
+
+function load<T>(key: string, fix: (v: unknown) => T): T {
+  try {
+    return fix(JSON.parse(localStorage.getItem(key) ?? 'null'));
+  } catch {
+    return fix(null);
+  }
+}
+
+let prefs: VoicePrefs | null = null;
+let users: Record<string, UserVolume> | null = null;
+const listeners = new Set<() => void>();
+const emit = () => { for (const l of listeners) l(); };
+
+export function subscribeVoicePrefs(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+export function getVoicePrefs(): VoicePrefs {
+  return (prefs ??= load(PREFS_KEY, normalizePrefs));
+}
+
+export function setVoicePrefs(patch: Partial<VoicePrefs>): void {
+  prefs = normalizePrefs({ ...getVoicePrefs(), ...patch });
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* 이번 실행만 */ }
+  emit();
+}
+
+export function getUserVolumes(): Record<string, UserVolume> {
+  return (users ??= load(USERS_KEY, normalizeUsers));
+}
+
+export function getUserVolume(userId: string): UserVolume {
+  return getUserVolumes()[userId] ?? DEFAULT_USER_VOLUME;
+}
+
+export function setUserVolume(userId: string, patch: Partial<UserVolume>): void {
+  const all = { ...getUserVolumes() };
+  const next = { ...getUserVolume(userId), ...patch };
+  next.volume = Math.round(clamp(next.volume, 0, 200, 100));
+  if (next.volume === 100 && !next.muted) delete all[userId];
+  else all[userId] = next;
+  users = all;
+  try { localStorage.setItem(USERS_KEY, JSON.stringify(all)); } catch { /* 이번 실행만 */ }
+  emit();
+}
+
+/** 시험용: 저장된 값을 다시 읽게 한다 */
+export function resetVoicePrefsCache(): void {
+  prefs = null;
+  users = null;
+}
+
+export function useVoicePrefs(): VoicePrefs {
+  return useSyncExternalStore(subscribeVoicePrefs, getVoicePrefs, getVoicePrefs);
+}
+
+export function useUserVolume(userId: string): UserVolume {
+  return useSyncExternalStore(subscribeVoicePrefs, () => getUserVolume(userId), () => getUserVolume(userId));
+}
+
+/**
+ * 한 사람 소리에 곱할 값(0~4). 헤드셋 끄기, 사람별 음소거, 사람별 음량 × 출력 음량.
+ */
+export function effectiveVolume(p: Pick<VoicePrefs, 'outputVolume'>, u: UserVolume, deafened: boolean): number {
+  if (deafened || u.muted) return 0;
+  return (u.volume / 100) * (p.outputVolume / 100);
+}
+
+/** getUserMedia 제약 */
+export function micConstraints(p: VoicePrefs): MediaTrackConstraints {
+  return {
+    ...(p.inputDeviceId ? { deviceId: { exact: p.inputDeviceId } } : {}),
+    echoCancellation: p.echoCancellation,
+    noiseSuppression: p.noiseSuppression,
+    autoGainControl: p.autoGainControl,
+    channelCount: 1,
+  };
+}

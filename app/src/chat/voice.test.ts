@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import { VoiceClient, voiceErrorText, type RoomLike } from './voice';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { VoiceClient, tokenAllowsScreenShare, voiceErrorText, type RoomLike } from './voice';
+import { resetVoicePrefsCache, setUserVolume, setVoicePrefs } from '../voice/prefs';
 
 function fakeRoom(opts: { fail?: Error } = {}) {
   const calls: string[] = [];
@@ -90,5 +91,119 @@ describe('voice client', () => {
   it('maps server reasons', () => {
     expect(voiceErrorText({ kind: 'http', status: 503, message: 'x', details: { reason: 'voice_unavailable' } })).toContain('음성 기능');
     expect(voiceErrorText(new Error('NotAllowedError: Permission denied'))).toContain('마이크');
+  });
+});
+
+function jwt(video: Record<string, unknown>): string {
+  const b = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${b({ alg: 'HS256' })}.${b({ sub: 'me', video })}.sig`;
+}
+
+function richRoom() {
+  const base = fakeRoom();
+  const extra: string[] = [];
+  let resolve: ((id: string) => number) | null = null;
+  const room: RoomLike = {
+    ...base.room,
+    setVolumes: (fn) => { resolve = fn; extra.push('volumes'); },
+    setOutputDevice: vi.fn(async (id: string) => { extra.push(`device ${id}`); }),
+    setTalk: (open) => { extra.push(`talk ${open}`); },
+    setScreenShare: vi.fn(async (on: boolean) => { extra.push(`screen ${on}`); }),
+  };
+  return { room, calls: base.calls, extra, fire: base.fire, vol: (id: string) => resolve!(id) };
+}
+
+describe('voice client 0.7.x', () => {
+  beforeEach(() => { localStorage.clear(); resetVoicePrefsCache(); });
+
+  function rich(token: string) {
+    const r = richRoom();
+    const sounds: string[] = [];
+    let held: ((h: boolean) => void) | null = null;
+    const v = new VoiceClient({
+      relay: async () => ({ ws_base: 'ws://x' }),
+      join: async () => ({ token }),
+      createRoom: async () => r.room,
+      sound: (k) => sounds.push(k),
+      ptt: (onHeld) => { held = onHeld; return () => { held = null; }; },
+    });
+    return { v, r, sounds, press: (h: boolean) => held?.(h), hasPtt: () => held !== null };
+  }
+
+  it('applies per-user volume, output volume and deafen', async () => {
+    setUserVolume('u2', { volume: 150 });
+    setUserVolume('u3', { muted: true });
+    setVoicePrefs({ outputVolume: 50 });
+    const { v, r } = rich(jwt({ canPublish: true }));
+    await v.join(1);
+    expect(r.vol('u1')).toBeCloseTo(0.5);
+    expect(r.vol('u2')).toBeCloseTo(0.75);
+    expect(r.vol('u3')).toBe(0);
+    await v.toggleDeafen();
+    expect(r.vol('u2')).toBe(0);
+    // 설정을 바꾸면 방에 다시 알린다
+    await v.toggleDeafen();
+    const before = r.extra.filter((x) => x === 'volumes').length;
+    setUserVolume('u2', { volume: 200 });
+    expect(r.extra.filter((x) => x === 'volumes').length).toBeGreaterThan(before);
+    expect(r.vol('u2')).toBeCloseTo(1);
+  });
+
+  it('push-to-talk opens the mic only while the key is held', async () => {
+    setVoicePrefs({ talkMode: 'ptt', pttKey: 'F8', outputDeviceId: 'spk' });
+    const { v, r, press, hasPtt } = rich(jwt({}));
+    await v.join(1);
+    expect(r.extra).toContain('device spk');
+    expect(r.extra).toContain('talk false');
+    press(true);
+    expect(v.get().pttHeld).toBe(true);
+    expect(r.extra.at(-1)).toBe('talk true');
+    press(false);
+    expect(r.extra.at(-1)).toBe('talk false');
+    await v.leave();
+    expect(hasPtt()).toBe(false);
+  });
+
+  it('plays join and leave sounds', async () => {
+    const { v, r, sounds } = rich(jwt({}));
+    await v.join(1);
+    r.fire().participantJoined?.('u2');
+    r.fire().participantLeft?.('u2');
+    await v.toggleMute();
+    await v.leave();
+    expect(sounds).toEqual(['selfJoin', 'join', 'leave', 'mute', 'selfLeave']);
+  });
+
+  it('screen share follows the token and the room', async () => {
+    const old = rich(jwt({ canPublishSources: ['microphone'] }));
+    await old.v.join(1);
+    expect(old.v.get().canScreenShare).toBe(false);
+    await old.v.startScreenShare();
+    expect(old.r.extra).not.toContain('screen true');
+
+    const { v, r } = rich(jwt({ canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'] }));
+    await v.join(2);
+    expect(v.get().canScreenShare).toBe(true);
+    await v.toggleScreenShare();
+    expect(v.get().screenSharing).toBe(true);
+    expect(r.extra).toContain('screen true');
+    r.fire().screenShareEnded?.();
+    expect(v.get().screenSharing).toBe(false);
+    // 고르기 창을 닫으면 오류를 보이지 않는다
+    (r.room.setScreenShare as ReturnType<typeof vi.fn>).mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+    await v.startScreenShare();
+    expect(v.get()).toMatchObject({ screenSharing: false, error: null });
+    const share = { id: 't1', identity: 'u2', local: false, hasAudio: true, attach: () => {}, detach: () => {} };
+    r.fire().screens?.([share]);
+    expect(v.get().screens).toEqual([share]);
+    await v.leave();
+    expect(v.get().screens).toEqual([]);
+  });
+
+  it('reads screen-share permission from the token', () => {
+    expect(tokenAllowsScreenShare(jwt({ canPublish: true }))).toBe(true);
+    expect(tokenAllowsScreenShare(jwt({ canPublishSources: ['microphone'] }))).toBe(false);
+    expect(tokenAllowsScreenShare(jwt({ canPublish: false, canPublishSources: ['screen_share'] }))).toBe(false);
+    expect(tokenAllowsScreenShare('garbage')).toBe(false);
   });
 });

@@ -6,20 +6,20 @@
 
 .th-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--sp-2); }
 .th-card {
-  display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-md);
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit;
 }
-.th-card:hover { border-color: var(--line-strong); }
+.th-card:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface); }
 .th-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .th-card:focus-visible { outline: var(--focus); outline-offset: 2px; }
-.th-mini { display: flex; gap: 4px; height: 58px; padding: 5px; border: 1px solid; border-radius: var(--r-sm); }
+.th-mini { display: flex; width: 100%; box-sizing: border-box; gap: 4px; height: 58px; padding: 5px; border: 1px solid; border-radius: var(--r-sm); }
 .th-mini-side { width: 22%; border-radius: 4px; }
 .th-mini-main { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid; border-radius: 4px; }
 .th-mini-line { height: 4px; width: 80%; border-radius: 2px; }
 .th-mini-line.short { width: 55%; }
 .th-mini-sel { height: 8px; border-radius: 2px; }
 .th-mini-btn { margin-top: auto; height: 8px; width: 40%; border-radius: 3px; }
-.th-card-name { display: flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; min-width: 0; }
+.th-card-name { display: flex; white-space: normal; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; min-width: 0; }
 .th-now { margin-left: auto; font-size: 11px; color: var(--accent-strong); background: var(--selection); padding: 0 6px; border-radius: var(--r-pill); }
 
 .th-edit { margin-top: var(--sp-5); padding-top: var(--sp-4); border-top: 1px solid var(--line); }

@@ -95,9 +95,11 @@ function Invoke-Smoke([string] $Label) {
 function Invoke-Cleanup {
     $s = Get-Date
     $ops = $null
-    foreach ($c in @((Join-Path $Root 'ops\messenger.ps1'), (Join-Path (Get-Layout 'release-1') 'ops\messenger.ps1'))) { if (Test-Path -LiteralPath $c) { $ops = $c; break } }
+    $cands = @((Join-Path $Root 'ops\messenger.ps1'))
+    try { $cands += (Join-Path (Get-Layout 'release-1') 'ops\messenger.ps1') } catch { }
+    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { $ops = $c; break } }
     $cfgFile = Join-Path $Root 'config\config.json'
-    if (Test-Path -LiteralPath $cfgFile) {
+    if ($ops -and (Test-Path -LiteralPath $cfgFile)) {
         $ws = [string]((Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json).workspace)
         $rc = Invoke-Child $ops @('uninstall', '--root', $Root, '--purge', '--confirm', 'UNINSTALL', '--workspace', $ws, '--non-interactive')
         Write-Host "uninstall 종료 코드 $rc"
@@ -122,8 +124,22 @@ function Invoke-Cleanup {
     $left += @($services | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | ForEach-Object { "서비스 $_" })
     $left += @($rules | Where-Object { Get-NetFirewallRule -Name $_ -ErrorAction SilentlyContinue } | ForEach-Object { "방화벽 규칙 $_" })
     $left += @(@($Root, $DataDir, $CloudDir) | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { "폴더 $_" })
-    $left += @($services | ForEach-Object { Join-Path $env:SystemRoot "ServiceProfiles\$_" } | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { "프로필 $_" })
+    # 가상 서비스 계정 프로필은 Windows가 재부팅 전까지 잡고 있어 바로 지우지 못한다(0단계 결과). 지울 수 있으면 지우고, 남으면 경고로 둔다.
+    $profiles = @()
+    foreach ($n in $services) {
+        $sid = $null
+        try { $sid = (New-Object System.Security.Principal.NTAccount("NT SERVICE\$n")).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+        $up = if ($sid) { Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" -ErrorAction SilentlyContinue } else { $null }
+        if ($up -and -not $up.Loaded) { try { $up | Remove-CimInstance -ErrorAction Stop } catch { } }
+        $dir = Join-Path $env:SystemRoot "ServiceProfiles\$n"
+        if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath $dir) { $profiles += $dir }
+    }
     Add-Result '지우기' ($left.Count -eq 0) $(if ($left.Count) { '남은 것: ' + ($left -join ', ') } else { '서비스·방화벽 규칙·폴더 모두 지움' }) $s
+    if ($profiles.Count) {
+        $results.Add([pscustomobject]@{ 단계 = '서비스 계정 프로필'; 결과 = '경고'; 초 = 0; 내용 = "Windows가 잡고 있어 남음($($profiles.Count)개). PC를 다시 시작한 뒤 -CleanupOnly로 지운다. Folio 데이터는 없다" })
+        Write-Host "[경고] 서비스 계정 프로필 $($profiles.Count)개는 PC를 다시 시작한 뒤 -CleanupOnly로 지웁니다." -ForegroundColor Yellow
+    }
 }
 
 try {
@@ -212,7 +228,7 @@ try {
     Write-Host ''
     Write-Host "===== 리허설 결과 (전체 약 $total 분) =====" -ForegroundColor Cyan
     $results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
-    $bad = @($results | Where-Object { $_.결과 -ne 'OK' }).Count
+    $bad = @($results | Where-Object { $_.결과 -eq '실패' }).Count
     $summary = Join-Path $logDir "rehearsal-$stamp.json"
     [System.IO.File]::WriteAllText($summary, (@{ ok = ($bad -eq 0); minutes = $total; results = $results } | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "기록: $log"

@@ -303,10 +303,14 @@ function Invoke-FolioImport {
     $d = Get-FmDataPaths $cfg.data_dir
     $work = Join-Path $P.State "folio-import-$($ctx.Stamp)"
     $imported = $false
+    # 단계별 걸린 시간(다운타임 추정용, 설계 6.3의 5번)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $lap = { param($what) Write-FmInfo ("  ({0}: {1}초)" -f $what, [int]$sw.Elapsed.TotalSeconds); $sw.Restart() }
     try {
         Stop-FmService $script:FmFolioService
         Stop-FmService $script:FmFolioRestService
         Start-FmFolioDb
+        & $lap '서비스 멈춤'
         New-FmDirectory $work
         # 풀어 낸 평문(덤프, 첨부)은 SYSTEM·관리자만 읽는다
         Set-FmAcl ([pscustomobject]@{ Path = $work; Protected = $true; Kind = 'Dir'; Aces = @((New-FmAce $script:SidSystem 'Full'), (New-FmAce $script:SidAdmins 'Full')) })
@@ -314,6 +318,7 @@ function Invoke-FolioImport {
         $r = Invoke-FmExe -Arguments @('folio-import', '--bundle', $bundle, '--recovery', $recovery, '--passphrase-stdin', '--admin-url-file', $P.FolioAdminUrl,
             '--pg-bin', $P.PgBin, '--bootstrap', $P.FolioBootstrap, '--storage-dir', $d.FolioStorage, '--work', $work, '--db', $script:FmFolioDb) -StdinText $pw -Mutating -AllowFailure -TimeoutSec 7200
         $rh = ConvertTo-FmHashtable $r
+        & $lap '풀기·되살리기·점검'
         if ([int](Get-FmValue $rh 'exit_code' 0) -eq 5) {
             $imported = $true
             foreach ($p in @(Get-FmValue $rh 'problems' @()) | Select-Object -First 10) { Write-FmErr "  $p" }
@@ -324,8 +329,11 @@ function Invoke-FolioImport {
         Write-FmOk ("가져왔습니다: 표 {0}개, 행 {1}개, 첨부 {2}개(원본 {3})" -f (Get-FmValue $rh 'tables' '?'), (Get-FmValue $rh 'rows' '?'), (Get-FmValue $rh 'files' '?'), (Get-FmValue $rh 'source_host' '?'))
         # 이 릴리스에 묶음보다 새 마이그레이션이 있으면 맞춘다
         Invoke-FmFolioMigrate | Out-Null
+        & $lap '마이그레이션'
         Set-FmAllAcls $cfg
+        & $lap '폴더 권한'
         Start-FmAllServices
+        & $lap '서비스 시작'
     } catch {
         Write-FmErr ("Folio 데이터 가져오기 실패: " + $_.Exception.Message)
         if ($imported) { Write-FmWarn 'DB에는 넣었지만 점검을 통과하지 못했습니다. 관리자에게 알리고, 다시 하려면 Folio 서버를 지우고 새로 설치하세요.' }
@@ -336,7 +344,9 @@ function Invoke-FolioImport {
         $pw = $null
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
+    $sw.Restart()
     $res = Invoke-FmVerify -Config $cfg -SkipBackupRun
+    & $lap '점검'
     Write-FmResults $res '가져온 뒤 점검' | Out-Null
     if (@($res | Where-Object { $_.Status -eq 'fail' }).Count) { return 1 }
     Write-FmInfo '  다음: Folio 앱 0.8.0으로 로그인·화면을 확인하세요(설계 6.3의 6번).'

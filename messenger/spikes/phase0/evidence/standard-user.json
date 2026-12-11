@@ -1,0 +1,11 @@
+{
+  "list C:\\FolioP0Spike": "denied: UnauthorizedAccessException",
+  "list C:\\FolioP0Spike\\data": "denied: UnauthorizedAccessException",
+  "list C:\\FolioP0Spike\\data\\messenger": "denied: UnauthorizedAccessException",
+  "list C:\\FolioP0Spike\\data\\backups": "denied: UnauthorizedAccessException",
+  "list C:\\FolioP0Spike\\data\\caddy": "denied: UnauthorizedAccessException",
+  "list C:\\FolioP0Spike\\conf": "denied: UnauthorizedAccessException",
+  "read db": "denied: MethodInvocationException",
+  "write data": "denied: UnauthorizedAccessException",
+  "direct 127.0.0.1:18787": 200
+}

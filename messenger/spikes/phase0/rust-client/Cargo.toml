@@ -1,0 +1,17 @@
+[package]
+name = "folio-p0-rust-client"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Throwaway phase 0 spike: rustls client that trusts exactly one pinned root,
+# talks HTTPS and WSS to an IP address without SNI.
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+
+[workspace]

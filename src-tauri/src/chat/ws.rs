@@ -50,7 +50,7 @@ impl Status {
 
 /// 받은 것을 내보내는 곳(앱: Tauri 이벤트, 시험: 모아 두기)
 pub trait Sink: Send + Sync + 'static {
-    /// kind: "sync"(GET /v1/sync 응답) · "event"(번호 있는 이벤트) · "ephemeral"(typing·presence·notice)
+    /// kind: "sync"(GET /v1/sync 응답) · "event"(번호 있는 이벤트) · "ephemeral"(typing·presence·notice·voice.state)
     fn frame(&self, kind: &'static str, data: Value);
     fn status(&self, status: Status);
     /// notification 이벤트의 item. 토스트를 띄울지는 받는 쪽이 정한다
@@ -308,7 +308,7 @@ async fn session(
                             return Outcome::Failed(e);
                         }
                     }
-                    "typing" | "presence.changed" | "server.notice" => sink.frame("ephemeral", v),
+                    "typing" | "presence.changed" | "server.notice" | "voice.state" => sink.frame("ephemeral", v),
                     _ => {
                         let Some(id) = v.get("id").and_then(|x| x.as_u64()) else { continue };
                         let Some((_, last)) = cursor.as_mut() else { continue };

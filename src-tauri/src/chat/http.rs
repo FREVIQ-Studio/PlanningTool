@@ -275,6 +275,11 @@ impl Transport {
         self.tls.clone()
     }
 
+    /// 첫 주소(공인 주소). 인증서 이름과 Host는 늘 이 주소다
+    pub fn primary(&self) -> &Url {
+        &self.primary
+    }
+
     pub fn user_agent(&self) -> &str {
         &self.user_agent
     }

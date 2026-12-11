@@ -10,6 +10,7 @@ import { BrowseDialog, CreateChannelDialog, DmDialog } from './ChatDialogs';
 import type { ConnStatus } from './transport';
 import { ChannelMenu, ChannelSettingsDialog } from './ChannelMenu';
 import { setChatNotify, useChatNotify } from './notifyPrefs';
+import { VoiceBar, VoicePeople } from './VoiceRoom';
 
 const STATUS_TEXT: Record<string, string> = {
   idle: '연결 전', connecting: '연결 중…', syncing: '맞추는 중…', live: '연결됨', reconnecting: '다시 연결하는 중…',
@@ -84,7 +85,9 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       <h3 className="chat-panel-h">채널
         {canCreate && <button type="button" className="v055-tool" aria-label="채널 만들기" title="채널 만들기" onClick={() => setDialog('create')}><Plus size={14} /></button>}
       </h3>
-      {chans.map((c) => <Item key={c.id} c={c} title={title(c)} onMenu={openMenu} />)}
+      {chans.map((c) => c.mode === 'voice'
+        ? <div key={c.id}><Item c={c} title={title(c)} onMenu={openMenu} /><VoicePeople ctl={ctl} data={data} channel={c} /></div>
+        : <Item key={c.id} c={c} title={title(c)} onMenu={openMenu} />)}
       <button type="button" className="chat-ch chat-ch-more" onClick={() => setDialog('browse')}>채널 찾아보기</button>
     </section>
     <section>
@@ -93,6 +96,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       </h3>
       {dms.map((c) => <Item key={c.id} c={c} title={title(c)} online={dmOnline(c)} onMenu={openMenu} />)}
     </section>
+    <VoiceBar ctl={ctl} data={data} />
     <div className={`chat-conn chat-conn-${data.status.state}`} role="status" title={data.status.detail ?? ''}>
       <span className="chat-conn-dot" />{statusText(data.status)}
     </div>

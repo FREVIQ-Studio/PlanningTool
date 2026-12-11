@@ -208,3 +208,4 @@
 .chat-voicebar-info strong { color: var(--ok); font-size: 12px; }
 .chat-voicebar-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .chat-voicebar .on { color: var(--danger); }
+.chat-voice-error { color: var(--danger); text-align: center; max-width: 420px; }

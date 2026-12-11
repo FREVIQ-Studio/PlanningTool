@@ -24,6 +24,7 @@
 | `app/src/lib/{types,events}.ts` | 공통 계약 뒤 레인 구역에 추가 |
 | `cli/`, `scripts/lite/postgrest-lite.mjs`, `scripts/cli-link.mjs`, `supabase/functions/cli-login-link/`, `app/src/v050/` | AI CLI (`docs/DESIGN-ai-cli.md`, 에이전트 규칙 `cli/AGENTS.md`) |
 | `supabase/migrations/20261213000001`~`…099`, `supabase/tests/50`~`59` | AI CLI |
+| `messenger/folio/`, `supabase/migrations/20261216000001`~`…099`, `supabase/tests/70`~`79` | Folio 서버 (`docs/design/folio-server-design.md`) |
 
 레인은 공통 파일을 직접 수정하기 전에 공통 담당과 슬롯을 조율한다. CSS는 화면 근처 또는 `styles/laneA/`, `styles/laneB/`에 두고 레인 접두어를 쓴다. DB 훅 교체와 머지 순서는 설계 9.4와 13.1을 따른다.
 

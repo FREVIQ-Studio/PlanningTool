@@ -89,9 +89,7 @@ export function DesktopNotificationSettings() {
   const prefs = useDesktopPrefs(profile?.id);
   const qc = useQueryClient();
   const run = useRun();
-  const [autostart, setAuto] = useState<boolean | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
-  useEffect(() => { void getAutostart().then(setAuto); }, []);
 
   const save = async (next: DesktopPrefs) => {
     qc.setQueryData(['desktop-prefs', profile?.id], next);
@@ -122,14 +120,6 @@ export function DesktopNotificationSettings() {
       <StyleSettings uid={profile?.id} me={profile?.display_name} />
       <h4 className="fn-sub">알림 소리 <small className="muted">이 PC·이 사용자</small></h4>
       <SoundSettings uid={profile?.id} />
-      <label className="v3-check">
-        <input type="checkbox" checked={!!autostart} disabled={autostart === null}
-          onChange={async (e) => {
-            const on = e.target.checked;
-            await run(async () => { await setAutostart(on); setAuto(await getAutostart()); }, on ? '이 PC에서 Windows 시작 시 자동 실행합니다.' : '자동 실행을 껐습니다.');
-          }} />
-        <span>Windows 시작 시 자동 실행 <small className="muted">이 PC에만 적용, 트레이로 시작</small></span>
-      </label>
       <div className="row gap wrap">
         <Button onClick={async () => {
           setTestResult(null);
@@ -147,4 +137,20 @@ export function DesktopNotificationSettings() {
       {!p.enabled && <p className="small muted">위의 "알림 창으로도 받기"가 꺼져 있으면 새 알림은 앱 안 알림함에만 옵니다.</p>}
     </>}
   </Card>;
+}
+
+/** 설정 → 고급: Windows 시작 시 자동 실행(0.7.0까지는 알림 칸 안에 있었다) */
+export function AutostartSetting() {
+  const run = useRun();
+  const [autostart, setAuto] = useState<boolean | null>(null);
+  useEffect(() => { void getAutostart().then(setAuto); }, []);
+  if (!isTauri) return null;
+  return <label className="v3-check">
+    <input type="checkbox" checked={!!autostart} disabled={autostart === null}
+      onChange={async (e) => {
+        const on = e.target.checked;
+        await run(async () => { await setAutostart(on); setAuto(await getAutostart()); }, on ? '이 PC에서 Windows 시작 시 자동 실행합니다.' : '자동 실행을 껐습니다.');
+      }} />
+    <span>Windows 시작 시 자동 실행 <small className="muted">이 PC에만 적용, 트레이로 시작</small></span>
+  </label>;
 }

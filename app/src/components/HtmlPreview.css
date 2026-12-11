@@ -7,7 +7,7 @@
   border: 1px solid var(--line); border-radius: var(--r-lg, 16px); box-shadow: var(--shadow-pop);
 }
 .hp-dialog:not([open]) { display: none; }
-.hp-dialog::backdrop { background: rgba(9, 16, 27, 0.6); }
+.hp-dialog::backdrop { background: var(--backdrop); }
 .hp-dialog.hp-max { width: 100vw; height: 100vh; border-radius: 0; border: 0; }
 .hp-head {
   flex: none; display: flex; align-items: center; gap: 12px; min-width: 0;
@@ -47,7 +47,7 @@
 .hp-body { --hp-zoom: 1; position: relative; flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; background: var(--bg); }
 /* 배율: iframe을 1/배율 크기로 만들고 배율만큼 늘린다(브라우저 확대처럼 본문이 다시 흐른다) */
 .html-preview-frame {
-  display: block; flex: none; border: 0; background: #fff;
+  display: block; flex: none; border: 0; background: var(--paper);
   width: calc(100% / var(--hp-zoom)); height: calc(100% / var(--hp-zoom));
   transform: scale(var(--hp-zoom)); transform-origin: 0 0;
 }
@@ -69,10 +69,10 @@
 /* v0.5.0 CLI 로그인 승인 */
 .cli-pairing-code { font: 600 28px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.12em; text-align: center; margin: 12px 0; }
 .cli-login-meta { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; }
-.cli-login-meta dt { color: var(--muted, #6b7280); }
+.cli-login-meta dt { color: var(--muted); }
 .cli-login-meta dd { margin: 0; word-break: break-all; }
 /* v0.5.0 AI 능력 */
-.ai-caps-group { border: 1px solid var(--line, #d0d4dc); border-radius: 8px; margin: 0 0 10px; padding: 6px 12px 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+.ai-caps-group { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 10px; padding: 6px 12px 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
 .ai-caps-group legend { padding: 0 4px; font-weight: 600; }
 .ai-caps-item { display: flex; align-items: center; gap: 6px; }
 .ai-badge { margin-left: 4px; }

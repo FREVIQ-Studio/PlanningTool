@@ -106,7 +106,8 @@ export function joinVoice(ctx: AppContext, actor: Actor, channelId: number): Voi
   const now = Math.floor(ctx.clock.now() / 1000);
   const exp = now + v.token_ttl_s;
   const room = roomOf(channelId);
-  // 마이크 발행·구독만. 데이터 채널·화면 공유·카메라·메타데이터 수정은 주지 않는다(4.3)
+  // 마이크와 화면 공유(영상·방송 소리) 발행, 구독. 데이터 채널·카메라·메타데이터 수정은 주지 않는다(4.3).
+  // 화면 공유는 0.2.0 다음 판에서 더했다. 옛 앱은 마이크만 쓰므로 그대로 동작하고, 새 앱은 이 목록을 보고 화면 공유 단추를 켠다
   const token = signJwt({
     iss: v.api_key,
     sub: actor.id,
@@ -120,7 +121,7 @@ export function joinVoice(ctx: AppContext, actor: Actor, channelId: number): Voi
       canPublish: true,
       canSubscribe: true,
       canPublishData: false,
-      canPublishSources: ['microphone'],
+      canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
       canUpdateOwnMetadata: false,
     },
   }, v.secret);

@@ -8,7 +8,8 @@ import { isTauri } from '../lib/native';
 import { fmtDateTime } from '../lib/format';
 import { useToast } from '../components/ui';
 import { Button, Card } from '../components/ui/index';
-import { readToastsPref, TOASTS_KEY, useChatController, useChatData, useMessengerEnabled } from './ChatProvider';
+import { useChatController, useChatData, useMessengerEnabled } from './ChatProvider';
+import { setChatNotify, useChatNotify } from './notifyPrefs';
 import { MessengerEndpoint } from './protocol';
 import { chat, errorText } from './transport';
 
@@ -25,21 +26,18 @@ export function ChatNotificationSettings() {
   const ctl = useChatController();
   const data = useChatData();
   const toast = useToast();
-  const [local, setLocal] = useState(readToastsPref);
+  const { profile } = useAuth();
+  const local = useChatNotify(profile?.id);
   if (!isTauri || !enabled) return null;
   const prefs = data.prefs;
-  const setToasts = (on: boolean) => {
-    setLocal(on);
-    try { localStorage.setItem(TOASTS_KEY, on ? '1' : '0'); } catch { /* 이번 실행만 */ }
-    void chat.setToasts(on).catch(() => {});
-  };
+  const setToasts = (on: boolean) => { if (profile?.id) setChatNotify(profile.id, on); };
   const update = (key: PrefKey, on: boolean) => {
     if (!ctl) return;
     void ctl.updatePrefs({ [key]: on }).catch((e) => toast(errorText(e), 'err'));
   };
   return <Card className="chat-settings">
     <h3><MessagesSquare size={16} /> 메신저 알림</h3>
-    <label className="chat-check"><input type="checkbox" checked={local} onChange={(e) => setToasts(e.target.checked)} /> 이 PC에서 Windows 알림 띄우기</label>
+    <label className="chat-check"><input type="checkbox" checked={local} onChange={(e) => setToasts(e.target.checked)} /> 메신저 알림 켜기 (이 PC·이 사용자: Windows 알림과 작업 표시줄 배지)</label>
     {!prefs ? <p className="muted small">메신저에 연결되면 알림 종류를 바꿀 수 있습니다.</p> : <>
       <label className="chat-check"><input type="checkbox" checked={prefs.enabled} onChange={(e) => update('enabled', e.target.checked)} /> 메신저 알림 받기 (모든 PC)</label>
       {PREFS.map(({ key, label }) => <label key={key} className="chat-check">
@@ -47,7 +45,7 @@ export function ChatNotificationSettings() {
       </label>)}
     </>}
     <LanSetting />
-    <p className="muted small">채널별 알림은 채널 머리의 종 단추로 바꿉니다. 앱을 완전히 끄면 알림이 오지 않고, 다음에 켤 때 요약 한 건으로 알립니다.</p>
+    <p className="muted small">메신저 화면 왼쪽 위 종 단추로도 바로 켜고 끕니다. 채널별 알림은 채널을 오른쪽 클릭하거나 채널 머리의 종 단추로 바꿉니다. 앱을 완전히 끄면 알림이 오지 않고, 다음에 켤 때 요약 한 건으로 알립니다.</p>
   </Card>;
 }
 

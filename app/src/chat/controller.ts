@@ -38,6 +38,7 @@ export class ChatController {
   private retryQueue: string[] = [];
   /** 4001 복구 실패를 한 번만 알린다(Rust가 60초마다 auth_required를 다시 보낸다) */
   private authFailNoted = false;
+  private orderUnsupportedNoted = false;
 
   constructor(private deps: ControllerDeps) {
     this.t = deps.transport ?? defaultTransport;
@@ -286,13 +287,42 @@ export class ChatController {
     this.putChannel(r.channel);
     return r.channel;
   }
+  /** 초대 거절: 목록에서 뺀다(공개 채널은 '채널 찾아보기'에서 나중에 참여할 수 있다) */
+  async decline(channelId: number): Promise<void> {
+    await this.t.request('channelDecline', { params: { channel_id: channelId } });
+    this.store.update((d) => applyEvent(d, { id: 1, t: 'channel.uninvited', ch: channelId, ts: new Date().toISOString(), d: { channel_id: channelId } }));
+  }
+  /** 내 채널 순서 저장. 먼저 보이고 서버에 둔다. 서버가 아직 모르면(옛 서버) 이 PC에서만 바뀐 채로 둔다 */
+  async setOrder(ids: number[]): Promise<void> {
+    const prev = this.store.get().channelOrder;
+    this.store.update((d) => ({ ...d, channelOrder: ids }));
+    try {
+      const r = await this.t.request('channelOrder', { body: { channel_ids: ids } });
+      this.store.update((d) => ({ ...d, channelOrder: r.channel_ids }));
+    } catch (e) {
+      if (isChatError(e) && e.status === 404) {
+        if (!this.orderUnsupportedNoted) {
+          this.orderUnsupportedNoted = true;
+          this.deps.notify?.('메신저 서버가 아직 순서 저장을 지원하지 않아 이 PC에서만 바뀝니다(서버 업데이트 필요).');
+        }
+        return;
+      }
+      this.store.update((d) => ({ ...d, channelOrder: prev }));
+      throw e;
+    }
+  }
   async leave(channelId: number): Promise<void> {
     await this.t.request('channelLeave', { params: { channel_id: channelId } });
     const me = this.store.get().me?.id ?? '';
     this.store.update((d) => applyEvent(d, { id: 1, t: 'member.left', ch: channelId, ts: new Date().toISOString(), d: { channel_id: channelId, user_id: me, reason: 'left' } }));
   }
-  async create(kind: 'public' | 'private', name: string, topic: string, memberIds: string[], mode: ChannelMode = 'chat'): Promise<ChannelView> {
-    const r = await this.t.request('channelCreate', { body: { kind, name, topic, member_ids: memberIds, mode } });
+  /** invite: 공개 채널의 초대 대상. all(기본): 팀원 모두, selected: inviteIds만. 비공개는 memberIds를 바로 넣는다 */
+  async create(kind: 'public' | 'private', name: string, topic: string, memberIds: string[], mode: ChannelMode = 'chat',
+    invite: 'all' | 'selected' = 'all', inviteIds: string[] = []): Promise<ChannelView> {
+    const body = kind === 'public' && invite === 'selected'
+      ? { kind, name, topic, member_ids: memberIds, mode, invite, invite_ids: inviteIds }
+      : { kind, name, topic, member_ids: memberIds, mode };
+    const r = await this.t.request('channelCreate', { body });
     this.putChannel(r.channel);
     return r.channel;
   }

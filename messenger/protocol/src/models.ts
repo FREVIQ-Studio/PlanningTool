@@ -10,6 +10,8 @@ export const LIMITS = {
   /** 포스트형 채널 글 제목 */
   postTitleMax: 100,
   channelsMax: 500,
+  /** 내 채널 순서에 둘 수 있는 채널 수(서버 0.3.0) */
+  channelOrderMax: 2000,
   reactionsPerMessageMax: 50,
   emojiMax: 64,
   fileBytesMax: 25 * 1024 * 1024,
@@ -101,8 +103,16 @@ export const MyMembership = z.object({
 });
 export type MyMembership = z.infer<typeof MyMembership>;
 
-/** 채널 + 내 상태. 들어가지 않은 공개 채널이면 me: null */
-export const ChannelView = Channel.extend({ me: MyMembership.nullable() });
+/** 참여 전 초대(서버 0.3.0). 초대 알림(토스트·소리·안 읽은 수)은 없다. 참여(join)하면 구성원이 되고 초대는 사라진다 */
+export const ChannelInvite = z.object({
+  invited_by: UserId.nullable(),
+  invited_at: Timestamp,
+});
+export type ChannelInvite = z.infer<typeof ChannelInvite>;
+
+/** 채널 + 내 상태. 들어가지 않은 공개 채널이면 me: null.
+ *  invite: 들어가지 않았고 나를 초대한 공개 채널이면 값이 있다(서버 0.3.0에 더함. 옛 서버 응답에는 없으므로 기본값 null) */
+export const ChannelView = Channel.extend({ me: MyMembership.nullable(), invite: ChannelInvite.nullable().default(null) });
 export type ChannelView = z.infer<typeof ChannelView>;
 
 export const ChannelMember = z.object({

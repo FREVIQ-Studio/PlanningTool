@@ -1,0 +1,4 @@
+# cmd는 LF 줄바꿈의 배치 파일에서 레이블·goto를 잘못 읽는다. Windows 줄바꿈으로 고정한다.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cs  text eol=crlf

@@ -108,7 +108,8 @@ describe('daily backup', () => {
     const now = Date.now();
     await snapshot(s.ctx.db, cfg().paths.backupsLocal, now);
     const r1 = await runBackup(cfg(), { now, requestId: 'req-1' });
-    expect(r1).toMatchObject({ ok: true, files_added: 1, files_total: 1, missing_files: 0 });
+    expect(r1).toMatchObject({ ok: true, files_added: 1, files_total: 1, missing_files: 0, caddy_files: 2 });
+    expect(r1.caddy_warning).toBeUndefined();
     const fm = join(cloud, 'FolioMessenger');
     const day = localDate(now);
     expect(existsSync(join(fm, 'db', `${day}.db.age`))).toBe(true);
@@ -117,7 +118,7 @@ describe('daily backup', () => {
     expect(existsSync(join(fm, 'README.txt'))).toBe(true);
     expect(readdirSync(join(fm, 'files'))).toHaveLength(1);
     const last = readLastBackup(cfg())!;
-    expect(last).toMatchObject({ ok: true, request_id: 'req-1', files_added: 1 });
+    expect(last).toMatchObject({ ok: true, request_id: 'req-1', files_added: 1, caddy_files: 2 });
     expect(lastBackupAt(s.ctx)).toBe(last.last_success_at);
     expect(existsSync(cfg().paths.backupLock)).toBe(false);
     // 백업 내용은 공개 키로만 암호화돼 평문이 보이지 않는다
@@ -141,6 +142,26 @@ describe('daily backup', () => {
     expect(last.last_success_at).toBe(before);
     expect(lastBackupAt(s.ctx)).toBe(before);
     rmSync(cfg().paths.backupLock);
+  });
+
+  it('사설 CA를 읽지 못하면 백업은 만들되 caddy_files 0과 까닭을 남긴다(예전에는 조용히 빠졌다)', async () => {
+    const cloud2 = join(root, 'cloud-ca', 'FolioMessenger');
+    mkdirSync(cloud2, { recursive: true });
+    // 폴더 자리에 파일: stat은 되고 목록 읽기가 실패한다(권한 오류와 같은 길)
+    const badData = join(root, 'caddy-bad');
+    mkdirSync(join(badData, 'pki', 'authorities'), { recursive: true });
+    writeFileSync(join(badData, 'pki', 'authorities', 'local'), 'x');
+    const lb = join(root, 'last-ca.json');
+    const other = { ...cfg(), paths: { ...cfg().paths, cloudRoot: cloud2, caddyData: badData, lastBackup: lb, backupLock: join(root, 'ca.lock') } };
+    const r = await runBackup(other, { freshSnapshot: true });
+    expect(r).toMatchObject({ ok: true, caddy_files: 0 });
+    expect(r.caddy_warning).toMatch(/사설 CA/);
+    expect(JSON.parse(readFileSync(lb, 'utf8'))).toMatchObject({ ok: true, caddy_files: 0, caddy_warning: r.caddy_warning });
+    // 폴더가 아예 없으면(공인 인증서 모드) 경고 없이 0
+    const none = { ...other, paths: { ...other.paths, caddyData: join(root, 'caddy-none') } };
+    const r2 = await runBackup(none, { freshSnapshot: true });
+    expect(r2).toMatchObject({ ok: true, caddy_files: 0 });
+    expect(r2.caddy_warning).toBeUndefined();
   });
 
   it('needs only <cloud>/FolioMessenger (the service account cannot see the folders above it)', async () => {
@@ -175,12 +196,16 @@ describe('daily backup', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fm-restore-'));
     const target = join(dir, 'data');
     const caddyNew = join(dir, 'caddy');
+    mkdirSync(join(caddyNew, 'certificates', 'local', '203.0.113.7'), { recursive: true });
+    writeFileSync(join(caddyNew, 'certificates', 'local', '203.0.113.7', '203.0.113.7.crt'), 'old-leaf');
     try {
       const oldEpoch = s.ctx.db.get<{ e: string }>('select instance_epoch as e from workspace')!.e;
       const r = restore(cfg(), { date: localDate(Date.now()), target, caddyData: caddyNew, passphrase: PASS });
       expect(r).toMatchObject({ files: 1, missing_files: 0, caddy_files: 2 });
       expect(r.epoch).not.toBe(oldEpoch);
       expect(readFileSync(join(caddyNew, 'pki', 'authorities', 'local', 'root.key'), 'utf8')).toBe('root-key-bytes');
+      // 지금 CA가 낸 서버 인증서는 지워 Caddy가 복구한 CA로 새로 내게 한다
+      expect(existsSync(join(caddyNew, 'certificates', 'local'))).toBe(false);
       const db = new Db(join(target, 'db', 'messenger.db'));
       expect(db.get<{ n: number }>('select count(*) as n from sessions')!.n).toBe(0);
       expect(db.get<{ n: number }>('select count(*) as n from used_tickets')!.n).toBe(0);

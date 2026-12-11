@@ -167,7 +167,7 @@ v0.1의 1단계는 15~20일로 잡기에 범위가 넓었다. 아래 1단계는 
 | 서비스 | 계정(암호 없는 가상 서비스 계정) | 읽기·쓰기 | 닿지 못하는 곳 | 네트워크 |
 | --- | --- | --- | --- | --- |
 | `FolioMessenger` | `NT SERVICE\FolioMessenger` | `db\`, `files\`, `tmp\`, `backups\local\`, `logs\` | 백업 보관 폴더, 클라우드 폴더, Caddy 폴더 | `127.0.0.1`에서 듣기만. 나가는 연결 차단 |
-| `FolioMessengerBackup` | `NT SERVICE\FolioMessengerBackup` | 데이터 폴더 읽기, `backups\` 쓰기, 클라우드 폴더 쓰기 | Caddy 폴더 | 없음. 나가는 연결 차단 |
+| `FolioMessengerBackup` | `NT SERVICE\FolioMessengerBackup` | 데이터 폴더 읽기, `backups\` 쓰기, 클라우드 폴더 쓰기, 사설 CA 폴더(`caddy\data\pki\authorities\local`) 읽기만 | Caddy 폴더의 나머지(Caddyfile·서버 인증서) | 없음. 나가는 연결 차단 |
 | `FolioMessengerCaddy` | `NT SERVICE\FolioMessengerCaddy` | Caddy 설정 읽기, Caddy 자료 폴더(인증서·CA 키) | 데이터 폴더 전체 | 포워딩된 포트에서 듣기, `127.0.0.1:8787`로 전달 |
 
 | 항목 | 설정 |
@@ -270,7 +270,7 @@ TLS는 Caddy가 끝낸다. 메신저 프로세스는 로컬 HTTP만 한다. 인�
 | 클라이언트가 믿는 것 | `app_meta`에 등록된 루트 인증서 하나. Windows 신뢰 저장소에는 넣지 않는다 | 공인 루트 |
 | 밖에 기대는 것 | 없다 | Let's Encrypt의 확인 요청이 며칠마다 들어와야 한다. 갱신 실패가 6일 이어지면 팀 전원이 끊긴다 |
 | IP가 바뀌면 | Caddy가 새 IP로 잎을 다시 낸다. 루트는 그대로라 클라이언트는 주소만 바뀐다 | 새 IP로 다시 발급받는다 |
-| 서버 PC에서 지킬 것 | 루트 개인 키(Caddy 서비스 계정만 읽는다) | 없다 |
+| 서버 PC에서 지킬 것 | 루트 개인 키(Caddy 서비스 계정이 쓰고, 백업 서비스 계정은 암호화 백업을 위해 읽기만 한다) | 없다 |
 | 확인 상태 | Caddy 내부 CA는 오래된 기능이다. IP 주소 사이트에서의 동작은 0단계에서 확인 | Let's Encrypt가 2026-01-15에 IP 인증서를 일반 제공했다. Caddy에서 IP 인증서 발급이 실패했다는 보고가 있었으므로 쓰려면 0단계에서 실제 발급·갱신을 확인 |
 
 **권장: 사설 CA 고정을 기본으로 한다** [제안]. 오너 지시는 "가능하면 Let's Encrypt IP 인증서, 아니면 앱에 고정한 사설 CA"였다. 아래 이유로 기본값을 사설 CA로 잡았고, 방식은 설치 때 고를 수 있게 둔다(16.2 N-2).
@@ -972,7 +972,7 @@ Supabase에서는 DB가 권한을 보장한다. 메신저에는 RLS가 없으므
 | 백업 암호 | **오너만 가진다.** 서버 PC 어디에도 저장하지 않는다. 설치와 복구 때만 입력한다(12.5) |
 | 백업 개인 키 | 오너의 암호로 잠근 파일(`recovery-key.age`). 클라우드 폴더와 오너 보관본 |
 | 프록시 비밀 | 서버 PC의 `config\proxy-secret`. Caddy와 메신저 서비스 계정만 읽는다. 로컬 전용이라 밖에서는 쓸 수 없다 |
-| 사설 CA 루트 개인 키 | 서버 PC의 Caddy 자료 폴더. Caddy 서비스 계정만 읽는다. 암호화 백업에 들어간다 |
+| 사설 CA 루트 개인 키 | 서버 PC의 Caddy 자료 폴더. Caddy 서비스 계정이 쓰고, 백업 서비스 계정은 그 폴더(`pki\authorities\local`)만 읽기로 연다. 매일 암호화 백업에 들어간다(12.5) |
 | 릴리스 서명 키 | 오너 PC에만. 앱 업데이트 서명 키를 같이 쓴다 [기존 키] |
 
 ### 11.6 사생활
@@ -1141,7 +1141,7 @@ defaults.json        티켓 공개 키와 대상 이름(aud) — 공개 값, 릴
 1. 야간 파일 정리가 돌지 않게 잠근다(같은 잠금 파일을 메신저의 정리 작업도 본다).
 2. 최신 로컬 스냅샷을 고른다. 무결성 검사를 한다(`integrity_check`와 FTS 색인 검사).
 3. **그 스냅샷의 `files` 표가 가리키는 파일**을 모두 확인하고, 클라우드 폴더에 없는 것만 암호화해 더한다.
-4. 스냅샷, Caddy의 사설 CA, 설정 파일을 암호화한다. manifest(경로·크기·해시)를 쓴다.
+4. 스냅샷, Caddy의 사설 CA, 설정 파일을 암호화한다. manifest(경로·크기·해시)를 쓴다. 사설 CA는 설치가 백업 서비스 계정에 읽기만 열어 둔 `caddy\data\pki\authorities\local`에서 읽는다(Caddy가 처음 시작할 때 이 폴더를 만들므로 설치 5단계에서 CA가 생긴 뒤 권한을 건다). 읽지 못하면 백업은 만들되 `last_backup.json`에 `caddy_files: 0`과 까닭(`caddy_warning`)을 남기고 점검 7번이 경고한다.
 5. 클라우드 폴더로 옮긴다. **한 번 쓴 파일은 덮어쓰지 않는다**(날짜·해시가 이름이다).
 6. `backups\last_backup.json`을 원자적으로 쓴다(시각, 결과, 건수). 잠금을 푼다.
 
@@ -1191,7 +1191,7 @@ defaults.json        티켓 공개 키와 대상 이름(aud) — 공개 값, 릴
   6. **`sessions`와 `used_tickets`를 비운다.** 백업 시점의 세션이 되살아나지 않는다.
   7. **`instance_epoch`를 새로 만든다.** 팀원 앱이 예전 커서를 버리고 전체를 다시 맞춘다(7.5). 마지막 명부 시각은 그대로 둔다(오래된 명부를 받지 않기 위해).
   8. 서비스를 시작하고 `verify`를 돈다.
-- **새 PC로 옮기기**: 새 PC에서 `install.bat` → `messenger.bat restore`. 백업에 사설 CA가 들어 있어 같은 루트가 복원된다. 공유기 포워딩 대상을 새 PC로 바꾼다. 공인 IP와 포트가 같으면 Folio 쪽에서 바꿀 것이 없고, 다르면 `endpoint.json`을 다시 등록한다.
+- **새 PC로 옮기기**: 새 PC에서 `install.bat` → `messenger.bat restore`. 백업에 사설 CA가 들어 있어 같은 루트가 복원된다. 복구는 CA 파일을 `caddy\data\pki\authorities\local`에 되돌리고(Caddy 폴더 권한을 물려받는다), 새 설치의 CA가 낸 서버 인증서(`caddy\data\certificates\local`)를 지운다. Caddy가 다시 시작하며 복구한 CA로 새로 낸다. 공유기 포워딩 대상을 새 PC로 바꾼다. 공인 IP와 포트가 같으면 Folio 쪽에서 바꿀 것이 없고, 다르면 `endpoint.json`을 다시 등록한다.
 - 복구 예행: 1단계 완료 전에 한 번, 이후 분기마다 다른 PC나 다른 폴더에 복구해 본다 [기존 방식]. 예행에서 "복구 뒤 붙은 앱이 새 메시지를 정상으로 받는다"와 "manifest의 해시가 전부 맞는다"를 확인한다.
 
 ### 12.7 모니터링

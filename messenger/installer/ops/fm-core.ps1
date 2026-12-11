@@ -92,6 +92,7 @@ function Get-FmPaths([string] $Root) {
         Caddyfile     = Join-Path $Root 'caddy\Caddyfile'
         CaddyData     = Join-Path $Root 'caddy\data'
         CaddyConfig   = Join-Path $Root 'caddy\config'
+        CaddyPki      = Join-Path $Root 'caddy\data\pki\authorities\local'
         CaddyRoot     = Join-Path $Root 'caddy\data\pki\authorities\local\root.crt'
         Logs          = Join-Path $Root 'logs'
         LogsMessenger = Join-Path $Root 'logs\messenger'

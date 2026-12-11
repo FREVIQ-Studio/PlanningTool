@@ -287,6 +287,8 @@ try {
         if ($ctx.Mode -ne 'dryrun' -and $cfg.tls_mode -eq 'pinned') {
             if (-not (Wait-FmUntil { Test-Path -LiteralPath $P.CaddyRoot } -TimeoutSec 60)) { throw 'Caddy가 사설 CA를 만들지 않았습니다. logs\caddy를 보세요.' }
             Write-FmOk "사설 CA 루트: $($P.CaddyRoot)"
+            # Caddy가 방금 만든 사설 CA 폴더에 백업 서비스 읽기 권한을 건다(매일 백업에 CA를 넣는다).
+            Set-FmAllAcls $cfg
         }
         Write-FmOk 'Caddyfile: admin off, skip_install_trust, 기본 인증서 지정, 프록시 비밀 헤더'
     }

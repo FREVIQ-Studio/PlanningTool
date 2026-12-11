@@ -90,15 +90,16 @@ function New-FmAce([string] $Sid, [string] $Rights, [string] $Scope = 'All', [st
 }
 
 function Get-FmAclPlan {
-    # 돌려주는 것: 경로마다 { Path, Protected(상속 끊기), Kind('Dir'|'File'), Aces }.
+    # 돌려주는 것: 경로마다 { Path, Protected(상속 끊기), Kind('Dir'|'File'), Aces, Optional }.
+    # Optional: 다른 프로그램이 나중에 만드는 폴더(Caddy 사설 CA). 아직 없으면 건너뛰고, 생긴 뒤 다시 맞춘다.
     # Protected 폴더는 이 ACE만 남긴다. Protected가 아닌 폴더는 위에서 물려받은 것에 ACE를 더한다.
     param($Paths, [string] $DataDir, [string] $CloudBackupDir)
     $s = Get-FmSids
     $admin = @((New-FmAce $script:SidSystem 'Full'), (New-FmAce $script:SidAdmins 'Full'))
     $d = Get-FmDataPaths $DataDir
     $plan = New-Object System.Collections.Generic.List[object]
-    function Add-Plan($Path, [bool] $Protected, $Aces, $Kind = 'Dir') {
-        $plan.Add([pscustomobject]@{ Path = $Path; Protected = $Protected; Kind = $Kind; Aces = @($Aces) })
+    function Add-Plan($Path, [bool] $Protected, $Aces, $Kind = 'Dir', [bool] $Optional = $false) {
+        $plan.Add([pscustomobject]@{ Path = $Path; Protected = $Protected; Kind = $Kind; Aces = @($Aces); Optional = $Optional })
     }
 
     # 프로그램 폴더: SYSTEM·관리자만 물려준다. 서비스 계정은 지나가기만(이 폴더만 읽기).
@@ -113,6 +114,9 @@ function Get-FmAclPlan {
     Add-Plan $Paths.ProxySecret $true ($admin + @((New-FmAce $s.Messenger 'Read'))) 'File'
     # Caddy 폴더: Caddy만(사설 CA 개인 키, 프록시 비밀이 든 Caddyfile).
     Add-Plan $Paths.Caddy $true ($admin + @((New-FmAce $s.Caddy 'Modify')))
+    # 사설 CA 폴더(루트·중간 인증서와 키)만 백업 서비스가 읽는다: 매일 암호화 백업에 넣어 복구 때 같은 루트를 되살린다(설계 12.5).
+    # 읽기만 준다(쓰기·지우기 없음). 이 폴더는 Caddy가 처음 시작할 때 만들므로 설치 5단계에서 CA가 생긴 뒤 건다.
+    Add-Plan $Paths.CaddyPki $false @((New-FmAce $s.Backup 'Read')) 'Dir' $true
     # 로그: 서비스마다 자기 폴더만 쓴다.
     Add-Plan $Paths.Logs $false @((New-FmAce $s.Messenger 'ReadExecute' 'This'), (New-FmAce $s.Caddy 'ReadExecute' 'This'), (New-FmAce $s.Backup 'ReadExecute' 'This'))
     Add-Plan $Paths.LogsMessenger $false @((New-FmAce $s.Messenger 'Modify'))

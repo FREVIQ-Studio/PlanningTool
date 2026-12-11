@@ -119,6 +119,11 @@ Describe 'fm-spec 순수 함수' {
         $caddy = $plan | Where-Object { $_.Path -eq 'C:\FolioMessenger\caddy' }
         Assert-True $caddy.Protected
         Assert-False (@($caddy.Aces | Where-Object { $_.Sid -eq $s.Messenger -or $_.Sid -eq $s.Backup }).Count) 'Caddy 폴더는 Caddy만'
+        $pki = $plan | Where-Object { $_.Path -eq 'C:\FolioMessenger\caddy\data\pki\authorities\local' }
+        Assert-True $pki.Optional 'Caddy가 나중에 만드는 폴더'
+        Assert-False $pki.Protected '위(Caddy 폴더)의 Caddy·관리자 권한을 물려받는다'
+        Assert-Equal 1 @($pki.Aces).Count
+        Assert-True (@($pki.Aces | Where-Object { $_.Sid -eq $s.Backup -and $_.Rights -eq 'Read' -and $_.Type -eq 'Allow' }).Count -eq 1) '사설 CA는 백업 서비스가 읽기만'
         $cloud = $plan | Where-Object { $_.Path -like '*Folio 백업\FolioMessenger' }
         Assert-False $cloud.Protected '클라우드 폴더는 사용자 권한(동기화 프로그램)을 남긴다'
         Assert-True (@($cloud.Aces | Where-Object { $_.Sid -eq $s.Backup -and $_.Rights -eq 'Modify' }).Count -eq 1)
@@ -135,6 +140,15 @@ Describe 'fm-spec 순수 함수' {
     It '비밀 가리기' {
         Add-FmSecret 'hunter2-secret'
         Assert-Equal 'x *** y fm_sess_***' (Protect-FmText 'x hunter2-secret y fm_sess_abcDEF123')
+    }
+
+    It '백업 점검: 사설 CA 모드에서 CA가 빠진 백업은 경고' {
+        $pinned = @{ tls_mode = 'pinned' }
+        Assert-True (Get-FmBackupCaWarning $pinned @{ ok = $true; caddy_files = 0; caddy_warning = 'EPERM' }) 'CA 0개'
+        Assert-True ((Get-FmBackupCaWarning $pinned @{ ok = $true; caddy_files = 0; caddy_warning = 'EPERM' }) -like '*EPERM*') '까닭을 보인다'
+        Assert-Equal $null (Get-FmBackupCaWarning $pinned @{ ok = $true; caddy_files = 4 })
+        Assert-Equal $null (Get-FmBackupCaWarning $pinned @{ ok = $true }) '예전 서버의 기록(값 없음)'
+        Assert-Equal $null (Get-FmBackupCaWarning @{ tls_mode = 'public' } @{ ok = $true; caddy_files = 0 }) '공인 인증서 모드'
     }
 
     It '버전 비교' {

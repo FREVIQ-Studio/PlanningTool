@@ -89,7 +89,7 @@ function Initialize-FmFolders($Config) {
 function Set-FmAllAcls($Config) {
     $plan = Get-FmAclPlan -Paths $script:Ctx.Paths -DataDir $Config.data_dir -CloudBackupDir (Get-FmCloudDir $Config)
     foreach ($item in $plan) {
-        if ($item.Kind -eq 'File' -and -not (Test-Path -LiteralPath $item.Path) -and -not (Test-FmTestMode)) { continue }
+        if (($item.Kind -eq 'File' -or $item.Optional) -and -not (Test-Path -LiteralPath $item.Path) -and -not (Test-FmTestMode)) { continue }
         Set-FmAcl $item
     }
 }

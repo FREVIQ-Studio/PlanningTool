@@ -204,7 +204,10 @@ function Invoke-Restore {
         # 풀어 낸 평문 DB가 상위 폴더(예: D:\)의 넓은 권한을 물려받지 않도록 먼저 SYSTEM·관리자만 남긴다.
         Set-FmAcl ([pscustomobject]@{ Path = $staging; Protected = $true; Kind = 'Dir'; Aces = @((New-FmAce $script:SidSystem 'Full'), (New-FmAce $script:SidAdmins 'Full')) })
         $r = Invoke-FmExe -Arguments @('restore', '--config', $P.ConfigJson, '--date', $date, '--target', $staging, '--caddy-data', $P.CaddyData, '--passphrase-stdin') -StdinText $pw -Mutating -TimeoutSec 7200
-        Write-FmOk ("풀기와 대조: 파일 {0}개, DB 무결성 통과" -f (Get-FmValue (ConvertTo-FmHashtable $r) 'files' '?'))
+        $rh = ConvertTo-FmHashtable $r
+        Write-FmOk ("풀기와 대조: 파일 {0}개, DB 무결성 통과, 사설 CA {1}개" -f (Get-FmValue $rh 'files' '?'), (Get-FmValue $rh 'caddy_files' '?'))
+        # 복구한 CA는 caddy\data\pki\authorities\local에 놓였다. 아래 Set-FmAllAcls가 Caddy(물려받음)·백업(읽기) 권한을 다시 맞추고,
+        # 서버 인증서는 지워졌으므로 Caddy가 시작하면서 복구한 CA로 새로 낸다.
         Invoke-FmChange "지금 데이터 옮기기: $($d.Root) → $old" { Move-Item -LiteralPath $d.Root -Destination $old } | Out-Null
         $moved = $true
         Invoke-FmChange "복구한 데이터 놓기: $staging → $($d.Root)" { Move-Item -LiteralPath $staging -Destination $d.Root } | Out-Null

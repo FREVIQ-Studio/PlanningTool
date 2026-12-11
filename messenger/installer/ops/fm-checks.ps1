@@ -122,7 +122,7 @@ function Invoke-FmVerify {
     $plan = Get-FmAclPlan -Paths $p -DataDir $Config.data_dir -CloudBackupDir (Get-FmCloudDir $Config)
     $problems = @()
     foreach ($item in $plan) {
-        if ($item.Kind -eq 'File' -and -not (Test-Path -LiteralPath $item.Path) -and -not (Test-FmTestMode)) { continue }
+        if (($item.Kind -eq 'File' -or $item.Optional) -and -not (Test-Path -LiteralPath $item.Path) -and -not (Test-FmTestMode)) { continue }
         $problems += @(Get-FmAclProblems $item)
     }
     $broad = @(Get-FmBroadAccess $Config.data_dir)
@@ -164,14 +164,28 @@ function Invoke-FmVerify {
     return $r
 }
 
+function Get-FmBackupCaWarning($Config, $Lb) {
+    # 사설 CA 모드에서 마지막 백업에 CA가 빠졌으면 까닭을 돌려준다(복구하면 팀원 앱이 새 루트를 다시 받아야 한다).
+    if ((Get-FmValue $Config 'tls_mode' 'pinned') -ne 'pinned') { return $null }
+    $n = Get-FmValue $Lb 'caddy_files' $null
+    if ($null -eq $n -or [int]$n -gt 0) { return $null }
+    $why = [string](Get-FmValue $Lb 'caddy_warning' '사설 CA 파일이 없습니다')
+    return "백업에 사설 CA가 빠졌습니다: $why"
+}
+
 function Test-FmBackupRound($Config, [string] $Password, [switch] $SkipRun) {
     $name = '백업 한 바퀴'
+    $caFix = 'install.bat을 다시 실행하면 사설 CA 폴더 권한(백업 서비스 읽기)을 다시 맞춥니다.'
     if ($Password -and -not $SkipRun) {
         $lb = Request-FmBackupNow -Config $Config -TimeoutSec 300
         if (-not $lb) { return (New-FmResult '7' $name 'fail' '백업 서비스가 5분 안에 답하지 않았습니다.' 'logs\backup을 보고 클라우드 폴더에 백업 서비스 계정의 쓰기 권한이 있는지 보세요.') }
         if (-not [bool](Get-FmValue $lb 'ok' $false)) { return (New-FmResult '7' $name 'fail' ("백업 실패: " + (Get-FmValue $lb 'error' '')) 'logs\backup을 보세요.') }
         $v = Invoke-FmExe -Arguments @('backup-verify', '--config', $script:Ctx.Paths.ConfigJson, '--latest', '--passphrase-stdin') -StdinText $Password -AllowFailure
-        if ($v.exit_code -eq 0 -and [bool]$v.ok) { return (New-FmResult '7' $name 'pass' "백업을 만들고 암호로 풀어 대조함($([string](Get-FmValue (ConvertTo-FmHashtable $v) 'checked' '?'))개)") }
+        if ($v.exit_code -eq 0 -and [bool]$v.ok) {
+            $ca = Get-FmBackupCaWarning $Config $lb
+            if ($ca) { return (New-FmResult '7' $name 'warn' $ca $caFix) }
+            return (New-FmResult '7' $name 'pass' "백업을 만들고 암호로 풀어 대조함($([string](Get-FmValue (ConvertTo-FmHashtable $v) 'checked' '?'))개, 사설 CA $([string](Get-FmValue $lb 'caddy_files' '?'))개)")
+        }
         return (New-FmResult '7' $name 'fail' ("풀어서 대조하지 못함: " + [string](Get-FmValue (ConvertTo-FmHashtable $v) 'error' '')) '백업 암호가 맞는지, recovery-key.age가 그대로인지 확인하세요.')
     }
     $lb = Get-FmLastBackup $Config
@@ -181,5 +195,7 @@ function Test-FmBackupRound($Config, [string] $Password, [switch] $SkipRun) {
     [void][datetime]::TryParse([string](Get-FmValue $lb 'finished_at' ''), [ref]$at)
     $age = (Get-Date) - $at
     if ($age.TotalHours -gt 26) { return (New-FmResult '7' $name 'warn' "마지막 백업이 $([int]$age.TotalHours)시간 전입니다." 'messenger.bat backup으로 지금 백업하고 logs\backup을 보세요.') }
+    $ca = Get-FmBackupCaWarning $Config $lb
+    if ($ca) { return (New-FmResult '7' $name 'warn' $ca $caFix) }
     return (New-FmResult '7' $name 'pass' "마지막 백업 $($at.ToString('yyyy-MM-dd HH:mm')) (풀어 보는 대조는 복구 예행에서)")
 }

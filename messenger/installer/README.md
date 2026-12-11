@@ -55,7 +55,7 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 | `backup-key-info --recovery <p> --passphrase-stdin` | `{ok, public_key}` / 암호 틀림 3 | 새 PC 설치(기존 recovery-key.age 다시 쓰기) |
 | `backup-verify --config <p> --latest --passphrase-stdin` | `{ok, checked}` | 설치 검증 7번: 방금 만든 백업을 풀어 manifest와 대조 |
 | `backup-list --config <p>` | `{ok, dates:[yyyy-MM-dd…]}` | 복구 날짜 고르기 |
-| `restore --config <p> --date <d> --target <빈 폴더> --caddy-data <p> --passphrase-stdin` | `{ok, files}` | 복구. target에 데이터 폴더 구조로 풀고, 해시 대조, `integrity_check`+FTS 검사, `sessions`·`used_tickets` 비우기, `instance_epoch` 새로. 사설 CA는 caddy-data의 `pki\authorities\local\`에 |
+| `restore --config <p> --date <d> --target <빈 폴더> --caddy-data <p> --passphrase-stdin` | `{ok, files, caddy_files}` | 복구. target에 데이터 폴더 구조로 풀고, 해시 대조, `integrity_check`+FTS 검사, `sessions`·`used_tickets` 비우기, `instance_epoch` 새로. 사설 CA는 caddy-data의 `pki\authorities\local\`에 되돌리고, CA를 되돌렸으면 `certificates\local\`(지금 CA가 낸 서버 인증서)을 지운다 |
 | `verify-release --zip <p> --sig <p>` | `{ok}` | 업데이트 서명 검증(minisign 공개 키는 실행 파일 안) |
 | `rollback-info --config <p> --snapshot <db 사본>` | `{ok, messages_since, schema_changed}` | 되돌리기 전 잃을 메시지 수 |
 
@@ -66,7 +66,7 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 | `C:\FolioMessenger\config\config.json` | 스크립트 → 서버·백업 | 아래 "설정 파일". 비밀 없음 |
 | `C:\FolioMessenger\config\proxy-secret` | 스크립트 → 서버 | 프록시 비밀 한 줄. Caddy는 Caddyfile에 박힌 같은 값을 `X-Folio-Proxy-Secret` 헤더로 보낸다. 서버는 이 헤더가 다르면 **403**(검증 4번이 401/403을 기대) |
 | `<data>\backups\run-now.json` | 스크립트 → 백업 서비스 | `{request_id, requested_at}`. 처리 뒤 지운다 |
-| `<data>\backups\last_backup.json` | 백업 서비스 → 스크립트·서버 | `{request_id?, ok, finished_at(ISO), db_snapshot, files_added, error?}`. 원자적으로 쓴다 |
+| `<data>\backups\last_backup.json` | 백업 서비스 → 스크립트·서버 | `{request_id?, ok, finished_at(ISO), db_snapshot, files_added, caddy_files, caddy_warning?, error?}`. `caddy_files`는 백업에 담은 사설 CA 파일 수(`caddy\data\pki\authorities\local`, 백업 계정은 이 폴더만 읽기). 읽지 못하면 백업은 만들고 0과 까닭을 남긴다. 원자적으로 쓴다 |
 | `<data>\run\status.json` | 서버 → `messenger.bat status` | `{connections, db_bytes, files_bytes, version, updated_at}`. 30초마다(선택. 없으면 status가 DB 크기만 보인다) |
 | `<data>\backups\backup.lock`, `<data>\messenger.lock` | 서버·백업 | 서버 브랜치가 정한 잠금 파일. 스크립트는 만들거나 지우지 않는다(권한만 건다) |
 | `C:\FolioMessenger\logs\messenger\` | 서버 → `logs` 명령 | 날짜별 JSON 줄 로그. 가장 최근에 바뀐 파일을 보인다 |

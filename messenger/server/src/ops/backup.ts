@@ -200,6 +200,10 @@ export interface BackupResult {
   files_total: number;
   missing_files: number;
   deleted_old: number;
+  /** 백업에 담은 Caddy 사설 CA 파일 수(pki\authorities\local) */
+  caddy_files: number;
+  /** 사설 CA를 읽지 못했을 때 그 까닭. 백업은 그래도 만든다(DB·첨부가 더 중요하다) */
+  caddy_warning?: string;
 }
 
 export interface LastBackup {
@@ -209,6 +213,8 @@ export interface LastBackup {
   last_success_at: string | null;
   db_snapshot?: string;
   files_added?: number;
+  caddy_files?: number;
+  caddy_warning?: string;
   error?: string;
 }
 
@@ -236,9 +242,11 @@ export async function runBackup(
     writeAtomic(cfg.paths.lastBackup, JSON.stringify({
       ...(opts.requestId ? { request_id: opts.requestId } : {}),
       ok: true, finished_at: new Date().toISOString(), last_success_at: new Date().toISOString(),
-      db_snapshot: result.db_snapshot, files_added: result.files_added,
+      db_snapshot: result.db_snapshot, files_added: result.files_added, caddy_files: result.caddy_files,
+      ...(result.caddy_warning ? { caddy_warning: result.caddy_warning } : {}),
     } satisfies LastBackup));
-    opts.log?.info('backup.ok', { stamp: result.stamp, files_added: result.files_added, missing: result.missing_files });
+    opts.log?.info('backup.ok', { stamp: result.stamp, files_added: result.files_added, missing: result.missing_files, caddy_files: result.caddy_files });
+    if (result.caddy_warning) opts.log?.warn('backup.caddy_pki', { err: result.caddy_warning });
     return result;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -318,7 +326,8 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string,
     const extraRel = `extra/${stamp}.json.age`;
     const dbHash = sha256File(snap.db);
     encryptNew(snap.db, join(root, ...dbRel.split('/')), recipient);
-    const extra = Buffer.from(JSON.stringify(collectExtra(cfg, configPath)), 'utf8');
+    const ex = collectExtra(cfg, configPath);
+    const extra = Buffer.from(JSON.stringify(ex.extra), 'utf8');
     encryptBytesNew(extra, join(root, ...extraRel.split('/')), recipient);
     const manifest: Manifest = {
       format: MANIFEST_FORMAT, stamp, created_at: new Date(now).toISOString(), server_version: SERVER_VERSION, schema, epoch,
@@ -330,26 +339,45 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string,
     encryptBytesNew(Buffer.from(JSON.stringify(manifest), 'utf8'), join(root, 'manifest', `${stamp}.json.age`), recipient);
     writeReadme(root);
     const deleted = applyRetention(root, cfg.backup.keep_daily, cfg.backup.keep_monthly);
-    return { ok: true, stamp, db_snapshot: dbRel, files_added: added, files_total: files.length, missing_files: missing.length, deleted_old: deleted };
+    return {
+      ok: true, stamp, db_snapshot: dbRel, files_added: added, files_total: files.length, missing_files: missing.length, deleted_old: deleted,
+      caddy_files: Object.keys(ex.extra.caddy_pki).length, ...(ex.caddyWarning ? { caddy_warning: ex.caddyWarning } : {}),
+    };
   } finally {
     if (work) rmSync(work, { recursive: true, force: true });
     release();
   }
 }
 
-function collectExtra(cfg: ResolvedConfig, configPath?: string): Extra {
+/** <caddy-data>\pki\authorities\local: Caddy 내부 CA(루트·중간 인증서와 키). 설치가 이 폴더만 백업 계정에 읽기로 연다(설계 12.5) */
+export function caddyPkiDir(caddyData: string): string {
+  return join(caddyData, 'pki', 'authorities', 'local');
+}
+
+function collectExtra(cfg: ResolvedConfig, configPath?: string): { extra: Extra; caddyWarning?: string } {
   const out: Extra = { config: null, caddy_pki: {} };
   if (configPath && existsSync(configPath)) out.config = readFileSync(configPath, 'utf8');
-  if (cfg.paths.caddyData) {
-    const pki = join(cfg.paths.caddyData, 'pki', 'authorities', 'local');
-    if (existsSync(pki)) {
-      for (const n of readdirSync(pki)) {
-        const p = join(pki, n);
-        if (statSync(p).isFile()) out.caddy_pki[n] = readFileSync(p).toString('base64');
-      }
-    }
+  if (!cfg.paths.caddyData) return { extra: out };
+  const pki = caddyPkiDir(cfg.paths.caddyData);
+  try {
+    statSync(pki);
+  } catch (e) {
+    // 폴더가 없으면(공인 인증서 모드 등) 담을 CA가 없다. 권한 오류는 숨기지 않는다: 예전에는 existsSync가 거짓으로 삼켜
+    // 백업에 CA가 빠진 채(caddy_files 0) 성공으로 보였다(실제 설치 시험에서 발견)
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { extra: out };
+    return { extra: out, caddyWarning: `사설 CA 폴더를 읽지 못했습니다(${code ?? 'error'}): ${pki}` };
   }
-  return out;
+  try {
+    for (const n of readdirSync(pki)) {
+      const p = join(pki, n);
+      if (statSync(p).isFile()) out.caddy_pki[n] = readFileSync(p).toString('base64');
+    }
+  } catch (e) {
+    out.caddy_pki = {};
+    return { extra: out, caddyWarning: `사설 CA 파일을 읽지 못했습니다(${(e as NodeJS.ErrnoException).code ?? 'error'}): ${pki}` };
+  }
+  return { extra: out };
 }
 
 const README = `이 폴더는 Folio 메신저 서버의 암호화된 백업입니다. 지우거나 고치지 마세요.
@@ -478,13 +506,16 @@ export function restore(
   rmSync(extraTmp, { force: true });
   let caddyFiles = 0;
   if (opts.caddyData && Object.keys(extra.caddy_pki).length) {
-    const pki = join(opts.caddyData, 'pki', 'authorities', 'local');
+    const pki = caddyPkiDir(opts.caddyData);
     mkdirSync(pki, { recursive: true });
     for (const [name, b64] of Object.entries(extra.caddy_pki)) {
       if (name.includes('/') || name.includes('\\') || name.includes(sep) || name.startsWith('.')) continue;
       writeFileSync(join(pki, name), Buffer.from(b64, 'base64'));
       caddyFiles++;
     }
+    // 지금 Caddy가 가진 서버 인증서(72시간짜리)는 지금 CA가 낸 것이다. 복구한 CA와 다르면 팀원 앱(복구한 루트를 고정)이
+    // 붙지 못하므로 지운다. Caddy가 다음 시작 때 복구한 CA로 새로 낸다.
+    if (caddyFiles) rmSync(join(opts.caddyData, 'certificates', 'local'), { recursive: true, force: true });
   }
   if (extra.config) writeFileSync(join(t, 'backups', `config-${stamp}.json`), extra.config);
   const prep = prepareRestore(dbPath);

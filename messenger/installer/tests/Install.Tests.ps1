@@ -281,6 +281,11 @@ Describe 'install.ps1 사전 점검과 입력 (test 방식)' {
     It 'dry-run은 아무것도 만들지 않는다' {
         $E = New-FmTestEnv
         try {
+            # dry-run은 포트를 실제로 조회한다. 이 PC에 메신저가 설치돼 8443을 쓰고 있어도 돌도록 빈 포트를 고른다.
+            $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $l.Start(); $free = $l.LocalEndpoint.Port; $l.Stop()
+            $a = Get-Content -LiteralPath $E.Answers -Raw -Encoding UTF8 | ConvertFrom-Json
+            $a | Add-Member -NotePropertyName server_port -NotePropertyValue ([string]$free) -Force
+            [System.IO.File]::WriteAllText($E.Answers, ($a | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
             $saved = [Environment]::GetEnvironmentVariable('PSModulePath')
             $env:PSModulePath = ''
             try {
@@ -288,7 +293,8 @@ Describe 'install.ps1 사전 점검과 입력 (test 방식)' {
                 $code = $LASTEXITCODE
             } finally { $env:PSModulePath = $saved }
             Assert-Equal 0 $code $out
-            Assert-Match $out '\[계획\] 서비스 등록: FolioMessenger '
+            # 이 PC에 메신저가 이미 설치돼 있으면 dry-run은 등록 대신 '서비스 설정 맞추기'를 계획한다
+            Assert-Match $out '\[계획\] 서비스 (등록|설정 맞추기): FolioMessenger'
             Assert-Match $out '\[계획\] 방화벽 규칙 맞추기: FolioMessenger-In'
             Assert-False (Test-Path -LiteralPath $E.InstallRoot)
             Assert-False (Test-Path -LiteralPath $E.Data)

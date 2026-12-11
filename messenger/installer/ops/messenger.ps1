@@ -536,7 +536,7 @@ function Invoke-Config {
 function Invoke-Uninstall {
     $cfg = Read-FmConfig
     Write-FmStep '제거'
-    Write-Host '  서비스 세 개와 방화벽 규칙 둘, 프로그램 파일을 지웁니다.'
+    Write-Host '  서비스 세 개와 방화벽 규칙 셋, 프로그램 파일을 지웁니다.'
     if ($script:Opt.Purge) { Write-FmWarn '데이터 폴더도 지웁니다(/purge). 클라우드 폴더의 백업은 이 명령으로도 지우지 않습니다.' }
     else { Write-Host '  데이터 폴더, 클라우드 백업, 설정·인증서(config\, caddy\)는 남깁니다. 다시 install.bat을 실행하면 이어집니다.' }
     if (-not (Read-FmConfirmWord -Word '제거' -Alias 'UNINSTALL' -Given $script:Opt.Confirm)) { Write-FmInfo '취소했습니다.'; return 2 }
@@ -573,7 +573,8 @@ function Invoke-Uninstall {
     if ($ctx.Mode -eq 'real') {
         $cmd = 'ping -n 3 127.0.0.1 >nul & del /f /q "' + $P.MessengerBat + '"'
         if ($script:Opt.Purge) { $cmd += ' & rmdir /s /q "' + $P.Root + '"' }
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList @('/c', $cmd) -WindowStyle Hidden
+        # 작업 폴더를 설치 폴더 밖으로 둔다. 물려받은 작업 폴더(C:\FolioMessenger)는 rmdir로 지울 수 없어 빈 폴더가 남았다.
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList @('/c', $cmd) -WindowStyle Hidden -WorkingDirectory $env:SystemRoot
     }
     return 0
 }

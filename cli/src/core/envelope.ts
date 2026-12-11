@@ -1,7 +1,7 @@
 // 출력 봉투 pt.v1 (docs/DESIGN-ai-cli.md 4.3). 불변식: exit 0 ⇔ ok: true
 import { PtError, exitCode } from './errors';
 
-export const CLI_VERSION = '0.7.2';
+export const CLI_VERSION = '0.8.0';
 
 export interface Meta {
   request_id: string | null;

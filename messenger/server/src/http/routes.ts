@@ -147,6 +147,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           channels: ch.listChannels(c.ctx, c.actor, { scope: 'joined', include_dm: true, include_archived: true }),
           prefs: prefsOf(db, c.actor.id),
           server_time: iso(c.ctx.clock.now()),
+          online_user_ids: c.ctx.sink.onlineUserIds(),
         };
       }),
   },

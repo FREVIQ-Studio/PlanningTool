@@ -18,6 +18,8 @@ export interface EventSink {
   /** 세션을 끊는다(폐기·만료·비활성화) */
   closeSessions(sessionIds: string[], code: number, reason: string): void;
   isOnline(userId: string): boolean;
+  /** 지금 접속한 사용자(앱 연결 기준, 30초 유예 포함) */
+  onlineUserIds(): string[];
   stats(): { authed: number; unauthed: number };
 }
 

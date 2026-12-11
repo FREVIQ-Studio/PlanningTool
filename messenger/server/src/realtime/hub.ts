@@ -69,6 +69,9 @@ export class Hub implements EventSink {
   isOnline(userId: string): boolean {
     return this.online.has(userId);
   }
+  onlineUserIds(): string[] {
+    return [...this.online].sort();
+  }
 
   /** HTTP 업그레이드. 경로·프록시 비밀·Origin 검사는 http 쪽에서 끝났다 */
   upgrade(req: IncomingMessage, socket: Duplex, ip: string): void {

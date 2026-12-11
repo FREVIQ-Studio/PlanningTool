@@ -179,6 +179,10 @@ describe('delivery', () => {
     await wc.waitFor((f) => f.t === 'ready');
     await wv.settle();
     expect(wv.frames.some((f) => f.t === 'presence.changed' && f.d.user_id === U.editor2)).toBe(false);
+    // 처음 presence 값: 동기화 응답의 online_user_ids (CLI 연결은 접속으로 치지 않는다)
+    const online = (await s.call('sync', { token: vw })).body.online_user_ids as string[];
+    expect(online).toEqual(expect.arrayContaining([U.editor, U.viewer]));
+    expect(online).not.toContain(U.editor2);
     wv.close();
     we.close();
     wc.close();

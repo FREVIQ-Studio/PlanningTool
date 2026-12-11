@@ -8,7 +8,7 @@
 .chat-call-banner span { flex: 1; min-width: 0; }
 .chat-call-banner-join {
   border: 0; border-radius: var(--r-pill); padding: 4px 12px; font: inherit; font-weight: 700; cursor: pointer;
-  background: var(--ok); color: #fff;
+  background: var(--ok); color: var(--on-ok, var(--on-primary));
 }
 .chat-call-banner-join:disabled { opacity: .6; cursor: default; }
 .chat-call-record {

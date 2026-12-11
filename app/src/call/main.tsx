@@ -11,17 +11,11 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CALL_ACTION_EVENT, CALL_STATE_EVENT, hiddenView, DEFAULT_FLOAT, type CallAction, type CallWindowView } from '../chat/calls';
 import { CallCard } from './CallCard';
 import '../styles/tokens.css';
+import { startTheme } from '../theme/store';
 import './call.css';
 
-// 앱과 같은 테마(밝기). (E) 테마(#40)가 들어오면 알림 창처럼 startTheme() 한 줄로 바꾼다
-function applyTheme() {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem('ui-theme'); } catch { /* 기본 */ }
-  const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-}
-applyTheme();
-window.addEventListener('storage', (e) => { if (e.key === 'ui-theme') applyTheme(); });
+// 앱과 같은 테마(알림 창과 같은 방식: 저장된 테마를 적용하고 다른 창에서 바꾸면 따라간다)
+startTheme();
 
 const send = (a: CallAction) => { void emitTo('main', CALL_ACTION_EVENT, a).catch(() => {}); };
 

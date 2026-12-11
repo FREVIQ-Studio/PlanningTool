@@ -11,6 +11,14 @@ describe('findSecrets', () => {
   it('service_role JWT를 찾는다', () => {
     expect(findSecrets(`x="${jwt({ iss: 'supabase', role: 'service_role' })}"`)).toEqual([{ kind: 'service_role JWT', index: 3 }]);
   });
+  it('메신저 세션 토큰과 PEM 개인 키를 찾는다(정규식 접두어는 통과)', () => {
+    expect(findSecrets('token=fm_sess_' + 'Ab1_-'.repeat(8))).toEqual([{ kind: '메신저 세션 토큰', index: 6 }]);
+    expect(findSecrets('const R = /\\bfm_sess_[A-Za-z0-9_-]{8,}/g;')).toEqual([]);
+    const pem = '-----BEGIN PRIVATE KEY-----\n' + 'MC4CAQAwBQYDK2VwBCIEI' + 'A'.repeat(30) + '\n-----END PRIVATE KEY-----';
+    expect(findSecrets(pem)).toEqual([{ kind: 'PEM 개인 키', index: 0 }]);
+    expect(findSecrets('/-----BEGIN PRIVATE KEY-----([\\s\\S]+?)-----END PRIVATE KEY-----/')).toEqual([]);
+    expect(findSecrets('-----BEGIN CERTIFICATE-----\nMIIB' + 'A'.repeat(60))).toEqual([]);
+  });
   it('publishable 키·anon JWT·URL은 통과', () => {
     expect(findSecrets('sb_publishable_abcdefghijklmnop1234')).toEqual([]);
     expect(findSecrets(jwt({ iss: 'supabase', role: 'anon' }))).toEqual([]);

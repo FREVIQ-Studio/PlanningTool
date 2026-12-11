@@ -78,7 +78,7 @@ describe('http schemas', () => {
 
 describe('websocket', () => {
   it('parses the design 7.2 example frames', () => {
-    expect(P.ClientFrame.parse({ t: 'hello', v: 1, token: 'fm_sess_abcdefghijklmnopqrstuvwxyz', resume: { epoch: 'ep1', last_event_id: 18234 }, client: { kind: 'app', version: '0.6.0' } }).t).toBe('hello');
+    expect(P.ClientFrame.parse({ t: 'hello', v: 1, token: 'fm_sess_' + 'abcdefghijklmnopqrstuvwxyz', resume: { epoch: 'ep1', last_event_id: 18234 }, client: { kind: 'app', version: '0.6.0' } }).t).toBe('hello');
     expect(P.ServerFrame.parse({ t: 'ready', v: 1, epoch: 'ep1', heartbeat_ms: 25000, resumed: true, resync_reason: null }).t).toBe('ready');
     const f = P.ServerFrame.parse({ id: 18235, t: 'message.created', ch: 12, ts: TS, d: { message: message() } });
     expect(P.isSequencedEvent(f)).toBe(true);
@@ -117,7 +117,7 @@ describe('auth and endpoint', () => {
     expect(P.MessengerEndpoint.safeParse({ urls: ['https://203.0.113.7:8443/x'], tls: { mode: 'public' }, updated_at: TS }).success).toBe(false);
   });
   it('session token pattern', () => {
-    expect('token fm_sess_AbCdEfGhIjKlMnOpQrStUv end'.replace(P.SESSION_TOKEN_RE, '[redacted]')).toBe('token [redacted] end');
+    expect(('token fm_sess_' + 'AbCdEfGhIjKlMnOpQrStUv end').replace(P.SESSION_TOKEN_RE, '[redacted]')).toBe('token [redacted] end');
   });
 });
 

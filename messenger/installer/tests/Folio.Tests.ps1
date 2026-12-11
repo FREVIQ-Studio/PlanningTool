@@ -282,6 +282,47 @@ Describe 'Folio 서버 포함 설치·운영 (test 방식)' {
         foreach ($n in @('FolioPostgres', 'FolioPostgREST', 'FolioServer', 'FolioMessenger')) { Assert-Equal 'Running' $s.services.$n.status $n }
     }
 
+    It 'folio-import: 이전 묶음을 빈 서버에 넣고 마이그레이션·시작·점검, 평문 작업 폴더는 지운다. 점검 실패·비어 있지 않음·틀린 암호는 실패로 알린다' {
+        $bundle = Join-Path $script:E.Root 'bundle'
+        New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $bundle 'manifest.json.age'), 'age-encryption.org/v1 stub')
+        Clear-Calls
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $bundle, '--confirm', 'IMPORT') @{ FM_BACKUP_PASSWORD = $script:E.Password }
+        Assert-Equal 0 $r.Code $r.Out
+        Assert-Match $r.Out '가져왔습니다: 표 37개, 행 2136개, 첨부 1개\(원본 stub\.pooler\.example\)'
+        Assert-Match $r.Out '가져온 뒤 점검'
+        Assert-False ($r.Out.Contains($script:E.Password)) '화면에 백업 암호'
+        $calls = @(Get-Calls | ForEach-Object { ($_ -split ' ')[1] } | Where-Object { $_ -like 'folio-*' })
+        Assert-Equal 'folio-import,folio-db-passwords,folio-db-migrate' ($calls -join ',') '넣은 뒤 이 릴리스의 마이그레이션을 맞춘다'
+        $ic = @(Get-Calls | Where-Object { $_ -like 'folio-messenger folio-import*' })[0]
+        Assert-Match $ic '--recovery .*FolioMessenger\\recovery-key\.age'
+        Assert-Match $ic ('--storage-dir ' + [regex]::Escape((Join-Path $script:E.Data 'folio\storage')))
+        Assert-NotMatch $ic ([regex]::Escape($script:E.Password)) '암호는 명령줄에 없다'
+        Assert-Equal 0 @(Get-ChildItem -LiteralPath (Join-Path $script:E.InstallRoot 'state') -Directory -Filter 'folio-import-*').Count '풀어 낸 평문 작업 폴더를 지운다'
+        $s = Read-FmFakeState $script:E
+        foreach ($n in @('FolioPostgres', 'FolioPostgREST', 'FolioServer', 'FolioMessenger')) { Assert-Equal 'Running' $s.services.$n.status $n }
+        # 점검 실패
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $bundle, '--confirm', 'IMPORT') @{ FM_BACKUP_PASSWORD = $script:E.Password; FM_STUB_FOLIO_IMPORT = 'mismatch' }
+        Assert-Equal 1 $r.Code $r.Out
+        Assert-Match $r.Out '행 수 다름: public\.documents'
+        Assert-Match $r.Out '점검을 통과하지 못했습니다'
+        # 이미 데이터가 있는 서버
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $bundle, '--confirm', 'IMPORT') @{ FM_BACKUP_PASSWORD = $script:E.Password; FM_STUB_FOLIO_IMPORT = 'notempty' }
+        Assert-Equal 1 $r.Code $r.Out
+        Assert-Match $r.Out '비어 있지 않습니다'
+        Assert-Match $r.Out 'DB와 첨부는 바꾸지 않았습니다'
+        # 틀린 암호, 묶음이 아닌 폴더, 확인 낱말 없음
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $bundle, '--confirm', 'IMPORT') @{ FM_BACKUP_PASSWORD = 'wrong-password-123' }
+        Assert-Equal 1 $r.Code $r.Out
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $script:E.Root, '--confirm', 'IMPORT') @{ FM_BACKUP_PASSWORD = $script:E.Password }
+        Assert-Equal 2 $r.Code $r.Out
+        Assert-Match $r.Out '이전 묶음 폴더가 아닙니다'
+        $r = Invoke-FmMessenger $script:E @('folio-import', '--source', $bundle) @{ FM_BACKUP_PASSWORD = $script:E.Password }
+        Assert-Equal 2 $r.Code $r.Out
+        $s = Read-FmFakeState $script:E
+        foreach ($n in @('FolioPostgREST', 'FolioServer')) { Assert-Equal 'Running' $s.services.$n.status "실패 뒤에도 다시 켠다: $n" }
+    }
+
     It 'update: Folio DB 사본 → 교체 → 새 마이그레이션 → 시작, 되돌리면 사본으로 Folio DB와 마이그레이션 파일을 되돌린다' {
         $rel = New-FolioUpdate '0.6.1'
         Clear-Calls

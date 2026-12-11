@@ -279,6 +279,80 @@ function Invoke-Restore {
     return 0
 }
 
+# ---------------------------------------------------------------- Folio 데이터 가져오기 (folio-server-design 6.2)
+
+function Invoke-FolioImport {
+    # 개발 PC에서 만든 이전 묶음(클라우드 데이터, 오너 백업 공개 키로 암호화)을 새로 설치한 빈 Folio 서버에 넣는다.
+    # 순서: 묶음 확인 → 확인 낱말 → 백업 암호 → FolioServer·PostgREST 멈춤 → folio-import(풀기·해시·되살리기·첨부·점검)
+    #       → 마이그레이션 → 권한 → 모두 시작 → 점검. 이미 계정이나 첨부가 있으면 아무것도 바꾸지 않고 멈춘다.
+    $cfg = Get-ConfigOrFail
+    Write-FmStep 'Folio 데이터 가져오기'
+    if (-not (Test-FmFolioEnabled)) { Write-FmErr 'Folio 서버가 설치되어 있지 않습니다. 먼저 Folio 서버가 든 릴리스로 설치·업데이트하세요.'; return 2 }
+    $bundleOk = { param($v) if (-not (Test-Path -LiteralPath (Join-Path $v 'manifest.json.age'))) { '이전 묶음 폴더가 아닙니다(manifest.json.age가 없습니다).' } }
+    $bundle = $script:Opt.Source
+    if (-not $bundle -and @($script:Opt.Positional).Count) { $bundle = [string]$script:Opt.Positional[0] }
+    if (-not $bundle) { $bundle = Read-FmAnswer -Prompt '이전 묶음 폴더 경로' -Key 'folio_bundle' -Validate $bundleOk }
+    $bad = & $bundleOk $bundle
+    if ($bad) { Write-FmErr $bad; return 2 }
+    $recovery = Join-Path (Get-FmCloudDir $cfg) 'recovery-key.age'
+    if (-not (Test-Path -LiteralPath $recovery)) { Write-FmErr "복구 키 파일이 없습니다: $recovery"; return 2 }
+    Write-FmWarn '빈 Folio 서버에만 넣습니다. 이미 계정이나 첨부가 있으면 아무것도 바꾸지 않고 멈춥니다.'
+    Write-FmInfo '  가져오는 동안 Folio 앱 접속이 잠시 끊깁니다(메신저는 계속 됩니다).'
+    if (-not (Read-FmConfirmWord -Word '가져오기' -Alias 'IMPORT' -Given $script:Opt.Confirm)) { Write-FmInfo '취소했습니다.'; return 2 }
+    $pw = Read-FmBackupPassword
+    $d = Get-FmDataPaths $cfg.data_dir
+    $work = Join-Path $P.State "folio-import-$($ctx.Stamp)"
+    $imported = $false
+    # 단계별 걸린 시간(다운타임 추정용, 설계 6.3의 5번)
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $lap = { param($what) Write-FmInfo ("  ({0}: {1}초)" -f $what, [int]$sw.Elapsed.TotalSeconds); $sw.Restart() }
+    try {
+        Stop-FmService $script:FmFolioService
+        Stop-FmService $script:FmFolioRestService
+        Start-FmFolioDb
+        & $lap '서비스 멈춤'
+        New-FmDirectory $work
+        # 풀어 낸 평문(덤프, 첨부)은 SYSTEM·관리자만 읽는다
+        Set-FmAcl ([pscustomobject]@{ Path = $work; Protected = $true; Kind = 'Dir'; Aces = @((New-FmAce $script:SidSystem 'Full'), (New-FmAce $script:SidAdmins 'Full')) })
+        Write-FmInfo '  묶음 풀기 → 해시 대조 → 새 DB에 되살리기 → 첨부 넣기 → 행 수·첨부·구조·권한 점검'
+        $r = Invoke-FmExe -Arguments @('folio-import', '--bundle', $bundle, '--recovery', $recovery, '--passphrase-stdin', '--admin-url-file', $P.FolioAdminUrl,
+            '--pg-bin', $P.PgBin, '--bootstrap', $P.FolioBootstrap, '--storage-dir', $d.FolioStorage, '--work', $work, '--db', $script:FmFolioDb) -StdinText $pw -Mutating -AllowFailure -TimeoutSec 7200
+        $rh = ConvertTo-FmHashtable $r
+        & $lap '풀기·되살리기·점검'
+        if ([int](Get-FmValue $rh 'exit_code' 0) -eq 5) {
+            $imported = $true
+            foreach ($p in @(Get-FmValue $rh 'problems' @()) | Select-Object -First 10) { Write-FmErr "  $p" }
+            throw '넣은 데이터가 묶음과 맞지 않습니다.'
+        }
+        if ([int](Get-FmValue $rh 'exit_code' 0) -ne 0) { throw ("가져오지 못했습니다: " + (Protect-FmText ([string](Get-FmValue $rh 'error' '')))) }
+        $imported = $true
+        Write-FmOk ("가져왔습니다: 표 {0}개, 행 {1}개, 첨부 {2}개(원본 {3})" -f (Get-FmValue $rh 'tables' '?'), (Get-FmValue $rh 'rows' '?'), (Get-FmValue $rh 'files' '?'), (Get-FmValue $rh 'source_host' '?'))
+        # 이 릴리스에 묶음보다 새 마이그레이션이 있으면 맞춘다
+        Invoke-FmFolioMigrate | Out-Null
+        & $lap '마이그레이션'
+        Set-FmAllAcls $cfg
+        & $lap '폴더 권한'
+        Start-FmAllServices
+        & $lap '서비스 시작'
+    } catch {
+        Write-FmErr ("Folio 데이터 가져오기 실패: " + $_.Exception.Message)
+        if ($imported) { Write-FmWarn 'DB에는 넣었지만 점검을 통과하지 못했습니다. 관리자에게 알리고, 다시 하려면 Folio 서버를 지우고 새로 설치하세요.' }
+        else { Write-FmInfo '  DB와 첨부는 바꾸지 않았습니다.' }
+        try { Start-FmAllServices } catch { }
+        return 1
+    } finally {
+        $pw = $null
+        if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    $sw.Restart()
+    $res = Invoke-FmVerify -Config $cfg -SkipBackupRun
+    & $lap '점검'
+    Write-FmResults $res '가져온 뒤 점검' | Out-Null
+    if (@($res | Where-Object { $_.Status -eq 'fail' }).Count) { return 1 }
+    Write-FmInfo '  다음: Folio 앱 0.8.0으로 로그인·화면을 확인하세요(설계 6.3의 6번).'
+    return 0
+}
+
 # ---------------------------------------------------------------- update (설계 12.8)
 
 function Get-LatestReleaseAssets($Cfg) {
@@ -694,7 +768,8 @@ function Invoke-Uninstall {
 $script:Menu = @(
     @('1', 'status', '상태'), @('2', 'start', '시작'), @('3', 'stop', '중지'), @('4', 'restart', '다시 시작'),
     @('5', 'logs', '로그'), @('6', 'verify', '점검'), @('7', 'backup', '지금 백업'), @('8', 'restore', '복구'),
-    @('9', 'update', '업데이트'), @('10', 'rollback', '되돌리기'), @('11', 'config', '설정 변경'), @('12', 'uninstall', '제거')
+    @('9', 'update', '업데이트'), @('10', 'rollback', '되돌리기'), @('11', 'config', '설정 변경'), @('12', 'uninstall', '제거'),
+    @('13', 'folio-import', 'Folio 데이터 가져오기')
 )
 
 function Invoke-FmCommand([string] $Name) {
@@ -712,6 +787,7 @@ function Invoke-FmCommand([string] $Name) {
         'rollback' { return (Invoke-Rollback) }
         'config' { return (Invoke-Config) }
         'uninstall' { return (Invoke-Uninstall) }
+        'folio-import' { return (Invoke-FolioImport) }
         default { Write-FmErr "알 수 없는 명령: $Name"; Write-Host "  명령: $(($script:Menu | ForEach-Object { $_[1] }) -join ', ')"; return 2 }
     }
 }

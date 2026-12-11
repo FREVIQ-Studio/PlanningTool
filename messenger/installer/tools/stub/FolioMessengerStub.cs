@@ -288,6 +288,24 @@ public static class FolioMessengerStub
                     Out(new Dictionary<string, object> { { "ok", true }, { "restored", "folio" }, { "previous", "folio_before_" + DateTime.Now.ToString("yyyyMMddHHmmss") }, { "profiles", 2 } });
                     return 0;
                 }
+            case "folio-import":
+                {
+                    // 이전 묶음 가져오기 흉내: 복구 키 암호 확인 → 저장 폴더에 첨부 하나 → 결과. 점검 실패는 FM_STUB_FOLIO_IMPORT=mismatch
+                    string bundle = Arg(args, "--bundle"), storage = Arg(args, "--storage-dir"), work = Arg(args, "--work");
+                    if (!File.Exists(Path.Combine(bundle, "manifest.json.age"))) throw new Exception("이전 묶음 폴더가 아닙니다.");
+                    if (!CheckPass(Arg(args, "--recovery"), ReadPassphrase())) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "bad passphrase" } }); return 3; }
+                    if (!Directory.Exists(work)) throw new Exception("work dir missing");
+                    if (!Directory.Exists(Arg(args, "--pg-bin"))) throw new Exception("pg-bin missing");
+                    string mode = Environment.GetEnvironmentVariable("FM_STUB_FOLIO_IMPORT") ?? "";
+                    if (mode == "notempty") throw new Exception("대상 Folio DB가 비어 있지 않습니다(계정 2, 첨부 0). 새로 설치한 서버에만 넣습니다.");
+                    string dest = Path.Combine(storage, "attachments", "docs", "1");
+                    Directory.CreateDirectory(dest);
+                    File.WriteAllText(Path.Combine(dest, "a.png"), "png", Utf8);
+                    bool bad = mode == "mismatch";
+                    Out(new Dictionary<string, object> { { "ok", !bad }, { "problems", bad ? new[] { "행 수 다름: public.documents 1/2" } : new string[0] },
+                        { "tables", 37 }, { "rows", 2136 }, { "files", 1 }, { "previous", null }, { "source_host", "stub.pooler.example" } });
+                    return bad ? 5 : 0;
+                }
             default:
                 throw new Exception("unknown command " + cmd);
         }

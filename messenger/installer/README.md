@@ -28,7 +28,7 @@ tests/                   Pester 시험 (Pester 3.4와 5 모두)
 | dryrun | `install.bat --dry-run` | 아무것도 바꾸지 않는다. 바꿀 일을 `[계획]`으로 보인다. 조회(서비스, 포트, 전원, Defender)는 실제로 한다 |
 | test | 환경 변수 `FM_MODE=test`, `FM_FAKE_STATE=<json 경로>` | 파일은 지정한 임시 폴더(`--root`)에 실제로 쓰고, 서비스·방화벽·ACL·네트워크 시험은 가짜 상태 파일에 기록한다. 관리자 권한이 필요 없다. `C:\FolioMessenger`는 거부한다 |
 
-test 방식 전용 환경 변수: `FM_BACKUP_PASSWORD`(`--non-interactive`일 때만 읽는다), `FM_FAKE_HEALTHZ_FAIL_VERSION`(그 버전이 설치되면 /healthz 실패), `FM_FAKE_PUBLIC_UNREACHABLE=1`, `FM_STUB_SCHEMA_CHANGED=1`(가짜 실행 파일의 rollback-info), `FM_FAKE_FOLIO_FAIL_VERSION`(그 버전이 설치되면 Folio 서버 점검 실패), `FM_STUB_FOLIO_MIGRATE_FAIL=1`(가짜 folio-db-migrate 실패). 가짜 실행 파일은 부른 명령을 `<FM_FAKE_STATE>.calls`에 적는다.
+test 방식 전용 환경 변수: `FM_BACKUP_PASSWORD`(`--non-interactive`일 때만 읽는다), `FM_FAKE_HEALTHZ_FAIL_VERSION`(그 버전이 설치되면 /healthz 실패), `FM_FAKE_PUBLIC_UNREACHABLE=1`, `FM_STUB_SCHEMA_CHANGED=1`(가짜 실행 파일의 rollback-info), `FM_FAKE_FOLIO_FAIL_VERSION`(그 버전이 설치되면 Folio 서버 점검 실패), `FM_STUB_FOLIO_MIGRATE_FAIL=1`(가짜 folio-db-migrate 실패), `FM_STUB_FOLIO_IMPORT=mismatch|notempty`(가짜 folio-import 점검 실패·비어 있지 않음). 가짜 실행 파일은 부른 명령을 `<FM_FAKE_STATE>.calls`에 적는다.
 
 ## 시험
 
@@ -64,6 +64,7 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 | `folio-db-migrate --admin-url-file <f> --owner-url-file <f> --bootstrap <sql> --migrations <dir>` | `{ok, applied, skipped, created}` | DB 만들기 → 부트스트랩(슈퍼유저) → 마이그레이션(postgres) |
 | `folio-restore-db --admin-url-file <f> --pg-bin <d> --dump <p> --bootstrap <sql>` | `{ok, restored, previous, profiles}` | `restore`가 푼 `<target>\folio\folio.dump`로 새 DB를 만들어 바꿔 넣는다. 이전 DB는 `folio_before_<시각>`으로 남는다 |
 | `folio-dump-db --admin-url-file <f> --pg-bin <d> --out <p>` | `{ok, bytes}` | 업데이트 직전 Folio DB 사본(pg_dump -Fc). 파일이 있으면 실패 |
+| `folio-import --bundle <d> --recovery <recovery-key.age> --passphrase-stdin --admin-url-file <f> --pg-bin <d> --bootstrap <sql> --storage-dir <d> --work <d>` | `{ok, problems, tables, rows, files, previous, source_host}` | 이전 묶음을 빈 Folio DB에 넣고 점검한다. 비어 있지 않으면 바꾸지 않고 실패, 점검 실패는 종료 코드 5. 나머지 이전 명령(개발 PC에서 쓰는 `folio-export-cloud` 등)은 `messenger/server/src/main.ts` 머리 주석 |
 
 스크립트와 서버가 주고받는 파일:
 

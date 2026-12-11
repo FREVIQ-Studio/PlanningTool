@@ -365,6 +365,7 @@ export const chatCommands = [
       attach: A.list('붙일 파일 경로(여러 번 또는 쉼표)'),
       file_id: A.list('이미 올린 파일 ID'),
       mention: A.list('앞에 멘션할 사람(이름·UUID)'),
+      title: z.string().optional().describe('포스트형 채널의 새 글 제목(그 채널에서는 필수, 100자까지)'),
     }),
     async run(ctx, a) {
       const { m, r } = await open(ctx);
@@ -500,7 +501,7 @@ export const chatCommands = [
   }),
 ];
 
-interface SendArgs { body?: string; body_file?: string; thread?: string; attach?: string[]; file_id?: string[]; mention?: string[] }
+interface SendArgs { body?: string; body_file?: string; thread?: string; attach?: string[]; file_id?: string[]; mention?: string[]; title?: string }
 
 async function sendMessage(m: MessengerClient, r: Resolver, targetRef: string, a: SendArgs) {
   let body = readBody(a) ?? '';
@@ -519,6 +520,9 @@ async function sendMessage(m: MessengerClient, r: Resolver, targetRef: string, a
   if (fileCount > LIMITS.filesPerMessageMax) throw usage(`파일은 한 메시지에 ${LIMITS.filesPerMessageMax}개까지입니다.`);
   for (const f of a.file_id ?? []) if (!UUID_RE.test(f)) throw usage(`파일 ID 형식이 올바르지 않습니다: ${f}`);
   const threadRoot = a.thread !== undefined ? messageId(a.thread) : null;
+  const title = a.title?.normalize('NFC').trim() || null;
+  if (title && threadRoot !== null) throw usage('--title은 새 글에만 씁니다(답글·댓글에는 쓰지 않습니다).');
+  if (title && [...title].length > LIMITS.postTitleMax) throw usage(`제목은 ${LIMITS.postTitleMax}자까지입니다.`);
 
   // 대상 채널(DM이면 찾거나 연다)
   let channelId: number;
@@ -546,7 +550,7 @@ async function sendMessage(m: MessengerClient, r: Resolver, targetRef: string, a
     fileIds.push(up.file.id);
     uploaded.push({ id: up.file.id, name: up.file.name, size: up.file.size });
   }
-  const res = await m.write('messageSend', { params: { channel_id: channelId }, body: { body, thread_root_id: threadRoot, file_ids: fileIds }, target: channelId });
+  const res = await m.write('messageSend', { params: { channel_id: channelId }, body: { body, thread_root_id: threadRoot, file_ids: fileIds, ...(title ? { title } : {}) }, target: channelId });
   if (m.isAi && !res.duplicate) aiSendRecord(m.me.id);
   return { data: { message: slim(res.message), duplicate: res.duplicate, ...(opened ? { dm_opened: true } : {}), ...(uploaded.length ? { uploaded } : {}) } };
 }

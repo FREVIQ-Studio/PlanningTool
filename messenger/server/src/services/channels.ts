@@ -1,6 +1,7 @@
 // 채널·구성원·읽음 (설계 6.2, 6.3, 5.6, 9.1)
-import { LIMITS, type ChannelView, type MyChannelPrefsRequest } from '@folio/messenger-protocol';
+import { LIMITS, type ChannelMode, type ChannelView, type MyChannelPrefsRequest } from '@folio/messenger-protocol';
 import type { z } from 'zod';
+import { kickFromVoice } from './voice';
 import type { Actor, AppContext } from '../context';
 import { authorize, channelFor, readableChannelFor } from '../authz';
 import { E } from '../util/errors';
@@ -73,7 +74,7 @@ export function getChannel(ctx: AppContext, actor: Actor, id: number): ChannelVi
   return channelViewFor(ctx.db, a.channel, actor.id);
 }
 
-export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[] }): { id: number } {
+export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[]; mode?: ChannelMode }): { id: number } {
   authorize(actor, 'channel.create');
   const { db } = ctx;
   const name = body.name.normalize('NFC').trim();
@@ -83,8 +84,8 @@ export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'publ
   const others = activeUsers(ctx, body.member_ids.filter((u) => u.toLowerCase() !== actor.id), 'validation');
   const now = ctx.clock.now();
   const id = db.run(
-    'insert into channels (kind, name, name_key, topic, created_by, created_at) values (?, ?, ?, ?, ?, ?)',
-    body.kind, name, nameKey(name), body.topic, actor.id, now,
+    'insert into channels (kind, name, name_key, topic, created_by, created_at, mode) values (?, ?, ?, ?, ?, ?, ?)',
+    body.kind, name, nameKey(name), body.topic, actor.id, now, body.mode ?? 'chat',
   ).lastInsertRowid;
   const c = channelRow(ctx, id);
   // AI는 채널 소유자가 될 수 없다(설계 10.3)
@@ -158,6 +159,7 @@ export function leaveChannel(ctx: AppContext, actor: Actor, id: number): boolean
   authorize(actor, 'channel.leave', a);
   db.run('delete from channel_members where channel_id = ? and user_id = ?', id, actor.id);
   emit(ctx, 'member.left', id, actor.id, { channel_id: id, user_id: actor.id, reason: 'left' });
+  kickFromVoice(ctx, id, actor.id);
   return true;
 }
 
@@ -194,6 +196,7 @@ export function kick(ctx: AppContext, actor: Actor, id: number, userId: string):
   if (r.changes === 0) return;
   audit(ctx, actor, 'channel.kick', `${id}:${target}`, 'channels.kick');
   emit(ctx, 'member.left', id, target, { channel_id: id, user_id: target, reason: 'kicked' });
+  kickFromVoice(ctx, id, target);
 }
 
 export function setMyPrefs(ctx: AppContext, actor: Actor, id: number, body: z.infer<typeof MyChannelPrefsRequest>) {

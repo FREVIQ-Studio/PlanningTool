@@ -19,6 +19,8 @@ export interface Pending {
   threadRootId: number | null;
   body: string;
   files: FileMeta[];
+  /** 포스트형 채널의 새 글 제목 */
+  title?: string | null;
   createdAt: string;
   state: 'sending' | 'failed';
   error?: string;
@@ -244,7 +246,8 @@ export function setRead(d: ChatData, channelId: number, lastReadSeq: number, unr
 export type Ephemeral =
   | { t: 'typing'; ch: number; d: { user_id: string; thread_root_id: number | null } }
   | { t: 'presence.changed'; d: { user_id: string; status: 'online' | 'offline' } }
-  | { t: 'server.notice'; d: { level: 'info' | 'warn'; code: string | null; text: string } };
+  | { t: 'server.notice'; d: { level: 'info' | 'warn'; code: string | null; text: string } }
+  | { t: 'voice.state'; ch: number; d: { channel_id: number; user_ids: string[] } };
 
 export function applyEphemeral(d: ChatData, e: Ephemeral, now = Date.now()): ChatData {
   switch (e.t) {
@@ -261,6 +264,8 @@ export function applyEphemeral(d: ChatData, e: Ephemeral, now = Date.now()): Cha
     }
     case 'server.notice':
       return { ...d, notices: [...d.notices, { level: e.d.level, text: e.d.text }].slice(-5) };
+    case 'voice.state':
+      return patchChannel(d, e.d.channel_id, (c) => ({ ...c, voice_user_ids: e.d.user_ids }));
     default:
       return d;
   }

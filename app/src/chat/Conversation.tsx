@@ -178,20 +178,22 @@ export function ThreadPanel({ ctl, data, rootId, channel, onClose, readOnly }: {
     if (last) void ctl.markThreadRead(rootId, last).catch(() => {});
   }, [last, ctl, rootId]);
   const pending = data.pending.filter((p) => p.threadRootId === rootId);
+  const isPost = channel?.mode === 'forum';
+  const noun = isPost ? '댓글' : '답글';
   const disabled = channel?.archived_at ? '보관된 채널입니다.' : readOnly ? '앱 버전이 낮아 읽기만 할 수 있습니다.' : t?.root?.deleted_at ? '삭제된 메시지에는 답글을 달 수 없습니다.' : null;
   return <aside className="chat-thread" aria-label="스레드">
-    <header className="chat-thread-head"><strong>스레드</strong>{channel && <span className="muted">#{channelTitle(channel, data.users, data.me?.id)}</span>}
+    <header className="chat-thread-head"><strong className="chat-thread-title">{t?.root?.title ?? '스레드'}</strong>{channel && <span className="muted">#{channelTitle(channel, data.users, data.me?.id)}</span>}
       <IconButton label="스레드 닫기" onClick={onClose}><X size={16} /></IconButton></header>
     <div className="chat-thread-body">
       {!t?.root ? <div className="chat-loading">불러오는 중…</div> : <>
         <MessageRow m={t.root} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />
-        <div className="chat-thread-count">{t.replies.length ? `답글 ${t.root.reply_count}개` : '아직 답글이 없습니다.'}</div>
+        <div className="chat-thread-count">{t.replies.length ? `${noun} ${t.root.reply_count}개` : `아직 ${noun}이 없습니다.`}</div>
         {t.replies.map((m, i) => <MessageRow key={m.id} m={m} prev={t.replies[i - 1]} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />)}
         {t.hasMore && <button type="button" className="v055-text-btn" onClick={() => void ctl.loadReplies(rootId, true)}>답글 더 보기</button>}
         {pending.map((p) => <PendingRow key={p.requestId} p={p} ctl={ctl} />)}
       </>}
       <div ref={end} />
     </div>
-    {channel && <ChatComposer ctl={ctl} channelId={channel.id} threadRootId={rootId} members={members} disabled={disabled} label="스레드 답글" placeholder="답글 달기" />}
+    {channel && <ChatComposer ctl={ctl} channelId={channel.id} threadRootId={rootId} members={members} disabled={disabled} label={isPost ? '댓글' : '스레드 답글'} placeholder={isPost ? '댓글 달기' : '답글 달기'} />}
   </aside>;
 }

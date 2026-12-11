@@ -43,6 +43,8 @@ $ctx = New-FmContext -InstallRoot $InstallRoot -NonInteractive:([bool]$NonIntera
 $P = $ctx.Paths
 if ($ctx.Mode -ne 'dryrun' -and (Test-Path -LiteralPath $P.Root)) { New-Item -ItemType Directory -Path $P.Logs -Force | Out-Null }
 Start-FmLog ("ops-$((Get-Date).ToString('yyyyMMdd')).log")
+# 음성(LiveKit)은 bin\livekit-server.exe가 있을 때만 서비스 목록에 든다.
+Set-FmVoiceEnabled (Test-Path -LiteralPath $P.LivekitExe)
 
 # ---------------------------------------------------------------- 인자
 
@@ -321,7 +323,11 @@ function Invoke-UpdateApply {
     Unblock-FmTree $ctx.InstallRoot
     $defaults = Get-FmDefaults $ctx.InstallRoot
     $cfg['ticket'] = [ordered]@{ aud = $defaults.ticket_aud; public_keys = @($defaults.ticket_public_keys) }
+    # 새 배포물에 LiveKit이 들어왔으면 음성 서비스·설정·규칙을 더한다(빠졌으면 지운다).
+    Sync-FmVoice | Out-Null
+    Initialize-FmFolders $cfg
     Write-FmConfig $cfg
+    Update-FmVoiceFiles $cfg | Out-Null
     Install-FmAllServices
     Update-FmCaddyfile $cfg | Out-Null
     Set-FmAllFirewallRules $cfg
@@ -393,6 +399,9 @@ function Invoke-RollbackCore {
             }
         }
     } | Out-Null
+    Sync-FmVoice | Out-Null
+    Write-FmConfig $cfg
+    Update-FmVoiceFiles $cfg | Out-Null
     Install-FmAllServices
     Update-FmCaddyfile $cfg | Out-Null
     Set-FmAllAcls $cfg
@@ -519,6 +528,7 @@ function Invoke-Config {
         Write-FmCloudReadme $cfg
         Write-FmWarn "예전 백업은 $oldCloud 에 그대로 있습니다. 새 폴더에는 다음 백업부터 쌓입니다."
     }
+    Update-FmVoiceFiles $cfg | Out-Null
     Set-FmAllAcls $cfg
     Update-FmCaddyfile $cfg | Out-Null
     Set-FmAllFirewallRules $cfg
@@ -540,7 +550,7 @@ function Invoke-Config {
 function Invoke-Uninstall {
     $cfg = Read-FmConfig
     Write-FmStep '제거'
-    Write-Host '  서비스 세 개와 방화벽 규칙 셋, 프로그램 파일을 지웁니다.'
+    Write-Host '  메신저 서비스(음성 포함)와 방화벽 규칙, 프로그램 파일을 지웁니다.'
     if ($script:Opt.Purge) { Write-FmWarn '데이터 폴더도 지웁니다(/purge). 클라우드 폴더의 백업은 이 명령으로도 지우지 않습니다.' }
     else { Write-Host '  데이터 폴더, 클라우드 백업, 설정·인증서(config\, caddy\)는 남깁니다. 다시 install.bat을 실행하면 이어집니다.' }
     if (-not (Read-FmConfirmWord -Word '제거' -Alias 'UNINSTALL' -Given $script:Opt.Confirm)) { Write-FmInfo '취소했습니다.'; return 2 }
@@ -550,6 +560,8 @@ function Invoke-Uninstall {
         if (-not $given -and -not $ctx.NonInteractive) { $given = Read-Host "데이터까지 지우려면 워크스페이스 이름($ws)을 입력하세요" }
         if (-not $ws -or $given -cne $ws) { Write-FmErr '워크스페이스 이름이 맞지 않아 취소했습니다.'; return 2 }
     }
+    # 음성 실행 파일이 이미 없어도 예전 음성 서비스가 남아 있으면 그 규칙까지 지운다.
+    if (Get-FmServiceInfo $script:FmVoiceService) { Set-FmVoiceEnabled $true }
     foreach ($n in $script:FmStopOrder) { Remove-FmService $n }
     foreach ($rn in $script:FmRuleNames) { Remove-FmFirewallRule $rn }
     Write-FmOk '서비스와 방화벽 규칙을 지웠습니다.'

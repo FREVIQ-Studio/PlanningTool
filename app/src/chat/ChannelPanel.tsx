@@ -2,7 +2,7 @@
 // 0.6.2: 위쪽 종 단추로 메신저 알림 전체 켜기·끄기, 채널·DM 오른쪽 클릭 메뉴(ChannelMenu).
 import { useState, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Bell, BellOff, Hash, Lock, MessageSquareText, Music, Plus, Search, Star } from 'lucide-react';
+import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2 } from 'lucide-react';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, type ChatData } from './store';
@@ -11,6 +11,7 @@ import type { ConnStatus } from './transport';
 import { ChannelMenu, ChannelSettingsDialog } from './ChannelMenu';
 import { setChatNotify, useChatNotify } from './notifyPrefs';
 import { NotifySoundMenu } from './NotifySoundMenu';
+import { VoiceBar, VoicePeople } from './VoiceRoom';
 
 const STATUS_TEXT: Record<string, string> = {
   idle: '연결 전', connecting: '연결 중…', syncing: '맞추는 중…', live: '연결됨', reconnecting: '다시 연결하는 중…',
@@ -34,7 +35,8 @@ function Item({ c, title, online, onMenu }: { c: ChannelView; title: string; onl
   return <NavLink to={`/chat/c/${c.id}`} className={`chat-ch${unread ? ' chat-ch-unread' : ''}${c.me?.muted ? ' chat-ch-muted' : ''}`}
     onContextMenu={(e) => onMenu(c, e)} aria-haspopup="menu">
     <span className="chat-ch-icon" aria-hidden="true">
-      {isDm ? <span className={`chat-presence${online ? ' on' : ''}`} /> : c.kind === 'private' ? <Lock size={14} /> : <Hash size={14} />}
+      {isDm ? <span className={`chat-presence${online ? ' on' : ''}`} /> : c.mode === 'voice' ? <Volume2 size={14} /> : c.mode === 'forum' ? <LayoutList size={14} />
+        : c.kind === 'private' ? <Lock size={14} /> : <Hash size={14} />}
     </span>
     <span className="chat-ch-name">{title}</span>
     {badge > 0 && <span className="chat-ch-badge" aria-label={`${isDm ? '안 읽은 메시지' : '멘션'} ${badge}개`}>{badge > 99 ? '99+' : badge}</span>}
@@ -92,7 +94,9 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       <h3 className="chat-panel-h">채널
         {canCreate && <button type="button" className="v055-tool" aria-label="채널 만들기" title="채널 만들기" onClick={() => setDialog('create')}><Plus size={14} /></button>}
       </h3>
-      {chans.map((c) => <Item key={c.id} c={c} title={title(c)} onMenu={openMenu} />)}
+      {chans.map((c) => c.mode === 'voice'
+        ? <div key={c.id}><Item c={c} title={title(c)} onMenu={openMenu} /><VoicePeople ctl={ctl} data={data} channel={c} /></div>
+        : <Item key={c.id} c={c} title={title(c)} onMenu={openMenu} />)}
       <button type="button" className="chat-ch chat-ch-more" onClick={() => setDialog('browse')}>채널 찾아보기</button>
     </section>
     <section>
@@ -101,6 +105,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       </h3>
       {dms.map((c) => <Item key={c.id} c={c} title={title(c)} online={dmOnline(c)} onMenu={openMenu} />)}
     </section>
+    <VoiceBar ctl={ctl} data={data} />
     <div className={`chat-conn chat-conn-${data.status.state}`} role="status" title={data.status.detail ?? ''}>
       <span className="chat-conn-dot" />{statusText(data.status)}
     </div>

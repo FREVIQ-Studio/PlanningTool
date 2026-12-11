@@ -21,6 +21,8 @@ export interface EventSink {
   /** 지금 접속한 사용자(앱 연결 기준, 30초 유예 포함) */
   onlineUserIds(): string[];
   stats(): { authed: number; unauthed: number };
+  /** 음성 채널 참여자가 바뀌었다(일시 이벤트, 채널을 볼 수 있는 사람에게) */
+  voiceState?(channelId: number, userIds: string[]): void;
 }
 
 export interface AppContext {

@@ -20,13 +20,13 @@ const TS = '2026-12-11T05:00:00.000Z';
 const user = (id: string, name: string): User => ({ id, display_name: name, role: 'editor', status: 'active', job: null, is_ai: false, delegate_id: null, deleted: false });
 const channel = (id: number, o: Partial<ChannelView> = {}, me: Partial<NonNullable<ChannelView['me']>> = {}): ChannelView => ({
   id, kind: 'public', name: `ch${id}`, topic: '', created_by: ME, created_at: TS, archived_at: null, is_default: false, last_seq: 10,
-  member_count: 2, dm_user_ids: [],
+  member_count: 2, dm_user_ids: [], mode: 'chat', voice_user_ids: [],
   me: { role: 'member', joined_at: TS, last_read_seq: 10, notify_level: 'all', muted: false, starred: false, unread_count: 0, mention_count: 0, ...me },
   ...o,
 });
 const msg = (id: number, o: Partial<Message> = {}): Message => ({
   id, channel_id: 1, seq: id, thread_root_id: null, user_id: BOB, kind: 'user', body: `m${id}`, client_msg_id: null, via: null, is_ai: false,
-  created_at: TS, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, mentions: [], files: [], reactions: [], ...o,
+  created_at: TS, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, mentions: [], files: [], reactions: [], title: null, ...o,
 });
 const sync = (channels: ChannelView[], extra: Partial<SyncData> = {}): SyncData => ({
   epoch: 'ep1', sync_event_id: 5, me: user(ME, '나'), users: [user(BOB, '밥')], channels,

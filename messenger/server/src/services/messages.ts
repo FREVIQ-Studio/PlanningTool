@@ -65,8 +65,9 @@ function syncRefs(ctx: AppContext, messageId: number, body: string): void {
   for (const r of extractRefs(body)) ctx.db.run('insert or ignore into refs (message_id, kind, target, version) values (?, ?, ?, ?)', messageId, r.kind, r.target, r.version);
 }
 
-function indexMessage(ctx: AppContext, messageId: number, body: string): void {
-  const st = toSearchText(body);
+function indexMessage(ctx: AppContext, messageId: number, body: string, title: string | null = null): void {
+  // 포스트형 글의 제목도 찾을 수 있게 본문 앞에 붙여 색인한다
+  const st = toSearchText(title ? `${title}\n${body}` : body);
   ctx.db.run('update messages set search_text = ? where id = ?', st, messageId);
   ctx.db.run('delete from message_fts where rowid = ?', messageId);
   ctx.db.run('insert into message_fts (rowid, tokens) values (?, ?)', messageId, indexTokens(st));
@@ -163,6 +164,21 @@ export interface SendInput {
   body: string;
   thread_root_id: number | null;
   file_ids: string[];
+  /** 포스트형 채널의 새 글에만 */
+  title?: string | null;
+}
+
+/** 채널 종류 규칙 (selfhost-voice-design 5.2): 음성 채널엔 쓸 수 없고, 포스트형 새 글은 제목이 필수, 그 밖에는 제목을 받지 않는다 */
+function checkModeRules(channel: { mode: 'chat' | 'forum' | 'voice' }, isRoot: boolean, title: string | null): string | null {
+  if (channel.mode === 'voice') throw E.invalid('channel_is_voice', '음성 채널에는 메시지를 쓸 수 없습니다.');
+  const t = title?.normalize('NFC').trim() || null;
+  if (channel.mode === 'forum' && isRoot) {
+    if (!t) throw E.invalid('post_title_required', '포스트형 채널의 글에는 제목이 필요합니다.');
+    if ([...t].length > LIMITS.postTitleMax) throw E.invalid('post_title_too_long', `제목은 ${LIMITS.postTitleMax}자까지입니다.`);
+    return t;
+  }
+  if (t) throw E.invalid('title_not_allowed', '제목은 포스트형 채널의 글에만 쓸 수 있습니다.');
+  return null;
 }
 
 /** 메시지 만들기: 설계 6.2의 다섯 조건을 한 트랜잭션에서 검사한다 */
@@ -181,6 +197,7 @@ export function sendMessage(ctx: AppContext, actor: Actor, channelId: number, in
       throw E.invalid('thread_root_invalid', '답글을 달 수 없는 메시지입니다.');
     }
   }
+  const title = checkModeRules(a.channel, root == null, input.title ?? null);
   // 3. 붙이는 파일: 올린 사람이 본인, 아직 어디에도 붙지 않음, ready
   const fileIds = [...new Set(input.file_ids.map((f) => f.toLowerCase()))];
   if (fileIds.length) {
@@ -195,15 +212,15 @@ export function sendMessage(ctx: AppContext, actor: Actor, channelId: number, in
     db.run('update channels set last_seq = ? where id = ?', seq, channelId);
   }
   const id = db.run(
-    `insert into messages (channel_id, seq, thread_root_id, user_id, body, client_msg_id, kind, via_route, via_agent, is_ai, created_at)
-     values (?, ?, ?, ?, ?, ?, 'user', ?, ?, ?, ?)`,
-    channelId, seq, root?.id ?? null, actor.id, input.body, requestId, actor.session.kind, actor.session.agent, actor.isAi ? 1 : 0, now,
+    `insert into messages (channel_id, seq, thread_root_id, user_id, body, client_msg_id, kind, via_route, via_agent, is_ai, created_at, title)
+     values (?, ?, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)`,
+    channelId, seq, root?.id ?? null, actor.id, input.body, requestId, actor.session.kind, actor.session.agent, actor.isAi ? 1 : 0, now, title,
   ).lastInsertRowid;
   for (const f of fileIds) db.run('update files set message_id = ? where id = ?', id, f);
   // 4·5. 멘션(구성원만, @채널·@여기는 사람만)
   const mention = syncMentions(ctx, actor, a.channel, id, input.body);
   syncRefs(ctx, id, input.body);
-  indexMessage(ctx, id, input.body);
+  indexMessage(ctx, id, input.body, title);
   if (root) {
     subscribe(ctx, root.id, actor.id, true);
     if (root.user_id) subscribe(ctx, root.id, root.user_id);
@@ -227,23 +244,25 @@ export function messageById(ctx: AppContext, id: number): Message {
   return messageView(ctx.db, getRow(ctx, id));
 }
 
-export function editMessage(ctx: AppContext, actor: Actor, id: number, body: string): void {
+export function editMessage(ctx: AppContext, actor: Actor, id: number, body: string, title?: string): void {
   const { db } = ctx;
   const a = messageFor(db, actor, id);
   if (a.message.deleted_at != null) throw E.notFound('메시지를 찾을 수 없습니다.');
   authorize(actor, 'message.edit', a);
   authorize(actor, 'channel.post', a);
   if ([...body].length > LIMITS.messageBodyMax) throw E.invalid('body_too_long', `본문은 ${LIMITS.messageBodyMax}자까지입니다.`);
-  if (body === a.message.body) return;
+  // 제목은 포스트형 글(최상위)에서만 바꿀 수 있다. 주지 않으면 그대로
+  const newTitle = title === undefined ? a.message.title : checkModeRules(a.channel, a.message.thread_root_id == null, title);
+  if (body === a.message.body && newTitle === a.message.title) return;
   const now = ctx.clock.now();
   const n = db.get<{ n: number }>('select count(*) as n from message_edits where message_id = ?', id)!.n;
   db.run('insert into message_edits (message_id, n, body, edited_at) values (?, ?, ?, ?)', id, n + 1, a.message.body, now);
-  db.run('update messages set body = ?, edited_at = ? where id = ?', body, now, id);
+  db.run('update messages set body = ?, title = ?, edited_at = ? where id = ?', body, newTitle, now, id);
   const mention = syncMentions(ctx, actor, a.channel, id, body);
   // 빠진 사람은 멘션 알림(inbox)에서도 지운다. 이미 뜬 토스트는 거두지 않는다
   for (const u of mention.removed) db.run("delete from notifications where user_id = ? and message_id = ? and kind = 'mention'", u, id);
   syncRefs(ctx, id, body);
-  indexMessage(ctx, id, body);
+  indexMessage(ctx, id, body, newTitle);
   const row = getRow(ctx, id);
   emit(ctx, 'message.updated', a.channel.id, null, { message: messageView(db, row) });
   if (row.thread_root_id) for (const u of mention.added) subscribe(ctx, row.thread_root_id, u);

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { Dialog, Button } from '../components/ui/index';
 import { useToast } from '../components/ui';
 import { filterMentionables } from '../v3/Mention';
-import { ChannelName, type ChannelView } from './protocol';
+import { ChannelName, type ChannelMode, type ChannelView } from './protocol';
 import type { ChatController } from './controller';
 import type { ChatData } from './store';
 import { errorReason, errorText } from './transport';
@@ -29,7 +29,7 @@ export function BrowseDialog({ ctl, onClose, onCreate }: { ctl: ChatController; 
     <input className="chat-input" placeholder="채널 이름·주제로 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="채널 찾기" autoFocus />
     {list === null ? <p className="muted">불러오는 중…</p> : !shown.length ? <p className="muted">공개 채널이 없습니다.</p>
       : <ul className="chat-browse">{shown.map((c) => <li key={c.id}>
-        <div><strong>#{c.name}</strong> <span className="muted small">구성원 {c.member_count}</span>{c.topic && <div className="muted small">{c.topic}</div>}</div>
+        <div><strong>{c.mode === 'voice' ? '🔊 ' : c.mode === 'forum' ? '🗂 ' : '#'}{c.name}</strong> <span className="muted small">구성원 {c.member_count}</span>{c.topic && <div className="muted small">{c.topic}</div>}</div>
         <Button onClick={() => void open(c)}>{c.me ? '열기' : '참여'}</Button>
       </li>)}</ul>}
   </Dialog>;
@@ -56,6 +56,7 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [kind, setKind] = useState<'public' | 'private'>('public');
+  const [mode, setMode] = useState<ChannelMode>('chat');
   const [members, setMembers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
     if (!n.success) { setError(n.error.issues[0]?.message ?? '이름을 확인하세요.'); return; }
     setBusy(true);
     try {
-      const c = await ctl.create(kind, n.data, topic.trim(), kind === 'private' ? members : []);
+      const c = await ctl.create(kind, n.data, topic.trim(), kind === 'private' ? members : [], mode);
       onClose();
       nav(`/chat/c/${c.id}`);
     } catch (e) {
@@ -77,6 +78,11 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
   </>}>
     <label className="chat-field">이름<input className="chat-input" maxLength={80} value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="예: 전투-기획" autoFocus /></label>
     <label className="chat-field">주제(선택)<input className="chat-input" maxLength={250} value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
+    <fieldset className="chat-field"><legend>종류 (만든 뒤에는 바꿀 수 없습니다)</legend>
+      <label><input type="radio" name="chat-mode" checked={mode === 'chat'} onChange={() => setMode('chat')} /> 채팅: 메시지를 주고받습니다</label>
+      <label><input type="radio" name="chat-mode" checked={mode === 'forum'} onChange={() => setMode('forum')} /> 포스트: 제목 있는 글을 올리고 댓글로 이야기합니다</label>
+      <label><input type="radio" name="chat-mode" checked={mode === 'voice'} onChange={() => setMode('voice')} /> 음성: 들어가면 바로 말할 수 있습니다</label>
+    </fieldset>
     <fieldset className="chat-field"><legend>공개 범위</legend>
       <label><input type="radio" checked={kind === 'public'} onChange={() => setKind('public')} /> 공개: 누구나 찾아 들어올 수 있습니다</label>
       <label><input type="radio" checked={kind === 'private'} onChange={() => setKind('private')} /> 비공개: 초대한 사람만 봅니다</label>

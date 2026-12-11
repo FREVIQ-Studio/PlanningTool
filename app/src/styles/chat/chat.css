@@ -178,3 +178,39 @@
 .chat-lan { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 10px; }
 .chat-lan .chat-field { flex: 1; min-width: 180px; }
 .chat-lan p { flex-basis: 100%; margin: 0; }
+
+/* 0.7.0 채널 종류: 포스트형(카드 목록)·음성 (selfhost-voice-design 5장) */
+.chat-forum-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 20px; }
+.chat-posts { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-post { display: flex; align-items: stretch; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.chat-post:hover, .chat-post:focus-visible { border-color: var(--accent); outline: 0; }
+.chat-post.active { border-color: var(--accent); background: var(--accent-weak); }
+.chat-post-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.chat-post-title { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-post-excerpt { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-post-meta { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.chat-post-meta > span { display: inline-flex; align-items: center; gap: 3px; }
+.chat-post-thumb { flex: none; width: 72px; height: 72px; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
+.chat-post-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat-pending-failed { border-color: var(--danger); cursor: default; }
+.chat-forum-empty { padding: 32px 0; text-align: center; }
+.chat-forum-more { display: block; margin: 4px auto; }
+.chat-forum-new { border-bottom: 1px solid var(--line); padding-top: 10px; flex: none; }
+.chat-forum-new-head { display: flex; align-items: center; gap: 6px; padding: 0 16px; }
+.chat-forum-title { flex: 1; font-weight: 600; }
+.chat-thread-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chat-voice-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; color: var(--muted); }
+.chat-voice-people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.chat-voice-person { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 92px; color: var(--text); font-size: 12.5px; text-align: center; }
+.chat-voice-avatar { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--line); font-size: 20px; font-weight: 700; color: var(--muted); }
+.chat-voice-person.speaking .chat-voice-avatar { border-color: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 30%, transparent); }
+.chat-voice-actions { display: flex; gap: 8px; }
+.chat-ch-voice-people { list-style: none; margin: 0 0 2px 30px; padding: 0; font-size: 12.5px; color: var(--muted); }
+.chat-ch-voice-people li { display: flex; align-items: center; gap: 4px; padding: 1px 0; }
+.chat-ch-voice-people li.speaking { color: var(--ok); }
+.chat-voicebar { display: flex; align-items: center; gap: 6px; padding: 8px; margin: 0 2px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; }
+.chat-voicebar-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.chat-voicebar-info strong { color: var(--ok); font-size: 12px; }
+.chat-voicebar-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.chat-voicebar .on { color: var(--danger); }
+.chat-voice-error { color: var(--danger); text-align: center; max-width: 420px; }

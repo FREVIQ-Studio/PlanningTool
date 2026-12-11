@@ -9,6 +9,7 @@ pub mod files;
 pub mod hash;
 pub mod http;
 pub mod notify;
+pub mod relay;
 pub mod routes;
 pub mod ws;
 
@@ -80,6 +81,8 @@ struct Core {
 pub struct ChatState {
     core: Mutex<Core>,
     gate: Arc<Mutex<notify::Gate>>,
+    /// 로컬 중계(음성 신호). 처음 부를 때 띄운다
+    relay: tokio::sync::Mutex<Option<relay::RelayInfo>>,
 }
 
 impl ChatState {
@@ -662,4 +665,21 @@ mod tests {
         assert_eq!(percent_decode("100%"), "100%");
         assert_eq!(percent_decode("a%2"), "a%2");
     }
+}
+
+/// 로컬 중계 주소(selfhost-voice-design 3장). 음성(LiveKit) 신호가 쓴다. 처음 부를 때 띄우고 앱이 끝날 때까지 둔다.
+/// 보낼 곳은 지금 등록된 메신저 연결 정보(고정 CA·같은 망 주소)다
+#[tauri::command]
+pub async fn chat_relay(app: AppHandle, state: tauri::State<'_, ChatState>) -> Result<relay::RelayInfo, ChatError> {
+    let mut slot = state.relay.lock().await;
+    if let Some(info) = slot.as_ref() {
+        return Ok(info.clone());
+    }
+    let handle = app.clone();
+    let upstream: relay::Upstream = Arc::new(move || handle.state::<ChatState>().transport().ok());
+    let info = relay::start(relay::RelayConfig { secret: relay::new_secret(), prefixes: vec!["/rtc"], upstream })
+        .await
+        .map_err(|e| ChatError::new("network", format!("로컬 중계를 열지 못했습니다: {e}")))?;
+    *slot = Some(info.clone());
+    Ok(info)
 }

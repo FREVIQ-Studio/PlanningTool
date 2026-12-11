@@ -44,6 +44,19 @@ export const ConfigSchema = z.object({
   /** 야간 정리 시각(현지 시, 0~23) */
   cleanup_hour: z.number().int().min(0).max(23).default(4),
   log_console: z.boolean().default(true),
+  /** 음성(LiveKit, selfhost-voice-design 4장). null이면 음성 채널 입장이 voice_unavailable */
+  voice: z
+    .object({
+      /** LiveKit 서버 API 주소(서버 PC 안, 공유기로 열지 않는다) */
+      livekit_url: z.string().regex(/^https?:\/\/[^/?#]+\/?$/).default('http://127.0.0.1:7880'),
+      api_key: z.string().min(3).max(64).regex(/^[A-Za-z0-9_-]+$/),
+      /** API 비밀 파일(32자 이상). 메신저 서비스 계정만 읽는다 */
+      api_secret_file: z.string().min(1),
+      /** 입장 토큰 유효 시간(초). 입장에만 쓴다 */
+      token_ttl_s: z.number().int().min(60).max(3600).default(600),
+    })
+    .nullable()
+    .default(null),
 
   // ── 백업 서비스(설계 12.5). 설치(messenger/installer)가 쓴다. 서버 프로세스는 읽지 않는다 ──
   backup: z
@@ -91,6 +104,8 @@ export interface ResolvedConfig extends Config {
     backupLogs: string;
   };
   proxySecret: string | null;
+  /** LiveKit API 비밀(voice가 있을 때) */
+  voiceSecret: string | null;
 }
 
 export function resolvePaths(cfg: Config, baseDir = process.cwd()): ResolvedConfig['paths'] {
@@ -126,7 +141,13 @@ export function resolveConfig(raw: unknown, baseDir = process.cwd(), readSecret 
     proxySecret = readSecret(p).trim();
     if (proxySecret.length < 16) throw new Error('프록시 비밀이 너무 짧습니다(16자 이상).');
   }
-  return { ...cfg, paths: resolvePaths(cfg, baseDir), proxySecret };
+  let voiceSecret: string | null = null;
+  if (cfg.voice) {
+    const p = isAbsolute(cfg.voice.api_secret_file) ? cfg.voice.api_secret_file : resolve(baseDir, cfg.voice.api_secret_file);
+    voiceSecret = readSecret(p).trim();
+    if (voiceSecret.length < 32) throw new Error('음성 API 비밀이 너무 짧습니다(32자 이상).');
+  }
+  return { ...cfg, paths: resolvePaths(cfg, baseDir), proxySecret, voiceSecret };
 }
 
 /** config.json을 읽는다. 상대 경로는 설정 파일 위치 기준이다.
@@ -136,7 +157,7 @@ export function loadConfigFile(path: string, opts: { proxySecret?: boolean } = {
   const raw = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''));
   if (opts.proxySecret === false) {
     const cfg = ConfigSchema.parse(raw);
-    return { ...cfg, paths: resolvePaths(cfg, dirname(resolve(path))), proxySecret: null };
+    return { ...cfg, paths: resolvePaths(cfg, dirname(resolve(path))), proxySecret: null, voiceSecret: null };
   }
   return resolveConfig(raw, dirname(resolve(path)));
 }

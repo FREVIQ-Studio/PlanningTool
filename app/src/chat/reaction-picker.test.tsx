@@ -14,7 +14,7 @@ const users: Record<string, User> = { [ME]: { id: ME, display_name: '나', role:
 const m: Message = {
   id: 1, channel_id: 1, seq: 1, thread_root_id: null, user_id: ME, kind: 'user', body: 'hi', client_msg_id: null, via: null, is_ai: false,
   created_at: TS, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, mentions: [], files: [],
-  reactions: [{ emoji: '👍', count: 1, user_ids: [ME] }],
+  reactions: [{ emoji: '👍', count: 1, user_ids: [ME] }], title: null,
 };
 const size = { width: 262, height: 178 };
 const view = { width: 1000, height: 700 };

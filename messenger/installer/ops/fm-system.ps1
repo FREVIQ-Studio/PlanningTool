@@ -61,7 +61,7 @@ function Get-FmServiceBinPath($Spec) {
 function Test-FmOwnedServicePath([string] $Name, [string] $PathName) {
     # 메신저가 만든 서비스인지: WinSW 래퍼는 <이름>.exe, Caddy는 caddy.exe를 실행한다.
     if (-not $PathName) { return $true }
-    $marker = if ($Name -eq 'FolioMessengerCaddy') { 'caddy.exe' } else { "$Name.exe" }
+    $marker = if ($Name -eq 'FolioMessengerCaddy') { 'caddy.exe' } else { "$Name.exe" }   # FolioLiveKit도 WinSW 래퍼(FolioLiveKit.exe)
     return ($PathName -like "*$marker*")
 }
 
@@ -206,6 +206,19 @@ function Get-FmFirewallSpecs($Config) {
             Description = 'Folio 메신저: 메신저 서비스의 나가는 연결 차단.' },
         [pscustomobject]@{ Name = $script:FmRuleOutBackup; Direction = 'Outbound'; Action = 'Block'; Program = ''; Service = 'FolioMessengerBackup'; Protocol = 'Any'; LocalPort = 'Any'
             Description = 'Folio 메신저: 백업 서비스의 나가는 연결 차단(백업은 로컬 클라우드 동기화 폴더에만 쓴다).' }
+    ) + @(Get-FmVoiceFirewallSpecs)
+}
+
+function Get-FmVoiceFirewallSpecs {
+    # 음성 미디어(WebRTC): livekit-server.exe만 TCP 7881·UDP 7882를 받는다. 신호(/rtc)는 Caddy 포트로 들어오므로 7880은 열지 않는다.
+    # LiveKit은 바깥으로 STUN 응답·미디어를 보내야 하므로 나가는 연결은 막지 않는다.
+    if (-not (Test-FmVoiceEnabled)) { return @() }
+    $p = $script:Ctx.Paths
+    return @(
+        [pscustomobject]@{ Name = $script:FmRuleVoiceTcp; Direction = 'Inbound'; Action = 'Allow'; Program = $p.LivekitExe; Service = ''; Protocol = 'TCP'; LocalPort = [string]$script:FmVoiceTcpPort
+            Description = 'Folio 메신저 음성: LiveKit WebRTC TCP.' },
+        [pscustomobject]@{ Name = $script:FmRuleVoiceUdp; Direction = 'Inbound'; Action = 'Allow'; Program = $p.LivekitExe; Service = ''; Protocol = 'UDP'; LocalPort = [string]$script:FmVoiceUdpPort
+            Description = 'Folio 메신저 음성: LiveKit WebRTC UDP.' }
     )
 }
 

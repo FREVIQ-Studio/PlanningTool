@@ -137,13 +137,19 @@ export const PresenceChangedEvent = z.object({
   t: z.literal('presence.changed'),
   d: z.object({ user_id: UserId, status: z.enum(['online', 'offline']) }),
 });
+/** 음성 채널 참여자 바뀜(0.7.0). 채널을 볼 수 있는 사람에게. 처음 값은 접속 직후와 sync의 voice_user_ids */
+export const VoiceStateEvent = z.object({
+  t: z.literal('voice.state'),
+  ch: ChannelId,
+  d: z.object({ channel_id: ChannelId, user_ids: z.array(UserId) }),
+});
 export const ServerNoticeEvent = z.object({
   t: z.literal('server.notice'),
   d: z.object({ level: z.enum(['info', 'warn']), code: z.string().nullable(), text: z.string() }),
 });
 
 export const ServerFrame = z.union([
-  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent]),
+  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent]),
   ServerEvent,
 ]);
 export type ServerFrame = z.infer<typeof ServerFrame>;

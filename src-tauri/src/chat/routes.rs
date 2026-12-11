@@ -67,6 +67,7 @@ pub const ROUTES: &[Route] = &[
     Route { name: "channelInvite", op: "channels.invite", method: Method::Post, path: "/v1/channels/{channel_id}/members", auth: Auth::Session, write: true },
     Route { name: "channelKick", op: "channels.kick", method: Method::Delete, path: "/v1/channels/{channel_id}/members/{user_id}", auth: Auth::Session, write: true },
     Route { name: "channelMyPrefs", op: "channels.my_prefs", method: Method::Patch, path: "/v1/channels/{channel_id}/me", auth: Auth::Session, write: true },
+    Route { name: "voiceJoin", op: "voice.join", method: Method::Post, path: "/v1/channels/{channel_id}/voice/join", auth: Auth::Session, write: false },
     Route { name: "markRead", op: "channels.mark_read", method: Method::Post, path: "/v1/channels/{channel_id}/read", auth: Auth::Session, write: true },
     Route { name: "messageList", op: "messages.list", method: Method::Get, path: "/v1/channels/{channel_id}/messages", auth: Auth::Session, write: false },
     Route { name: "messageSend", op: "messages.send", method: Method::Post, path: "/v1/channels/{channel_id}/messages", auth: Auth::Session, write: true },

@@ -10,6 +10,7 @@ import { Hub } from './realtime/hub';
 import { createHttpServer, type HttpServer } from './http/server';
 import { ensureDefaultChannel } from './services/channels';
 import { scheduleJobs } from './ops/maintenance';
+import { scheduleVoiceReconcile } from './services/voice';
 import { createLogger, type Logger } from './util/logger';
 import { SERVER_VERSION } from './version';
 
@@ -83,6 +84,7 @@ export async function startApp(config: ResolvedConfig, opts: AppOptions = {}): P
   const http = createHttpServer(ctx, hub);
   const { port } = await http.listen();
   const stopJobs = opts.jobs === false ? () => {} : scheduleJobs(ctx);
+  const stopVoice = opts.jobs === false ? () => {} : scheduleVoiceReconcile(ctx);
   log.info('server.start', { version: SERVER_VERSION, port, pid: process.pid });
   let stopped = false;
   return {
@@ -94,6 +96,7 @@ export async function startApp(config: ResolvedConfig, opts: AppOptions = {}): P
       if (stopped) return;
       stopped = true;
       stopJobs();
+      stopVoice();
       hub.shutdown();
       await http.close();
       db.close();

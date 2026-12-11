@@ -9,6 +9,7 @@ import { revokeSession, epoch } from '../auth/sessions';
 import * as ch from '../services/channels';
 import * as msg from '../services/messages';
 import { search } from '../services/search';
+import { joinVoice } from '../services/voice';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
 import { E } from '../util/errors';
@@ -247,6 +248,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
     replay: (c, ref) => ({ me: ch.channelViewById(c.ctx, c.actor, Number(ref)).me }),
   },
+  voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
   markRead: {
     policy: 'channel.member',
     kind: 'write',
@@ -277,7 +279,8 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     kind: 'write',
     write: (c) => {
       const id = P<number>(c, 'message_id');
-      msg.editMessage(c.ctx, c.actor, id, B<{ body: string }>(c).body);
+      const b = B<{ body: string; title?: string }>(c);
+      msg.editMessage(c.ctx, c.actor, id, b.body, b.title);
       return { result: { message: msg.messageById(c.ctx, id) }, ref: String(id) };
     },
     replay: (c, ref) => ({ message: msg.messageById(c.ctx, Number(ref)) }),

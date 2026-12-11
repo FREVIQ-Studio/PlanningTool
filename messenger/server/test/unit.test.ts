@@ -261,8 +261,8 @@ describe('db and maintenance', () => {
   it('migrates once and refuses a newer schema', () => {
     const d = tmp();
     const db = openDb(join(d, 'm.db'), 'ws');
-    expect(schemaVersion(db)).toBe(1);
-    expect(migrate(db, 'ws')).toEqual({ from: 1, to: 1 });
+    expect(schemaVersion(db)).toBe(2);
+    expect(migrate(db, 'ws')).toEqual({ from: 2, to: 2 });
     db.run('insert into schema_migrations (version, name, applied_at) values (99, ?, 0)', 'future');
     try {
       expect(() => migrate(db, 'ws')).toThrow(/99/);
@@ -281,7 +281,7 @@ describe('db and maintenance', () => {
       const info = await snapshot(s.ctx.db, out, Date.UTC(2026, 11, 11, 3, 0, 0));
       expect(info.dir).toBe(join(out, '20261211-030000Z'));
       expect(existsSync(join(info.dir, 'snapshot.json'))).toBe(true);
-      expect(JSON.parse(readFileSync(join(info.dir, 'snapshot.json'), 'utf8')).schema_version).toBe(1);
+      expect(JSON.parse(readFileSync(join(info.dir, 'snapshot.json'), 'utf8')).schema_version).toBe(2);
       expect(integrity(info.db)).toMatchObject({ ok: true, integrity: 'ok', fts: 'ok', foreign_keys: 0 });
 
       const oldEpoch = s.ctx.db.get<{ instance_epoch: string }>('select instance_epoch from workspace')!.instance_epoch;

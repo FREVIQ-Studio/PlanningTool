@@ -20,6 +20,7 @@ import { ApiError, E } from '../util/errors';
 import { compareVersion, safeEqual } from '../util/misc';
 import { HANDLERS, assertPolicies, type Call, type WriteHandler } from './routes';
 import type { Hub } from '../realtime/hub';
+import { handleVoiceWebhook, VOICE_WEBHOOK_PATH } from '../services/voice';
 
 interface Compiled {
   name: RouteName;
@@ -259,6 +260,13 @@ export function createHttpServer(ctx: AppContext, hub: Hub): HttpServer {
     let actor: Actor | null = null;
     let op: string | undefined;
     try {
+      // LiveKit 웹훅: 같은 PC의 LiveKit이 Caddy를 거치지 않고 보낸다. 프록시 비밀 대신 LiveKit 서명(본문 해시 포함)으로 확인한다
+      if (req.url === VOICE_WEBHOOK_PATH && req.method === 'POST' && ctx.config.voice) {
+        const raw = await readBody(req, 64 * 1024);
+        const ok = handleVoiceWebhook(ctx, typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined, raw);
+        sendJson(res, ok ? 200 : 401, ok ? { ok: true } : { code: 'PT401', message: '서명이 맞지 않습니다.', details: { reason: 'session_missing' } });
+        return { status: ok ? 200 : 401, op: 'voice.webhook' };
+      }
       ip = gate(req);
       const url = new URL(req.url ?? '/', 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();

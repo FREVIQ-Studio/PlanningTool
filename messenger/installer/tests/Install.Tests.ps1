@@ -91,7 +91,7 @@ Describe 'install.ps1과 messenger.ps1 (test 방식)' {
         Assert-Equal 0 @($newLog | Where-Object { $_ -like 'stop *' -or $_ -like 'start *' }).Count "수리는 바뀐 것이 없으면 다시 시작하지 않는다: $($newLog -join ',')"
     }
 
-    It 'status·stop·start: 중지는 백업 → Caddy → 메신저 순서' {
+    It 'status·stop·start: 중지는 백업 → 메신저 → Caddy 순서(메신저의 1012가 Caddy를 거쳐 나간다)' {
         $r = Invoke-FmMessenger $script:E @('status')
         Assert-Equal 0 $r.Code $r.Out
         Assert-Match $r.Out '버전: 0\.1\.0'
@@ -99,7 +99,7 @@ Describe 'install.ps1과 messenger.ps1 (test 방식)' {
         $r = Invoke-FmMessenger $script:E @('stop')
         Assert-Equal 0 $r.Code
         $log = @((Read-FmFakeState $script:E).log)
-        Assert-Equal 'stop FolioMessengerBackup,stop FolioMessengerCaddy,stop FolioMessenger' (($log | Select-Object -Last 3) -join ',')
+        Assert-Equal 'stop FolioMessengerBackup,stop FolioMessenger,stop FolioMessengerCaddy' (($log | Select-Object -Last 3) -join ',')
         Assert-Equal 1 (Invoke-FmMessenger $script:E @('status')).Code '멈춘 동안 status는 1'
         Assert-Equal 0 (Invoke-FmMessenger $script:E @('start')).Code
         $log = @((Read-FmFakeState $script:E).log)

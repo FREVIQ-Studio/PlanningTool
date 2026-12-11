@@ -116,7 +116,7 @@ function Invoke-Status {
 
 function Invoke-Start { Write-FmStep '시작 (메신저 → Caddy → 백업)'; Start-FmAllServices; Write-FmOk '시작했습니다.'; return 0 }
 function Invoke-Stop {
-    Write-FmStep '중지 (백업 → Caddy → 메신저)'
+    Write-FmStep '중지 (백업 → 메신저 → Caddy)'
     Write-FmInfo '  접속자에게 재시작 알림을 보낸 뒤 멈춥니다. 팀원 앱은 다시 켜지면 스스로 붙습니다.'
     Stop-FmAllServices; Write-FmOk '멈췄습니다.'; return 0
 }

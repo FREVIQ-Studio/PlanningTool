@@ -7,7 +7,9 @@ $ErrorActionPreference = 'Stop'
 
 $script:FmServiceNames = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
 $script:FmStartOrder = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
-$script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessengerCaddy', 'FolioMessenger')
+# 메신저를 Caddy보다 먼저 멈춘다: 메신저가 Caddy를 거쳐 접속자에게 재시작 알림(닫기 1012)을 보내야 앱이 바로 다시 붙는다.
+# Caddy를 먼저 멈추면 접속자는 Caddy의 1001만 받았다(실제 설치 시험에서 발견).
+$script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessenger', 'FolioMessengerCaddy')
 $script:FmRuleIn = 'FolioMessenger-In'
 $script:FmRuleOut = 'FolioMessenger-Out-Block'
 $script:FmRuleOutBackup = 'FolioMessengerBackup-Out-Block'

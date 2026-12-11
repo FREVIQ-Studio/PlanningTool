@@ -9,9 +9,22 @@ type Client = Pick<pg.Client, 'query'>;
 
 export const BOOTSTRAP_SQL = new URL('../../db/bootstrap.sql', import.meta.url);
 
-/** 슈퍼유저 연결로 부트스트랩을 적용한다. 다시 실행해도 안전하다 */
+/**
+ * 슈퍼유저 연결로 부트스트랩을 적용한다. 다시 실행해도 안전하다.
+ * 한 번의 질의(암묵 트랜잭션)라 실패하면 통째로 되돌아간다. 역할은 클러스터 전체 객체라서
+ * 다른 DB의 부트스트랩과 겹치면 "tuple concurrently updated"가 날 수 있어 몇 번 다시 한다.
+ */
 export async function applyBootstrap(admin: Client, sql: string = readFileSync(BOOTSTRAP_SQL, 'utf8')): Promise<void> {
-  await admin.query(sql);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await admin.query(sql);
+      return;
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      if (attempt >= 5 || !/tuple concurrently (updated|deleted)/.test(m)) throw e;
+      await new Promise((r) => setTimeout(r, 100 * attempt + Math.floor(Math.random() * 100)));
+    }
+  }
 }
 
 export interface MigrationFile { version: string; name: string; file: string }

@@ -365,6 +365,10 @@ export class AuthService {
     return (await this.db.query<UserRow>(`select ${USER_COLS} from auth.users where id = $1`, [uid])).rows[0] ?? null;
   }
 
+  async findUserByEmail(email: string): Promise<UserRow | null> {
+    return (await this.db.query<UserRow>(`select ${USER_COLS} from auth.users where lower(email) = lower($1) and deleted_at is null`, [email])).rows[0] ?? null;
+  }
+
   /** 오래된 기록 정리: 만료 세션, 쓴 지 오래된 갱신 토큰, 지난 일회용 토큰 */
   async sweep(): Promise<void> {
     await this.db.query(`delete from auth.sessions where not_after < now()`);

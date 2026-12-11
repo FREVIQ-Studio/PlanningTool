@@ -1,96 +1,29 @@
 // FolioServer 로그인(설계 4.2)과 /rest/v1 중계를 실제 supabase-js로 확인한다.
 // 선택 시험: FOLIO_TEST_PG_URL(슈퍼유저 접속)과 FOLIO_POSTGREST_BIN이 있을 때만 돈다.
-import { spawn, type ChildProcess } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import pg from 'pg';
+import type pg from 'pg';
 import { SignJWT, decodeJwt } from 'jose';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyBootstrap, applyMigrations } from '../src/db/migrate';
-import { FolioConfigSchema } from '../src/config';
-import { startFolioServer, type FolioServer } from '../src/server';
+import type { FolioServer } from '../src/server';
+import { HAVE_NATIVE, startNative, type NativeEnv } from './native-env';
 
-const ADMIN = process.env.FOLIO_TEST_PG_URL;
-const POSTGREST = process.env.FOLIO_POSTGREST_BIN;
-const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'supabase', 'migrations');
-const JWT_SECRET = 'folio-test-jwt-secret-0123456789abcdef0123456789';
-const PGRST_PORT = 13301;
-
-const dbName = `folio_a_${Date.now().toString(36)}`;
-const urlFor = (user?: string) => {
-  const u = new URL(ADMIN!);
-  u.pathname = `/${dbName}`;
-  if (user) { u.username = user; u.password = ''; }
-  return u.toString();
-};
-
-describe.skipIf(!ADMIN || !POSTGREST)('FolioServer 로그인과 REST 중계', () => {
-  let admin: pg.Client;
+describe.skipIf(!HAVE_NATIVE)('FolioServer 로그인과 REST 중계', () => {
+  let env: NativeEnv;
   let owner: pg.Client;
-  let rest: ChildProcess | undefined;
   let srv: FolioServer;
   let base = '';
   let anonKey = '';
-  const client = (): SupabaseClient =>
-    createClient(base, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const client = (): SupabaseClient => env.client();
 
   beforeAll(async () => {
-    const root = new pg.Client({ connectionString: ADMIN });
-    await root.connect();
-    await root.query(`create database ${dbName} template template0 encoding 'UTF8' locale 'C'`);
-    await root.end();
-    admin = new pg.Client({ connectionString: urlFor() });
-    await admin.connect();
-    await applyBootstrap(admin);
-    owner = new pg.Client({ connectionString: urlFor('postgres') });
-    await owner.connect();
-    await applyMigrations(owner, MIGRATIONS);
-
-    rest = spawn(POSTGREST!, [], {
-      env: {
-        ...process.env,
-        PATH: `${process.env.FOLIO_PG_BIN ?? ''};${process.env.PATH}`,
-        PGRST_DB_URI: urlFor('authenticator'),
-        PGRST_DB_SCHEMAS: 'public',
-        PGRST_DB_ANON_ROLE: 'anon',
-        PGRST_JWT_SECRET: JWT_SECRET,
-        PGRST_JWT_AUD: 'authenticated',
-        PGRST_SERVER_HOST: '127.0.0.1',
-        PGRST_SERVER_PORT: String(PGRST_PORT),
-      },
-      stdio: 'ignore',
-    });
-    for (let i = 0; i < 100; i++) {
-      try { if ((await fetch(`http://127.0.0.1:${PGRST_PORT}/`)).status < 500) break; } catch { /* 기동 중 */ }
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
-    anonKey = await new SignJWT({ role: 'anon', iss: 'folio' }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-      .setIssuedAt().setExpirationTime('10y').sign(new TextEncoder().encode(JWT_SECRET));
-    const cfg = FolioConfigSchema.parse({
-      listen: { host: '127.0.0.1', port: 0 },
-      anon_key: anonKey,
-      jwt_secret_file: 'unused',
-      db_url_file: 'unused',
-      postgrest_url: `http://127.0.0.1:${PGRST_PORT}`,
-      auth: { refresh_reuse_s: 0 },
-    });
-    srv = await startFolioServer(cfg, { jwtSecret: new TextEncoder().encode(JWT_SECRET), dbUrl: urlFor('folio_server') }, { log: { info() {}, warn: (m, f) => console.warn(m, f), error: (m, f) => console.error(m, f) } });
-    base = `http://127.0.0.1:${srv.port}`;
+    env = await startNative('a', 13301);
+    ({ owner, srv, base, anonKey } = env);
   }, 180_000);
 
   afterAll(async () => {
-    await srv?.close();
-    rest?.kill();
-    await owner?.end();
-    await admin?.end();
-    if (!ADMIN || !POSTGREST) return;
-    const root = new pg.Client({ connectionString: ADMIN });
-    await root.connect();
-    await root.query(`drop database if exists ${dbName} with (force)`);
-    await root.end();
+    await env?.close();
   });
+
 
   it('apikey가 없거나 틀리면 401, 사전 요청(OPTIONS)과 healthz는 키 없이 된다', async () => {
     expect((await fetch(`${base}/rest/v1/profiles`)).status).toBe(401);

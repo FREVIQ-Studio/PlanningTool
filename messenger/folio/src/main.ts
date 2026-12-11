@@ -1,7 +1,7 @@
 // FolioServer 진입점. 서비스 등록·설치는 설치 PR(설계 8장)에서 붙인다.
 //   serve --config <folio.json>
 import { createLogger, type LogFields } from '../../server/src/util/logger';
-import { loadFolioConfig, readSecrets } from './config';
+import { loadFolioConfig, readSecrets, resolveFrom } from './config';
 import { startFolioServer } from './server';
 import type { LogSink } from './http/server';
 
@@ -20,6 +20,8 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const { cfg, base } = loadFolioConfig(path);
+  cfg.storage_dir = resolveFrom(base, cfg.storage_dir);
+  if (cfg.log_dir) cfg.log_dir = resolveFrom(base, cfg.log_dir);
   const logger = createLogger({ dir: cfg.log_dir, console: true, prefix: 'folio' });
   const log: LogSink = { info: (m, f) => logger.info(m, fields(f)), warn: (m, f) => logger.warn(m, fields(f)), error: (m, f) => logger.error(m, fields(f)) };
   const srv = await startFolioServer(cfg, readSecrets(cfg, base), { log });

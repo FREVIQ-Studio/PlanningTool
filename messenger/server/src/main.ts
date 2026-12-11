@@ -20,6 +20,9 @@
 //   verify-release --zip <p> --sig <p>                          {ok}
 //   rollback-info --config <p> --snapshot <db 사본>             {messages_since, schema_changed}
 //
+// Folio 서버(docs/design/folio-server-design.md): folio-serve, folio-check-config, folio-db-passwords, folio-db-migrate,
+// folio-restore-db. 설명은 messenger/folio/src/ops/cli.ts
+//
 // 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 실패면 {ok:false, error}와 0 아닌 종료 코드. 비밀은 출력하지 않는다.
 import { loadConfigFile } from './config';
 import { KeyRing } from './auth/signed';
@@ -184,9 +187,15 @@ async function main(argv: string[]): Promise<number> {
       if (args.includes('--exit-with-parent')) watchParent(process.ppid, () => stop('parent_gone'));
       return -1; // 계속 돈다
     }
-    default:
-      process.stderr.write('사용법: folio-messenger <serve|backup-service|check-config|migrate|snapshot|integrity|prepare-restore|backup-keygen|backup-key-info|backup-verify|backup-list|restore|verify-release|rollback-info|version> …\n');
+    default: {
+      if (cmd?.startsWith('folio-')) {
+        const { runFolioCommand } = await import('../../folio/src/ops/cli');
+        const code = await runFolioCommand(cmd, args, { watchParent: (onGone) => watchParent(process.ppid, onGone) });
+        if (code !== null) return code;
+      }
+      process.stderr.write('사용법: folio-messenger <serve|backup-service|check-config|migrate|snapshot|integrity|prepare-restore|backup-keygen|backup-key-info|backup-verify|backup-list|restore|verify-release|rollback-info|version|folio-…> …\n');
       return 2;
+    }
   }
 }
 

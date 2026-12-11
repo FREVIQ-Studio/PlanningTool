@@ -24,6 +24,7 @@ import { SERVER_VERSION } from '../version';
 import * as age from './age';
 import { integrity, prepareRestore, snapshot } from './maintenance';
 import { storagePath } from '../services/files';
+import { backupFolio, restoreFolio, verifyFolio, type Crypto, type FolioManifest } from './folio-backup';
 
 export class BackupError extends Error {
   constructor(message: string, readonly exitCode = 1) {
@@ -48,6 +49,8 @@ export interface Manifest {
   extra: { path: string; size: number; sha256: string };
   files: { sha256: string; size: number }[];
   missing_files: string[];
+  /** Folio 서버를 함께 담았을 때(설정에 folio가 있을 때)만 */
+  folio?: FolioManifest;
 }
 
 interface Extra {
@@ -154,6 +157,16 @@ function encryptNew(src: string, dest: string, recipient: Buffer): void {
   age.encryptFile(src, dest, [{ kind: 'x25519', publicKey: recipient }]);
 }
 
+/** Folio 백업 부분에 넘기는 암호화 도구(같은 키, 같은 첨부 저장소) */
+function cryptoFor(root: string, recipient: Buffer | null, priv: Buffer | null): Crypto {
+  return {
+    encryptNew: (src, dest) => encryptNew(src, dest, recipient!),
+    encryptBytesNew: (data, dest) => encryptBytesNew(data, dest, recipient!),
+    decryptChecked: (src, dest, want) => decryptChecked(src, dest, priv!, want),
+    blobPath: (sha) => fileBlobPath(root, sha),
+  };
+}
+
 function encryptBytesNew(data: Buffer, dest: string, recipient: Buffer): void {
   if (existsSync(dest)) throw new BackupError('이미 있는 백업 파일을 덮어쓰려 했습니다.');
   mkdirSync(dirname(dest), { recursive: true });
@@ -204,6 +217,8 @@ export interface BackupResult {
   caddy_files: number;
   /** 사설 CA를 읽지 못했을 때 그 까닭. 백업은 그래도 만든다(DB·첨부가 더 중요하다) */
   caddy_warning?: string;
+  /** 이번에 새로 담은 Folio 첨부 수(Folio가 없으면 없음) */
+  folio_files_added?: number;
 }
 
 export interface LastBackup {
@@ -329,12 +344,23 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string,
     const ex = collectExtra(cfg, configPath);
     const extra = Buffer.from(JSON.stringify(ex.extra), 'utf8');
     encryptBytesNew(extra, join(root, ...extraRel.split('/')), recipient);
+    let folio: { manifest: FolioManifest; files_added: number } | null = null;
+    if (cfg.folio) {
+      mkdirSync(cfg.paths.backupStaging, { recursive: true });
+      const fw = mkdtempSync(join(cfg.paths.backupStaging, 'fm-folio-'));
+      try {
+        folio = await backupFolio(cfg.folio, root, fw, stamp, cryptoFor(root, recipient, null));
+      } finally {
+        rmSync(fw, { recursive: true, force: true });
+      }
+    }
     const manifest: Manifest = {
       format: MANIFEST_FORMAT, stamp, created_at: new Date(now).toISOString(), server_version: SERVER_VERSION, schema, epoch,
       snapshot_created_at: new Date(snap.createdAt).toISOString(),
       db: { path: dbRel, ...dbHash },
       extra: { path: extraRel, size: extra.length, sha256: createHash('sha256').update(extra).digest('hex') },
       files, missing_files: missing,
+      ...(folio ? { folio: folio.manifest } : {}),
     };
     encryptBytesNew(Buffer.from(JSON.stringify(manifest), 'utf8'), join(root, 'manifest', `${stamp}.json.age`), recipient);
     writeReadme(root);
@@ -342,6 +368,7 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string,
     return {
       ok: true, stamp, db_snapshot: dbRel, files_added: added, files_total: files.length, missing_files: missing.length, deleted_old: deleted,
       caddy_files: Object.keys(ex.extra.caddy_pki).length, ...(ex.caddyWarning ? { caddy_warning: ex.caddyWarning } : {}),
+      ...(folio ? { folio_files_added: folio.files_added } : {}),
     };
   } finally {
     if (work) rmSync(work, { recursive: true, force: true });
@@ -466,6 +493,7 @@ export function verifyBackup(cfg: ResolvedConfig, passphrase: string, which: str
       rmSync(join(work, 'f'), { force: true });
       checked++;
     }
+    if (m.folio) checked += verifyFolio(m.folio, root, work, cryptoFor(root, null, priv));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -479,7 +507,7 @@ export function verifyBackup(cfg: ResolvedConfig, passphrase: string, which: str
 export function restore(
   cfg: ResolvedConfig,
   opts: { date: string; target: string; caddyData: string | null; passphrase: string },
-): { files: number; stamp: string; epoch: string; missing_files: number; caddy_files: number } {
+): { files: number; stamp: string; epoch: string; missing_files: number; caddy_files: number; folio?: { files: number; config_files: number } } {
   const root = cloudRoot(cfg);
   if (existsSync(opts.target) && readdirSync(opts.target).length) throw new BackupError('복구 대상 폴더가 비어 있지 않습니다.');
   const { priv } = openRecovery(recoveryPath(cfg), opts.passphrase);
@@ -519,7 +547,9 @@ export function restore(
   }
   if (extra.config) writeFileSync(join(t, 'backups', `config-${stamp}.json`), extra.config);
   const prep = prepareRestore(dbPath);
-  return { files, stamp, epoch: prep.epoch, missing_files: m.missing_files.length, caddy_files: caddyFiles };
+  // Folio: 덤프·첨부·설정을 <target>\folio\ 아래에 푼다. DB 되살리기는 folio-restore-db가 한다
+  const folio = m.folio ? restoreFolio(m.folio, root, t, cryptoFor(root, null, priv)) : undefined;
+  return { files, stamp, epoch: prep.epoch, missing_files: m.missing_files.length, caddy_files: caddyFiles, ...(folio ? { folio } : {}) };
 }
 
 // ── 되돌리기 정보 ──

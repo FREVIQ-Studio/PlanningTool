@@ -78,6 +78,15 @@ export const ConfigSchema = z.object({
   caddy_data_dir: z.string().nullable().default(null),
   /** 백업 서비스 로그 폴더. 없으면 <log 폴더>\..\backup */
   backup_log_dir: z.string().nullable().default(null),
+  /** Folio 서버(docs/design/folio-server-design.md 6.1): 있으면 백업에 Folio DB·첨부·설정을 함께 담는다 */
+  folio: z.object({
+    /** PostgreSQL bin 폴더(pg_dump) */
+    pg_bin: z.string().min(1),
+    /** 백업 역할(folio_backup) 접속 주소가 든 파일. 백업 서비스만 읽는다 */
+    backup_db_url_file: z.string().min(1),
+    storage_dir: z.string().min(1),
+    config_dir: z.string().min(1),
+  }).nullable().default(null),
 });
 // 모르는 키는 무시한다(설치 스크립트가 쓰는 public_ip·ticket·schema 같은 키). 키 뜻을 바꿀 때는 설치 쪽 schema를 올린다.
 export type Config = z.infer<typeof ConfigSchema>;

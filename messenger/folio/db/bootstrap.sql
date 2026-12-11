@@ -17,7 +17,10 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'authenticator') then create role authenticator login noinherit; end if;
   -- FolioServer 접속 역할: auth/storage 표 주인. 요청마다 authenticated로 바꿔 RLS를 받는다
   if not exists (select 1 from pg_roles where rolname = 'folio_server') then create role folio_server login noinherit; end if;
+  -- 백업 역할(pg_dump): 모든 표를 읽기만 한다. RLS가 걸린 표도 덤프해야 하므로 bypassrls
+  if not exists (select 1 from pg_roles where rolname = 'folio_backup') then create role folio_backup login bypassrls; end if;
 end $$;
+grant pg_read_all_data to folio_backup;
 
 alter role postgres nosuperuser;
 grant anon, authenticated, service_role to postgres;
@@ -29,13 +32,15 @@ alter role authenticated set statement_timeout = '8s';
 
 do $$ begin
   execute format('grant connect, create, temporary on database %I to postgres, folio_server', current_database());
-  execute format('grant connect on database %I to authenticator', current_database());
+  execute format('grant connect on database %I to authenticator, folio_backup', current_database());
   execute format('revoke create, temporary on database %I from public', current_database());
   execute format('alter database %I set search_path to "$user", public, extensions', current_database());
 end $$;
 
 grant usage, create on schema public to postgres;
 revoke create on schema public from public;
+-- @folio:end-of-cluster-part
+-- 위까지는 역할(클러스터 전체)과 DB 단위 설정이다. 복구(pg_restore)는 새 DB에 이 부분만 먼저 적용하고 나머지는 덤프에서 되살린다.
 
 -- ── 확장 ──────────────────────────────────────────────────────────────
 create schema if not exists extensions;

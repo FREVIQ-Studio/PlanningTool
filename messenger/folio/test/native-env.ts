@@ -24,6 +24,9 @@ export interface NativeEnv {
   base: string;
   anonKey: string;
   storageDir: string;
+  dbName: string;
+  /** 이 시험 DB 접속 주소(역할 이름, trust 인증) */
+  dbUrl(user?: string): string;
   client(): SupabaseClient;
   /** 활성 사용자 하나를 만들고 로그인한 클라이언트를 준다 */
   user(email: string, role?: 'admin' | 'editor' | 'viewer', name?: string): Promise<{ sb: SupabaseClient; id: string; token: string }>;
@@ -90,7 +93,7 @@ export async function startNative(tag: string, pgrstPort: number, patch: (c: Rec
   const client = () => createClient(base, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 
   return {
-    owner, srv, base, anonKey, storageDir, client,
+    owner, srv, base, anonKey, storageDir, client, dbName, dbUrl: urlFor,
     async user(email, role = 'editor', name = email.split('@')[0]!) {
       const sb = client();
       const { data, error } = await sb.auth.signUp({ email, password: 'pass-1234', options: { data: { display_name: name } } });

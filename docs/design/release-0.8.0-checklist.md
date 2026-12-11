@@ -45,8 +45,9 @@
 
 ## E. 확인과 뒷정리
 
-- [ ] 동작 확인(전환 1시간 뒤 원격 점검 다시, 클라우드에 새 쓰기 없음).
-- [ ] 백업 확인과 복구 리허설: 서버 PC 관리자 PowerShell에서 `messenger/installer/tools/Test-FolioRestoreDrill.ps1`. 지금 백업 → 최신 백업 검사 → 임시 폴더에 풀기(사설 CA도 임시 폴더로) → Folio DB를 별도 이름 `folio_drill_<시각>`으로 되살리기 → 표 목록·행 수·첨부 수·루트 CA 대조 → 임시 DB·폴더 지우기. 결과는 `C:\FolioMessenger\logs\restore-drill-<시각>.txt`.
+- [x] 동작 확인: 04:23과 05:18(1시간 뒤)에 원격 점검 통과(로그인, 행 수, 첨부 해시, 실시간, 서버 app_meta 0.8.0, 메신저 티켓 kid `freviq-2026-12-folio`). 클라우드 `change_log` 최대 id는 32218 그대로(새 쓰기 없음).
+- [x] 백업 확인과 복구 리허설(오너, 서버 PC, 2026-12-12): "모두 통과". 지금 백업에 Folio DB·첨부가 들었고, 별도 DB로 되살려 대조했다. 결과 파일은 서버 PC `C:\FolioMessenger\logs\restore-drill-<시각>.txt`에 있다(내용은 받지 못했다). 스크립트: 서버 PC 관리자 PowerShell에서 `messenger/installer/tools/Test-FolioRestoreDrill.ps1`. 지금 백업 → 최신 백업 검사 → 임시 폴더에 풀기(사설 CA도 임시 폴더로) → Folio DB를 별도 이름 `folio_drill_<시각>`으로 되살리기 → 표 목록·행 수·첨부 수·루트 CA 대조 → 임시 DB·폴더 지우기. 결과는 `C:\FolioMessenger\logs\restore-drill-<시각>.txt`.
   - 이 PC에서 0.4.0 실행 파일로 만든 진짜 백업(가짜 설치 폴더, 개발 PostgreSQL)에 돌려 통과, 틀린 암호는 멈춤, 백업 뒤 쓰기는 "참고"로만 보이는 것을 확인했다.
+- [x] 이 PC 뒷정리: 평문 내보내기, 시험 DB(개발 PostgreSQL의 남은 시험 DB 포함), 티켓 개인 키 사본, 0.8.0 빌드 사본을 지웠다. 0.8.1(롤백용) 서명 빌드는 클라우드를 끄기 전까지 `C:\Users\minsung\Tools\folio-migration\app-0.8.1-cloud`에 둔다.
 - [ ] 서버 PC `C:\FolioMigration`과 USB의 묶음·키 파일 지우기(오너).
 - [ ] 클라우드는 2026-12-26 이후 종료(오너).

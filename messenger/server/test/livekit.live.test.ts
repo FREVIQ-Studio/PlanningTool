@@ -67,7 +67,7 @@ describe.skipIf(!BIN || !BROWSER)('real LiveKit + browser', () => {
       '  tcp_port: 17881',
       '  udp_port: 17882',
       '  use_external_ip: false',
-      '  node_ip: 127.0.0.1',
+      `  node_ip: ${process.env.FM_LIVEKIT_NODE_IP ?? '127.0.0.1'}`,
       'keys:',
       `  ${KEY}: ${SECRET}`,
       'webhook:',

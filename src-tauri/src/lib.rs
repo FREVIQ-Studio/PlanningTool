@@ -661,6 +661,56 @@ fn set_quick_bug_shortcut(app: AppHandle, state: tauri::State<'_, QuickBugShortc
     Ok(())
 }
 
+/// 음성 푸시투톡 전역 단축키 (0.7.x). 누르는 동안 말한다. 글자를 망치지 않게 혼자 쓰는 키는 F1~F24 같은 키만 받는다.
+struct PttShortcut(std::sync::Mutex<Option<Shortcut>>);
+
+fn parse_ptt(combo: &str) -> Result<Shortcut, String> {
+    let t = combo.trim();
+    if t.is_empty() || t.len() > 40 {
+        return Err("잘못된 키".into());
+    }
+    let parts: Vec<&str> = t.split('+').map(str::trim).collect();
+    let key = parts.last().copied().unwrap_or("");
+    let mods: Vec<String> = parts[..parts.len() - 1].iter().map(|m| m.to_uppercase()).collect();
+    if mods.iter().any(|m| !matches!(m.as_str(), "CTRL" | "CONTROL" | "ALT" | "SHIFT" | "SUPER")) {
+        return Err("잘못된 키".into());
+    }
+    let solo = mods.is_empty() || (mods.len() == 1 && mods[0] == "SHIFT");
+    if solo && !ptt_solo_ok(key) {
+        return Err("글자·숫자·스페이스 키는 Ctrl이나 Alt와 함께 정하세요".into());
+    }
+    t.parse::<Shortcut>().map_err(|_| "이 키는 전역 단축키로 쓸 수 없습니다".to_string())
+}
+
+fn ptt_solo_ok(key: &str) -> bool {
+    if let Some(n) = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
+        return (1..=24).contains(&n);
+    }
+    matches!(key, "Backquote" | "CapsLock" | "ScrollLock" | "Pause" | "Insert" | "Home" | "End" | "PageUp" | "PageDown")
+        || key.starts_with("Numpad") || key.starts_with("Media") || key.starts_with("AudioVolume")
+}
+
+#[tauri::command]
+fn set_ptt_shortcut(app: AppHandle, state: tauri::State<'_, PttShortcut>, combo: Option<String>) -> Result<(), String> {
+    let next = match combo.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(parse_ptt(c)?),
+        None => None,
+    };
+    let mut cur = state.0.lock().map_err(|_| "단축키 상태를 읽지 못했습니다".to_string())?;
+    if *cur == next {
+        return Ok(());
+    }
+    let gs = app.global_shortcut();
+    if let Some(old) = cur.take() {
+        let _ = gs.unregister(old);
+    }
+    if let Some(s) = next {
+        gs.register(s).map_err(|_| "다른 프로그램이나 다른 기능이 이미 쓰는 키입니다. 다른 키를 고르세요".to_string())?;
+        *cur = Some(s);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
     state.0
@@ -729,7 +779,15 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // 전역 단축키를 누르면 창을 앞으로 가져오고 빠른 버그 신고 창을 연다
         .plugin(tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(|app, _shortcut, event| {
+            .with_handler(|app, shortcut, event| {
+                // 푸시투톡 키: 누름·뗌을 모두 알린다. 창을 앞으로 가져오지 않는다
+                let ptt = app.try_state::<PttShortcut>()
+                    .and_then(|s| s.0.lock().ok().and_then(|g| *g))
+                    .is_some_and(|p| &p == shortcut);
+                if ptt {
+                    let _ = app.emit_to("main", "voice-ptt", event.state == ShortcutState::Pressed);
+                    return;
+                }
                 if event.state == ShortcutState::Pressed {
                     show_main(app);
                     let _ = app.emit_to("main", "quick-bug", ());
@@ -777,6 +835,7 @@ pub fn run() {
             }
             _app.manage(UpdaterEnabled(enabled));
             _app.manage(QuickBugShortcut(std::sync::Mutex::new(None)));
+            _app.manage(PttShortcut(std::sync::Mutex::new(None)));
             chat::init(_app.handle());
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
@@ -790,7 +849,7 @@ pub fn run() {
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
-            set_unread_badge, set_quick_bug_shortcut,
+            set_unread_badge, set_quick_bug_shortcut, set_ptt_shortcut,
             preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info,
             chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_set_lan, chat::chat_get_lan, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
             chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
@@ -826,6 +885,21 @@ mod tests {
         assert!(parse_quick_bug("Shift+N").is_err());
         assert!(parse_quick_bug("").is_err());
         assert!(parse_quick_bug("Ctrl+Alt+NotAKey").is_err());
+    }
+
+    #[test]
+    fn ptt_shortcut_rules() {
+        assert!(parse_ptt("F8").is_ok());
+        assert!(parse_ptt("Backquote").is_ok());
+        assert!(parse_ptt("Ctrl+Space").is_ok());
+        assert!(parse_ptt("Alt+V").is_ok());
+        assert!(parse_ptt("Shift+F13").is_ok());
+        assert!(parse_ptt("V").is_err());
+        assert!(parse_ptt("Space").is_err());
+        assert!(parse_ptt("Shift+V").is_err());
+        assert!(parse_ptt("F25").is_err());
+        assert!(parse_ptt("Hyper+V").is_err());
+        assert!(parse_ptt("").is_err());
     }
 
     #[test]

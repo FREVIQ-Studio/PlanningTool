@@ -2,7 +2,7 @@
 // 음소거(기한), 알림 받기 수준, 읽음 표시, 즐겨찾기, 링크 복사, 채널 설정(이름·주제), 나가기, 보관.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { Archive, Bell, BellOff, Check, CheckCheck, ChevronRight, Link2, LogOut, Settings2, Star } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, Bell, BellOff, Check, CheckCheck, ChevronRight, Link2, LogOut, Settings2, Star } from 'lucide-react';
 import { useAsk, useToast } from '../components/ui';
 import { Button, Dialog } from '../components/ui/index';
 import { shareText } from '../lib/shareCode';
@@ -47,8 +47,10 @@ export function placeAtPoint(x: number, y: number, size: { width: number; height
 
 type Sub = 'mute' | 'level' | null;
 
-export function ChannelMenu({ ctl, data, uid, channel, x, y, onClose, onSettings }: {
+/** onMoveUp·onMoveDown: 목록에서 한 칸 옮기기(0.7.1). 맨 위·맨 아래면 없다 */
+export function ChannelMenu({ ctl, data, uid, channel, x, y, onClose, onSettings, onMoveUp, onMoveDown }: {
   ctl: ChatController; data: ChatData; uid: string | undefined; channel: ChannelView; x: number; y: number; onClose: () => void; onSettings: () => void;
+  onMoveUp?: () => void; onMoveDown?: () => void;
 }) {
   const nav = useNavigate();
   const toast = useToast();
@@ -161,6 +163,10 @@ export function ChannelMenu({ ctl, data, uid, channel, x, y, onClose, onSettings
       <hr />
       {item(me?.starred ? '즐겨찾기에서 빼기' : '즐겨찾기에 추가', star, <Star size={15} />)}
       {item(dm ? '대화 링크 복사' : '채널 링크 복사', copy, <Link2 size={15} />)}
+      {(onMoveUp || onMoveDown) && <>
+        {item('위로 이동', () => { onClose(); onMoveUp?.(); }, <ArrowUp size={15} />, { disabled: !onMoveUp })}
+        {item('아래로 이동', () => { onClose(); onMoveDown?.(); }, <ArrowDown size={15} />, { disabled: !onMoveDown })}
+      </>}
       {canManageChannel(channel, data) && item('채널 설정 (이름·주제)', () => { onClose(); onSettings(); }, <Settings2 size={15} />)}
       {!dm && !channel.is_default && <>
         <hr />

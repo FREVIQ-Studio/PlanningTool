@@ -58,6 +58,8 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
   const [kind, setKind] = useState<'public' | 'private'>('public');
   const [mode, setMode] = useState<ChannelMode>('chat');
   const [members, setMembers] = useState<string[]>([]);
+  const [invite, setInvite] = useState<'all' | 'selected'>('all');
+  const [invitees, setInvitees] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
@@ -65,7 +67,7 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
     if (!n.success) { setError(n.error.issues[0]?.message ?? '이름을 확인하세요.'); return; }
     setBusy(true);
     try {
-      const c = await ctl.create(kind, n.data, topic.trim(), kind === 'private' ? members : [], mode);
+      const c = await ctl.create(kind, n.data, topic.trim(), kind === 'private' ? members : [], mode, invite, invitees);
       onClose();
       nav(`/chat/c/${c.id}`);
     } catch (e) {
@@ -87,6 +89,11 @@ export function CreateChannelDialog({ ctl, data, onClose }: { ctl: ChatControlle
       <label><input type="radio" checked={kind === 'public'} onChange={() => setKind('public')} /> 공개: 누구나 찾아 들어올 수 있습니다</label>
       <label><input type="radio" checked={kind === 'private'} onChange={() => setKind('private')} /> 비공개: 초대한 사람만 봅니다</label>
     </fieldset>
+    {kind === 'public' && <fieldset className="chat-field"><legend>초대 (알림 없이 목록에 '초대됨'으로 보이고, 참여를 눌러야 들어옵니다)</legend>
+      <label><input type="radio" name="chat-invite" checked={invite === 'all'} onChange={() => setInvite('all')} /> 팀원 모두 (나중에 들어올 팀원도)</label>
+      <label><input type="radio" name="chat-invite" checked={invite === 'selected'} onChange={() => setInvite('selected')} /> 고른 사람만</label>
+      {invite === 'selected' && <PeoplePicker data={data} value={invitees} onChange={setInvitees} max={100} />}
+    </fieldset>}
     {kind === 'private' && <div className="chat-field">초대할 사람<PeoplePicker data={data} value={members} onChange={setMembers} max={100} /></div>}
     {error && <p className="chat-error" role="alert">{error}</p>}
   </Dialog>;

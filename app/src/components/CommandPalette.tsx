@@ -7,8 +7,8 @@ import { getRecent, pushRecent, searchLocal, searchRemote, SEARCH_KIND_LABEL, ty
 import { parseShareCode, targetPath } from '../lib/shareCode';
 
 const PAGES = [
-  { path: '/settings', label: '설정', words: ['설정', 'settings', '업데이트', '알림 설정', '제스처', '단축키', '오프라인'] },
-  { path: '/me', label: '내 프로필', words: ['내 프로필', '프로필', '내 정보', '비밀번호'] },
+  { path: '/settings', label: '설정', words: ['설정', 'settings', '업데이트', '알림 설정', '제스처', '단축키', '오프라인', '테마', '음성 설정', '메신저 설정'] },
+  { path: '/settings?c=profile', label: '내 프로필', words: ['내 프로필', '프로필', '내 정보', '비밀번호'] },
   { path: '/notifications', label: '알림함', words: ['알림함', '알림'] },
   { path: '/my-tasks', label: '내 할 일·검토함', words: ['내 할 일', '할 일', '검토함', '검토'] },
 ];

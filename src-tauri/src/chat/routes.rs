@@ -67,6 +67,8 @@ pub const ROUTES: &[Route] = &[
     Route { name: "channelInvite", op: "channels.invite", method: Method::Post, path: "/v1/channels/{channel_id}/members", auth: Auth::Session, write: true },
     Route { name: "channelKick", op: "channels.kick", method: Method::Delete, path: "/v1/channels/{channel_id}/members/{user_id}", auth: Auth::Session, write: true },
     Route { name: "channelMyPrefs", op: "channels.my_prefs", method: Method::Patch, path: "/v1/channels/{channel_id}/me", auth: Auth::Session, write: true },
+    Route { name: "channelDecline", op: "channels.decline_invite", method: Method::Post, path: "/v1/channels/{channel_id}/invite/decline", auth: Auth::Session, write: true },
+    Route { name: "channelOrder", op: "channels.order", method: Method::Put, path: "/v1/me/channel-order", auth: Auth::Session, write: true },
     Route { name: "voiceJoin", op: "voice.join", method: Method::Post, path: "/v1/channels/{channel_id}/voice/join", auth: Auth::Session, write: false },
     Route { name: "callStart", op: "calls.start", method: Method::Post, path: "/v1/channels/{channel_id}/call", auth: Auth::Session, write: false },
     Route { name: "callAnswer", op: "calls.answer", method: Method::Post, path: "/v1/channels/{channel_id}/call/answer", auth: Auth::Session, write: false },

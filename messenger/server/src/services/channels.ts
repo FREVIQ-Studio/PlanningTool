@@ -41,6 +41,7 @@ export function joinChannel(ctx: AppContext, c: ChannelRow, userId: string, role
     c.id, userId, role, ctx.clock.now(), notify,
   );
   if (r.changes === 0) return false;
+  ctx.db.run('delete from channel_invites where channel_id = ? and user_id = ?', c.id, userId);
   emit(ctx, 'member.joined', c.id, null, { channel_id: c.id, user_id: userId, member_count: memberCount(ctx, c.id) });
   return true;
 }
@@ -69,12 +70,95 @@ export function listChannels(ctx: AppContext, actor: Actor, q: { scope: 'joined'
   return rows.map((c) => channelViewFor(db, c, actor.id));
 }
 
+/** 참여 전 초대된 공개 채널(sync의 invites). 구성원이 아니고 거절하지 않은 것만 */
+export function listInvites(ctx: AppContext, actor: Actor): ChannelView[] {
+  const { db } = ctx;
+  const rows = db.all<ChannelRow>(
+    `select c.* from channels c
+     left join channel_invites i on i.channel_id = c.id and i.user_id = ?
+     where c.kind = 'public' and c.archived_at is null and c.is_default = 0
+       and not exists (select 1 from channel_members m where m.channel_id = c.id and m.user_id = ?)
+       and ((i.state is null and c.invite_all = 1) or i.state = 'pending')
+     order by c.id`,
+    actor.id, actor.id,
+  );
+  return rows.map((c) => channelViewFor(db, c, actor.id));
+}
+
+/** 초대 거절: 목록에서 숨긴다. 내 다른 기기에 channel.uninvited. 구성원이면 거절할 것이 없다 */
+export function declineInvite(ctx: AppContext, actor: Actor, id: number): void {
+  const { db } = ctx;
+  const a = channelFor(db, actor, id);
+  if (a.member) throw E.invalid('already_member', '이미 참여한 채널입니다.');
+  markDeclined(ctx, id, actor.id);
+  emit(ctx, 'channel.uninvited', id, actor.id, { channel_id: id });
+}
+
+/** 나가거나 거절한 사람에게 공개 채널이 다시 '초대됨'으로 뜨지 않게 한다 */
+function markDeclined(ctx: AppContext, channelId: number, userId: string): void {
+  ctx.db.run(
+    `insert into channel_invites (channel_id, user_id, invited_by, invited_at, state) values (?, ?, null, ?, 'declined')
+     on conflict (channel_id, user_id) do update set state = 'declined'`,
+    channelId, userId, ctx.clock.now(),
+  );
+}
+
+/** 공개 채널에 초대를 건다(이미 구성원이거나 거절한 사람은 건너뛴다). 알림 없이 목록에만 보이게 channel.invited를 보낸다 */
+function inviteToPublic(ctx: AppContext, actor: Actor, c: ChannelRow, all: boolean, ids: string[]): void {
+  const { db } = ctx;
+  const now = ctx.clock.now();
+  const targets = all
+    ? db.all<{ id: string }>(
+      `select u.id from users u where u.deleted = 0 and u.status = 'active'
+         and not exists (select 1 from channel_members m where m.channel_id = ? and m.user_id = u.id) order by u.id`, c.id).map((u) => u.id)
+    : activeUsers(ctx, ids, 'validation').map((u) => u.id)
+      .filter((u) => !db.get('select 1 from channel_members where channel_id = ? and user_id = ?', c.id, u));
+  for (const uid of targets) {
+    if (!all) {
+      db.run(
+        `insert into channel_invites (channel_id, user_id, invited_by, invited_at, state) values (?, ?, ?, ?, 'pending')
+         on conflict (channel_id, user_id) do nothing`,
+        c.id, uid, actor.id, now,
+      );
+    }
+    const view = channelViewFor(db, c, uid);
+    if (view.invite) emit(ctx, 'channel.invited', c.id, uid, { channel: view });
+  }
+}
+
+/** 내 채널·DM 목록 순서. 없으면 빈 배열(앱이 기본 순서로 그린다) */
+export function channelOrder(ctx: AppContext, userId: string): number[] {
+  const r = ctx.db.get<{ channel_ids: string }>('select channel_ids from channel_order where user_id = ?', userId);
+  if (!r) return [];
+  try {
+    const v = JSON.parse(r.channel_ids) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 순서를 통째로 바꾼다(겹친 ID는 처음 것만). 내 다른 기기에 channel_order.updated */
+export function setChannelOrder(ctx: AppContext, actor: Actor, ids: number[]): number[] {
+  const order = [...new Set(ids)];
+  ctx.db.run(
+    `insert into channel_order (user_id, channel_ids, updated_at) values (?, ?, ?)
+     on conflict (user_id) do update set channel_ids = excluded.channel_ids, updated_at = excluded.updated_at`,
+    actor.id, JSON.stringify(order), ctx.clock.now(),
+  );
+  emit(ctx, 'channel_order.updated', null, actor.id, { channel_ids: order });
+  return order;
+}
+
 export function getChannel(ctx: AppContext, actor: Actor, id: number): ChannelView {
   const a = channelFor(ctx.db, actor, id, { adminMeta: true });
   return channelViewFor(ctx.db, a.channel, actor.id);
 }
 
-export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[]; mode?: ChannelMode }): { id: number } {
+export function createChannel(
+  ctx: AppContext, actor: Actor,
+  body: { kind: 'public' | 'private'; name: string; topic: string; member_ids: string[]; mode?: ChannelMode; invite?: 'all' | 'selected'; invite_ids?: string[] },
+): { id: number } {
   authorize(actor, 'channel.create');
   const { db } = ctx;
   const name = body.name.normalize('NFC').trim();
@@ -83,15 +167,17 @@ export function createChannel(ctx: AppContext, actor: Actor, body: { kind: 'publ
   if (n >= LIMITS.channelsMax) throw E.invalid('channel_limit', `채널은 ${LIMITS.channelsMax}개까지 만들 수 있습니다.`);
   const others = activeUsers(ctx, body.member_ids.filter((u) => u.toLowerCase() !== actor.id), 'validation');
   const now = ctx.clock.now();
+  const inviteAll = body.kind === 'public' && (body.invite ?? 'all') === 'all';
   const id = db.run(
-    'insert into channels (kind, name, name_key, topic, created_by, created_at, mode) values (?, ?, ?, ?, ?, ?, ?)',
-    body.kind, name, nameKey(name), body.topic, actor.id, now, body.mode ?? 'chat',
+    'insert into channels (kind, name, name_key, topic, created_by, created_at, mode, invite_all) values (?, ?, ?, ?, ?, ?, ?, ?)',
+    body.kind, name, nameKey(name), body.topic, actor.id, now, body.mode ?? 'chat', inviteAll ? 1 : 0,
   ).lastInsertRowid;
   const c = channelRow(ctx, id);
   // AI는 채널 소유자가 될 수 없다(설계 10.3)
   db.run('insert into channel_members (channel_id, user_id, role, joined_at) values (?, ?, ?, ?)', id, actor.id, actor.isAi ? 'member' : 'owner', now);
   for (const u of others) db.run('insert into channel_members (channel_id, user_id, role, joined_at) values (?, ?, ?, ?)', id, u.id, 'member', now);
   for (const uid of [actor.id, ...others.map((u) => u.id)]) emit(ctx, 'channel.created', id, uid, { channel: channelViewFor(db, c, uid) });
+  if (body.kind === 'public') inviteToPublic(ctx, actor, c, inviteAll, body.invite_ids ?? []);
   return { id };
 }
 
@@ -158,6 +244,7 @@ export function leaveChannel(ctx: AppContext, actor: Actor, id: number): boolean
   if (!a.member && a.channel.kind === 'public') return false; // 이미 나감(멱등)
   authorize(actor, 'channel.leave', a);
   db.run('delete from channel_members where channel_id = ? and user_id = ?', id, actor.id);
+  if (a.channel.kind === 'public') markDeclined(ctx, id, actor.id);
   emit(ctx, 'member.left', id, actor.id, { channel_id: id, user_id: actor.id, reason: 'left' });
   kickFromVoice(ctx, id, actor.id);
   return true;
@@ -194,6 +281,7 @@ export function kick(ctx: AppContext, actor: Actor, id: number, userId: string):
   if (a.channel.is_default) throw E.forbidden('forbidden', '기본 채널에서는 내보낼 수 없습니다.');
   const r = db.run('delete from channel_members where channel_id = ? and user_id = ?', id, target);
   if (r.changes === 0) return;
+  if (a.channel.kind === 'public') markDeclined(ctx, id, target);
   audit(ctx, actor, 'channel.kick', `${id}:${target}`, 'channels.kick');
   emit(ctx, 'member.left', id, target, { channel_id: id, user_id: target, reason: 'kicked' });
   kickFromVoice(ctx, id, target);

@@ -58,7 +58,7 @@ function hook(event: Record<string, unknown>, secret = SECRET) {
 }
 
 describe('voice join', () => {
-  it('gives a microphone-only LiveKit token to channel members', async () => {
+  it('gives a microphone and screen-share LiveKit token to channel members', async () => {
     const id = await channel('음성-회의', 'voice');
     expect((await s.call('channelJoin', { token: tok.viewer, params: { channel_id: id } })).status).toBe(200);
     const r = await s.call('voiceJoin', { token: tok.viewer, params: { channel_id: id } });
@@ -66,7 +66,7 @@ describe('voice join', () => {
     const j = P.VoiceJoinResponse.parse(r.body);
     expect(j.room).toBe(`ch-${id}`);
     const claims = verifyJwt(j.token, SECRET, Math.floor(s.ctx.clock.now() / 1000))!;
-    expect(claims).toMatchObject({ iss: KEY, sub: U.viewer, video: { room: `ch-${id}`, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false, canPublishSources: ['microphone'] } });
+    expect(claims).toMatchObject({ iss: KEY, sub: U.viewer, video: { room: `ch-${id}`, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false, canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'] } });
     expect((claims.exp as number) - (claims.nbf as number)).toBeLessThanOrEqual(610);
   });
 

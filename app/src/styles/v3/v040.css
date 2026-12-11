@@ -103,10 +103,10 @@ span.v040-thumb { display: inline-block; min-width: 80px; min-height: 48px; font
 .v040-tl-label { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--sp-2); font-size: 13px; }
 .v040-tl-bar { grid-row: 1; height: 18px; border: 0; border-radius: 9px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 6px; cursor: pointer; }
 .v040-tl-point { width: 14px; height: 14px; justify-self: center; padding: 0; border-radius: 50%; }
-.v040-blocked { outline: 2px dashed var(--danger, #c33); outline-offset: 1px; }
+.v040-blocked { outline: 2px dashed var(--danger); outline-offset: 1px; }
 /* #8 UE5 DataTable */
 .v040-dt-list { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: grid; gap: var(--sp-2); }
 .v040-dt-actions { margin-left: auto; display: inline-flex; gap: var(--sp-1, 4px); }
 .v040-dt-issues { margin: var(--sp-1, 4px) 0 0; padding-left: var(--sp-4, 18px); }
-.v040-dt-error { color: var(--danger, #c33); }
-.v040-dt-warn { color: var(--warn, #a60); }
+.v040-dt-error { color: var(--danger); }
+.v040-dt-warn { color: var(--warn); }

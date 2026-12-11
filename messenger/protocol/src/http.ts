@@ -112,6 +112,10 @@ export const SyncResponse = z.object({
   server_time: Timestamp,
   /** 지금 접속해 있는 사용자(presence 처음 값). 이후 바뀜은 presence.changed로 온다. 없으면 앱은 이벤트로만 채운다 */
   online_user_ids: z.array(UserId).optional(),
+  /** 참여 전 초대된 공개 채널(me: null, invite 있음). 서버 0.3.0에 더함. 옛 앱이 channels만 보도록 따로 둔다 */
+  invites: z.array(ChannelView).default([]),
+  /** 내가 정한 채널·DM 목록 순서(채널 ID). 없는 채널은 끝에 기본 순서로 붙는다. 서버 0.3.0에 더함 */
+  channel_order: z.array(ChannelId).default([]),
 });
 
 // ── 사용자 ─────────────────────────────────────
@@ -134,6 +138,10 @@ export const ChannelCreateRequest = z.object({
   member_ids: z.array(UserId).max(100).default([]),
   /** 채널 종류. 만든 뒤 바꾸지 않는다 */
   mode: ChannelMode.default('chat'),
+  /** 공개 채널의 초대 대상(서버 0.3.0). all(기본): 지금과 나중에 들어올 팀원 모두, selected: invite_ids만.
+   *  초대받은 사람은 '참여'를 눌러야 구성원이 된다. 비공개 채널은 그대로 member_ids를 바로 넣는다 */
+  invite: z.enum(['all', 'selected']).default('all'),
+  invite_ids: z.array(UserId).max(100).default([]),
 });
 export const ChannelResponse = z.object({ channel: ChannelView, ...Dup });
 
@@ -151,6 +159,13 @@ export const ChannelMembersResponse = z.object({ members: z.array(ChannelMember)
 export const ChannelInviteRequest = z.object({ user_ids: z.array(UserId).min(1).max(100) });
 export const ChannelInviteResponse = z.object({ added: z.array(UserId), ...Dup });
 export const ChannelKickParams = ChannelParams.extend({ user_id: UserId });
+
+/** 초대 거절(서버 0.3.0): 목록에서 숨긴다. 공개 채널은 '채널 찾아보기'에서 나중에 참여할 수 있다 */
+export const ChannelDeclineResponse = z.object({ channel_id: ChannelId, ...Dup });
+
+/** 내 채널·DM 목록 순서(서버 0.3.0). 사용자마다 서버에 둔다. 통째로 바꾼다 */
+export const ChannelOrderRequest = z.object({ channel_ids: z.array(ChannelId).max(LIMITS.channelOrderMax) });
+export const ChannelOrderResponse = z.object({ channel_ids: z.array(ChannelId), ...Dup });
 
 /** 내 채널 설정(알림 수준, 음소거, 즐겨찾기) */
 export const MyChannelPrefsRequest = z
@@ -381,6 +396,8 @@ export const ROUTES = {
   channelInvite: P('channels.invite', 'POST', '/v1/channels/{channel_id}/members', { auth: 'session', write: true, aiCap: 'chat.manage', phase: 1, ...N, params: ChannelParams, body: ChannelInviteRequest, response: ChannelInviteResponse }),
   channelKick: P('channels.kick', 'DELETE', '/v1/channels/{channel_id}/members/{user_id}', { auth: 'session', write: true, aiCap: 'chat.manage', phase: 2, ...N, params: ChannelKickParams, response: z.object({ channel_id: ChannelId, user_id: UserId, ...Dup }) }),
   channelMyPrefs: P('channels.my_prefs', 'PATCH', '/v1/channels/{channel_id}/me', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, body: MyChannelPrefsRequest, response: MyChannelPrefsResponse }),
+  channelDecline: P('channels.decline_invite', 'POST', '/v1/channels/{channel_id}/invite/decline', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, response: ChannelDeclineResponse }),
+  channelOrder: P('channels.order', 'PUT', '/v1/me/channel-order', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, body: ChannelOrderRequest, response: ChannelOrderResponse }),
   voiceJoin: P('voice.join', 'POST', '/v1/channels/{channel_id}/voice/join', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: VoiceJoinResponse }),
   callStart: P('calls.start', 'POST', '/v1/channels/{channel_id}/call', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
   callAnswer: P('calls.answer', 'POST', '/v1/channels/{channel_id}/call/answer', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),

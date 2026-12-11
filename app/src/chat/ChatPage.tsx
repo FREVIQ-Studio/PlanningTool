@@ -16,7 +16,7 @@ import { VoiceRoom } from './VoiceRoom';
 import { ChatText } from './ChatText';
 import { authorName } from './MessageRow';
 import type { ChatController } from './controller';
-import type { Message } from './protocol';
+import type { ChannelView, Message } from './protocol';
 import { channelTitle, type ChatData } from './store';
 import { errorText } from './transport';
 
@@ -27,8 +27,9 @@ const AUTOSTART_ASKED = 'folio.chat.autostart-asked';
 
 /** /chat로 들어오면 마지막으로 연 채널, 없으면 #일반, 그것도 없으면 첫 채널 */
 export function defaultChannel(data: ChatData, last: number | null): number | null {
-  const list = Object.values(data.channels).filter((c) => !c.archived_at);
-  if (last && data.channels[last]) return last;
+  // 참여 전 초대된 채널(me 없음)은 처음 화면으로 고르지 않는다
+  const list = Object.values(data.channels).filter((c) => !c.archived_at && c.me);
+  if (last && data.channels[last]?.me) return last;
   const general = list.find((c) => c.kind === 'public' && c.name === '일반');
   if (general) return general.id;
   const first = list.filter((c) => c.kind === 'public' || c.kind === 'private').sort((a, b) => a.id - b.id)[0] ?? list[0];
@@ -78,7 +79,7 @@ export function ChatPage({ mode }: { mode: Mode }) {
   const threadId = Number(sp.get('t')) || null;
 
   useEffect(() => {
-    if (uid && channelId && data.channels[channelId]) {
+    if (uid && channelId && data.channels[channelId]?.me) {
       try { localStorage.setItem(lastKey(uid), String(channelId)); } catch { /* 기억하지 못해도 동작 */ }
     }
   }, [uid, channelId, data.channels]);
@@ -116,6 +117,8 @@ export function ChatPage({ mode }: { mode: Mode }) {
   else if (!channel) {
     center = <div className="chat-empty">{data.synced ? <>이 채널을 볼 수 없습니다. 들어가지 않은 채널이거나 없어진 채널입니다.
       <Button onClick={() => nav('/chat')}>메신저 처음으로</Button></> : '연결하는 중…'}</div>;
+  } else if (!channel.me) {
+    center = <InvitePrompt ctl={ctl} data={data} channel={channel} />;
   } else {
     center = channel.mode === 'forum'
       ? <ForumView key={channel.id} ctl={ctl} data={data} channel={channel} threadId={threadId} onOpenThread={openThread} readOnly={readOnly} />
@@ -128,6 +131,28 @@ export function ChatPage({ mode }: { mode: Mode }) {
     ? <ThreadPanel key={threadId} ctl={ctl} data={data} rootId={threadId} channel={channel} onClose={closeThread} readOnly={readOnly} />
     : null;
   return <ChatShell ctl={ctl} data={data} uid={uid} canCreate={canCreate} side={side}>{center}</ChatShell>;
+}
+
+/** 참여 전 초대된 채널을 열었을 때: 참여해야 메시지가 보인다 */
+function InvitePrompt({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
+  const toast = useToast();
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const name = channelTitle(channel, data.users, data.me?.id);
+  const by = channel.invite?.invited_by ? data.users[channel.invite.invited_by]?.display_name : null;
+  const act = async (f: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    try { await f(); after?.(); } catch (e) { toast(errorText(e), 'err'); } finally { setBusy(false); }
+  };
+  return <div className="chat-empty chat-invite-prompt">
+    <p><strong>#{name}</strong>에 초대되었습니다{by ? ` (${by})` : ''}.</p>
+    {channel.topic && <p className="muted">{channel.topic}</p>}
+    <p className="muted small">참여하면 메시지를 보고 알림을 받습니다. 참여 전에는 알림이 오지 않습니다.</p>
+    <div className="chat-invite-actions">
+      <Button variant="primary" disabled={busy} onClick={() => void act(() => ctl.join(channel.id))}>참여</Button>
+      <Button disabled={busy} onClick={() => void act(() => ctl.decline(channel.id), () => nav('/chat'))}>거절</Button>
+    </div>
+  </div>;
 }
 
 /** 메신저 안에서는 WebView 기본 메뉴(링크 열기·저장·복사, 기타 도구)를 띄우지 않는다(0.6.2).

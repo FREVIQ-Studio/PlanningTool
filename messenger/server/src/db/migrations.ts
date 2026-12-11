@@ -239,4 +239,37 @@ alter table channels add column mode text not null default 'chat' check (mode in
 alter table messages add column title text;
 `,
   },
+  {
+    version: 3,
+    name: 'channel_invites_order',
+    // 채널 초대 수락(서버 0.3.0)과 사용자별 채널 순서.
+    // invite_all = 1: 공개 채널에 지금·나중의 팀원이 모두 '초대됨'으로 보인다(참여해야 구성원).
+    // channel_invites: 한 사람 몫의 초대(pending) 또는 거절·나감(declined). 구성원이 되면 지운다.
+    // 이미 있는 공개 채널(기본 채널 빼고)은 모두에게 초대로 보이게 한다. 나간 기록이 남은 사람은 거절로 둔다.
+    sql: `
+alter table channels add column invite_all integer not null default 0;
+create table channel_invites (
+  channel_id integer not null references channels(id),
+  user_id text not null references users(id),
+  invited_by text,
+  invited_at integer not null,
+  state text not null check (state in ('pending','declined')),
+  primary key (channel_id, user_id)
+);
+create index channel_invites_user on channel_invites(user_id, state);
+create table channel_order (
+  user_id text primary key references users(id),
+  channel_ids text not null,
+  updated_at integer not null
+);
+update channels set invite_all = 1 where kind = 'public' and is_default = 0;
+insert or ignore into channel_invites (channel_id, user_id, invited_by, invited_at, state)
+  select e.channel_id, e.target_user_id, null, max(e.created_at), 'declined'
+  from events e join channels c on c.id = e.channel_id and c.kind = 'public'
+  join users u on u.id = e.target_user_id
+  where e.type = 'member.left' and e.target_user_id is not null
+    and not exists (select 1 from channel_members m where m.channel_id = e.channel_id and m.user_id = e.target_user_id)
+  group by e.channel_id, e.target_user_id;
+`,
+  },
 ];

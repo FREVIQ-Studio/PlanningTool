@@ -44,11 +44,13 @@ export interface ChatData {
   notices: { level: 'info' | 'warn'; text: string }[];
   /** 안 읽은 범위의 메시지가 삭제·수정돼 서버에 수를 다시 물을 채널 */
   staleUnread: number[];
+  /** 내가 정한 채널·DM 목록 순서(0.7.1, 서버에 사용자마다 둔다). 없는 채널은 기본 순서로 뒤에 */
+  channelOrder: number[];
 }
 
 export const emptyData = (): ChatData => ({
   status: { state: 'idle' }, synced: false, epoch: null, me: null, users: {}, channels: {}, messages: {}, threads: {},
-  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [],
+  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [], channelOrder: [],
 });
 
 export interface SyncData {
@@ -59,6 +61,40 @@ export interface SyncData {
   channels: ChannelView[];
   prefs: NotificationPrefs;
   online_user_ids?: string[];
+  /** 참여 전 초대(서버 0.3.0부터) */
+  invites?: ChannelView[];
+  /** 내 채널 순서(서버 0.3.0부터) */
+  channel_order?: number[];
+}
+
+/** 참여 전 초대된 채널인가(목록에 흐리게, 알림·안 읽은 수 없음) */
+export const isInvited = (c: ChannelView): boolean => !c.me && !!c.invite;
+
+/** 내 순서대로 정렬한다. 순서에 없는 것은 그 뒤에 fallback 순서로 */
+export function orderChannels(list: ChannelView[], order: number[], fallback: (a: ChannelView, b: ChannelView) => number): ChannelView[] {
+  const at = new Map(order.map((id, i) => [id, i]));
+  return list.slice().sort((a, b) => {
+    const x = at.get(a.id);
+    const y = at.get(b.id);
+    if (x !== undefined && y !== undefined) return x - y;
+    if (x !== undefined) return -1;
+    if (y !== undefined) return 1;
+    return fallback(a, b);
+  });
+}
+
+/** 한 묶음(shown: 지금 보이는 순서) 안에서 id를 to 자리로 옮긴 새 전체 순서.
+ *  다른 묶음의 순서는 그대로 두고, 이 묶음의 ID들이 차지하던 자리에 새 순서를 채운다 */
+export function moveInOrder(order: number[], shown: number[], id: number, to: number): number[] {
+  const from = shown.indexOf(id);
+  if (from < 0) return order;
+  const next = shown.slice();
+  next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, id);
+  if (next.every((x, i) => x === shown[i])) return order;
+  const inGroup = new Set(shown);
+  const rest = order.filter((x) => !inGroup.has(x));
+  return [...next, ...rest];
 }
 
 const TYPING_MS = 6000;
@@ -125,6 +161,7 @@ export function applySync(d: ChatData, s: SyncData): ChatData {
   users[s.me.id] = s.me;
   const channels: Record<number, ChannelView> = {};
   for (const c of s.channels) if (c.me) channels[c.id] = c;
+  for (const c of s.invites ?? []) if (!c.me && c.invite && !channels[c.id]) channels[c.id] = c;
   const online: Record<string, true> = {};
   for (const id of s.online_user_ids ?? []) online[id] = true;
   return {
@@ -139,6 +176,7 @@ export function applySync(d: ChatData, s: SyncData): ChatData {
     prefs: s.prefs,
     online: s.online_user_ids ? online : d.online,
     staleUnread: [],
+    channelOrder: s.channel_order ?? d.channelOrder,
   };
 }
 
@@ -206,6 +244,20 @@ export function applyEvent(d: ChatData, ev: ServerEvent): ChatData {
       return { ...d, inbox: [ev.d.item, ...d.inbox.filter((i) => i.message_id !== ev.d.item.message_id)].slice(0, INBOX_MAX) };
     case 'channel.created':
       return { ...d, channels: { ...d.channels, [ev.d.channel.id]: ev.d.channel } };
+    case 'channel.invited': {
+      // 이미 들어간 채널이면 그대로 둔다(늦게 온 초대)
+      if (d.channels[ev.d.channel.id]?.me || ev.d.channel.me || !ev.d.channel.invite) return d;
+      return { ...d, channels: { ...d.channels, [ev.d.channel.id]: ev.d.channel } };
+    }
+    case 'channel.uninvited': {
+      const c = d.channels[ev.d.channel_id];
+      if (!c || c.me) return d;
+      const channels = { ...d.channels };
+      delete channels[ev.d.channel_id];
+      return { ...d, channels };
+    }
+    case 'channel_order.updated':
+      return { ...d, channelOrder: ev.d.channel_ids };
     default:
       return d;
   }

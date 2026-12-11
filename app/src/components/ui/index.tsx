@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Moon, Sun, X } from 'lucide-react';
+import { activeTheme, loadSettings, startTheme, subscribeTheme, updateSettings } from '../../theme/store';
 
 type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
 
@@ -95,30 +96,18 @@ export function Menu({ label, trigger, children }: { label: string; trigger?: Re
 }
 export function Tooltip({ text, children }: { text: string; children: ReactNode }) { return <span title={text}>{children}</span>; }
 
-const themePreference = () => matchMedia('(prefers-color-scheme: dark)');
-function readTheme(): 'light' | 'dark' {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem('ui-theme'); } catch { /* 저장소 없이도 동작한다 */ }
-  return saved === 'light' || saved === 'dark' ? saved : themePreference().matches ? 'dark' : 'light';
-}
+// 테마는 app/src/theme(0.7.x)가 맡는다. 여기 두 함수는 예전 이름 그대로 그쪽을 부른다.
 export function initTheme() {
-  document.documentElement.dataset.theme = readTheme();
+  startTheme();
 }
 
+/** 머리글의 밝음/어두움 단추: 지금과 반대 밝기의 내 테마(밝을 때·어두울 때 테마)로 바꾼다 */
 export function ThemeToggle() {
-  const [theme, setTheme] = useState(readTheme);
-  useEffect(() => {
-    const media = themePreference();
-    const changed = () => setTheme(readTheme());
-    media.addEventListener('change', changed);
-    return () => media.removeEventListener('change', changed);
-  }, []);
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  return <IconButton label={theme === 'dark' ? '밝은 테마' : '어두운 테마'} onClick={() => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('ui-theme', next); } catch { /* 현재 창에서 계속 적용한다 */ }
-    setTheme(next);
-  }}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</IconButton>;
+  const [scheme, setScheme] = useState(() => activeTheme(loadSettings()).scheme);
+  useEffect(() => subscribeTheme((s) => setScheme(activeTheme(s).scheme)), []);
+  return <IconButton label={scheme === 'dark' ? '밝은 테마' : '어두운 테마'} onClick={() => {
+    updateSettings((s) => ({ ...s, mode: 'manual', themeId: scheme === 'dark' ? s.lightId : s.darkId }));
+  }}>{scheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</IconButton>;
 }
 export function ToastSurface({ children, kind }: { children: ReactNode; kind: 'ok' | 'err' }) {
   return <div className={`ui-toast ui-tone-${kind === 'ok' ? 'ok' : 'danger'}`} role={kind === 'err' ? 'alert' : 'status'}>{children}</div>;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings, Shield, UserRound } from 'lucide-react';
@@ -25,13 +25,15 @@ import { v3Nav } from '../nav/v3';
 import { UpdateNotice } from '../v3/UpdateNotice';
 import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
-import { useRealtimeSync, useUnreadBadge } from '../lib/notificationReads';
+import { useRealtimeSync } from '../lib/notificationReads';
 import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
 import { QuickBugListener } from '../v040/QuickBug';
 import { CliLoginApproval } from '../v050/CliLoginApproval';
+import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
+import { chatTab, ChatShellEffects, ChatTabBadge } from '../nav/chat';
 import logo from '../assets/logo.svg';
 
-const areas = [
+const areas: { to: string; label: string; Icon: typeof House; short: string; disabled?: boolean }[] = [
   { to: '/', label: '홈', Icon: House, short: '홈' },
   { to: '/builds', label: '빌드', Icon: Layers3, short: '빌드' },
   { to: '/docs', label: '기획서', Icon: BookOpen, short: '문서' },
@@ -52,6 +54,11 @@ export function Layout() {
   const [help, setHelp] = useState(false);
   const navHistory = useNavHistory();
   const offlineSince = useSyncExternalStore(onOfflineState, offlineState);
+  // 메신저가 켜진 워크스페이스에만 7번째 탭(설계 9.1)
+  const messenger = useMessengerEnabled().enabled;
+  const tabs: typeof areas = messenger ? [...areas, chatTab] : areas;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('ui-panel') ?? '{}') ?? {}; } catch { return {}; }
   });
@@ -85,9 +92,10 @@ export function Layout() {
       if (p.keysEnabled.palette && matchesCombo(event, p.keys.palette)) {
         event.preventDefault();
         setPalette(true);
-      } else if (p.tabKeys && event.ctrlKey && !event.altKey && !event.shiftKey && /^[1-6]$/.test(event.key)) {
+      } else if (p.tabKeys && event.ctrlKey && !event.altKey && !event.shiftKey && /^[1-7]$/.test(event.key)) {
+        const tab: { to: string; disabled?: boolean } | undefined = tabsRef.current[Number(event.key) - 1];
+        if (!tab) return;
         event.preventDefault();
-        const tab = areas[Number(event.key) - 1];
         if (!tab.disabled) nav(tab.to);
       } else if (p.keysEnabled.refresh && matchesCombo(event, p.keys.refresh)) {
         event.preventDefault();
@@ -132,7 +140,7 @@ export function Layout() {
   useDisciplineSync(!!profile);
   // 새 알림·변경을 Realtime으로 바로 받고, 안 읽은 개수를 트레이·작업 표시줄에도 보인다 (v0.3.4)
   useRealtimeSync(profile?.id ?? null, !!profile && !offline);
-  useUnreadBadge(sync?.unread_notifications);
+  // 작업 표시줄 배지는 ChatShellEffects가 메신저 멘션·DM 수를 더해 보인다
   // 현재 빌드의 확정본을 12시간에 한 번 오프라인 캐시에 미리 받는다 (v0.4.0)
   const qc = useQueryClient();
   const synced = !!sync;
@@ -143,18 +151,19 @@ export function Layout() {
     return () => clearTimeout(timer);
   }, [profile?.id, offline, synced, qc]);
 
-  return <div className="shell">
+  return <ChatProvider><div className="shell">
     <header className="shell-topbar">
       <NavButtons {...navHistory} />
       <NavLink to="/" className="brand"><img src={logo} alt="" /><span>{meta?.workspace_name ?? 'Folio'}</span></NavLink>
       <PillTabs label="주요 화면">
-        {areas.map(({ to, label, short, Icon, disabled }, index) => disabled
+        {tabs.map(({ to, label, short, Icon, disabled }, index) => disabled
           ? <span key={to} className="shell-tab" aria-disabled="true" title="보드 준비 중"><Icon size={15} /><span>{label}</span></span>
           : <NavLink to={to} key={to} end={to === '/'} className="shell-tab" aria-keyshortcuts={`Control+${index + 1}`} title={label}>
               <Icon size={15} /><span className="shell-tab-label">{label}</span><span className="shell-tab-short">{short}</span>
+              {to === chatTab.to && <ChatTabBadge />}
             </NavLink>)}
       </PillTabs>
-      <Menu label="화면 더보기"><div className="shell-mobile-tabs">{areas.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}</div></Menu>
+      <Menu label="화면 더보기"><div className="shell-mobile-tabs">{tabs.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}</div></Menu>
       <div className="shell-top-tools">
         <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span>{paletteHint && <kbd>{paletteHint}</kbd>}</Button>
         <IconButton label="새로 고침 (F5)" onClick={() => void refresh()}><RefreshCw size={17} /></IconButton>
@@ -210,5 +219,6 @@ export function Layout() {
     <NavGestureListener go={navHistory.go} />
     <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}
       refresh={() => void refresh()} palette={() => setPalette(true)} home={() => nav('/')} />
-  </div>;
+    <ChatShellEffects unread={sync?.unread_notifications} />
+  </div></ChatProvider>;
 }

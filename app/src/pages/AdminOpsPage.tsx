@@ -6,6 +6,7 @@ import { fmtBytes, fmtDateTime } from '../lib/format';
 import { ErrorBox, useRun } from '../components/ui';
 import { Card, ProgressBar } from '../components/ui/index';
 import { OrphanCleanup } from '../components/laneA/OrphanCleanup';
+import { ChatAdminOps } from '../chat/ChatSettings';
 
 export function AdminOpsPage() {
   const { isAdmin, isAdminRole, meta, version } = useAuth();
@@ -57,6 +58,7 @@ export function AdminOpsPage() {
           <p className="muted small">백업은 운영 PC에서 <code>npm run backup</code>으로 실행합니다 (README 참고). 3일 넘게 백업이 없으면 홈에 경고가 표시됩니다.</p>
         </Card>
         <OrphanCleanup />
+        <ChatAdminOps />
       </div>
     </div>
   );

@@ -174,9 +174,33 @@ describe('config', () => {
     expect(c.proxySecret).toBe('s3cr3t-value-long-enough-0123456789');
   });
   it('refuses bad shapes', () => {
-    expect(ConfigSchema.safeParse({ ...base, ticket_public_keys: [] }).success).toBe(false);
-    expect(ConfigSchema.safeParse({ ...base, reverify_hours: 9 }).success).toBe(false);
-    expect(ConfigSchema.safeParse({ ...base, extra: 1 }).success).toBe(false);
+    const ok = { ...base, proxy_secret_file: null };
+    expect(ConfigSchema.safeParse(ok).success).toBe(true);
+    expect(ConfigSchema.safeParse({ ...ok, ticket_public_keys: [] }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ ...ok, reverify_hours: 9 }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ ...ok, backup: { public_key: 'age1notakey' } }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ ...ok, backup: { daily_at: '25:00' } }).success).toBe(false);
+  });
+  it('reads the config.json the installer writes (unknown keys ignored)', () => {
+    const d = tmp();
+    const installer = {
+      schema: 1, public_ip: '203.0.113.10', external_port: 8443, server_port: 8443, lan_ip: null, internal_port: 8787,
+      data_dir: join(d, 'Data'), cloud_dir: join(d, 'My Drive', 'Folio 백업'), tls_mode: 'pinned',
+      ticket: { aud: 'folio-messenger:ws', public_keys: [{ kid: 'k1', alg: 'Ed25519', key: 'A'.repeat(43) }] },
+      backup: { public_key: 'age1' + 'q'.repeat(58), daily_at: '03:30', local_keep: 24 },
+      limits: { storage_max_gb: 50, files_total_bytes: 53687091200 },
+      reverify_hours: 2, workspace: 'ws', release_repo: 'FREVIQ-Studio/PlanningTool', install_root: d,
+      proxy_secret_file: join(d, 'proxy-secret'), log_dir: join(d, 'logs', 'messenger'), backup_log_dir: join(d, 'logs', 'backup'),
+      caddy_data_dir: join(d, 'caddy', 'data'), listen: { host: '127.0.0.1', port: 8787 }, aud: 'folio-messenger:ws',
+      ticket_public_keys: [{ kid: 'k1', key: 'A'.repeat(43) }], workspace_name: 'ws', created_at: 'x', updated_at: 'y',
+    };
+    const c = resolveConfig(installer, d, () => 'p'.repeat(32));
+    expect(c.limits.files_total_bytes).toBe(53687091200);
+    expect(c.backup).toMatchObject({ daily_at: '03:30', local_keep: 24 });
+    expect(c.paths.cloudRoot).toBe(join(d, 'My Drive', 'Folio 백업', 'FolioMessenger'));
+    expect(c.paths.backupLogs).toBe(join(d, 'logs', 'backup'));
+    expect(c.paths.runNow).toBe(join(d, 'Data', 'backups', 'run-now.json'));
+    expect(c.paths.status).toBe(join(d, 'Data', 'run', 'status.json'));
   });
 });
 

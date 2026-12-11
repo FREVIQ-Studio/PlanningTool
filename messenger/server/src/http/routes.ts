@@ -65,15 +65,16 @@ const channelRes = (c: Call, id: number) => ({ channel: ch.channelViewById(c.ctx
 
 export function lastBackupAt(ctx: AppContext): string | null {
   try {
-    const j = JSON.parse(readFileSync(ctx.config.paths.lastBackup, 'utf8').replace(/^﻿/, '')) as { at?: string; finished_at?: string; ok?: boolean };
-    const at = j.finished_at ?? j.at;
+    const j = JSON.parse(readFileSync(ctx.config.paths.lastBackup, 'utf8').replace(/^﻿/, '')) as { at?: string; finished_at?: string; ok?: boolean; last_success_at?: string | null };
+    // 마지막 '성공' 시각. 실패한 시도는 백업 시각을 새로 하지 않는다(3일 경고 띠가 그대로 떠야 한다)
+    const at = j.last_success_at !== undefined ? j.last_success_at : j.ok === false ? null : (j.finished_at ?? j.at);
     return at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : null;
   } catch {
     return null;
   }
 }
 
-function dbBytes(ctx: AppContext): number {
+export function dbBytes(ctx: AppContext): number {
   let n = 0;
   for (const suf of ['', '-wal', '-shm']) {
     try {

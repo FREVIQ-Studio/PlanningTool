@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import type { AppContext } from '../context';
 import { Db, newEpoch } from '../db/db';
-import { storagePath } from '../services/files';
+import { filesBytes, storagePath } from '../services/files';
+import { SERVER_VERSION } from '../version';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export function stamp(ms: number): string {
@@ -171,6 +172,30 @@ export function cleanup(ctx: AppContext): { skipped: boolean; files_deleted: num
   return { skipped: false, files_deleted: filesDeleted, blobs_deleted: blobs };
 }
 
+/** <data>\run\status.json: {connections, db_bytes, files_bytes, version, updated_at}. 원자적으로 쓴다 */
+export function writeStatus(ctx: AppContext): void {
+  try {
+    let db = 0;
+    for (const suf of ['', '-wal', '-shm']) {
+      try {
+        db += statSync(ctx.config.paths.db + suf).size;
+      } catch {
+        /* 없음 */
+      }
+    }
+    const p = ctx.config.paths.status;
+    mkdirSync(join(p, '..'), { recursive: true });
+    const tmp = `${p}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({
+      connections: ctx.sink.stats().authed, db_bytes: db, files_bytes: filesBytes(ctx), version: SERVER_VERSION,
+      updated_at: new Date(ctx.clock.now()).toISOString(),
+    }));
+    renameSync(tmp, p);
+  } catch (e) {
+    ctx.log.warn('status.write_failed', { err: e instanceof Error ? e.message : 'unknown' });
+  }
+}
+
 /** 매시간 스냅샷과 매일 정리를 거는 타이머. 끄는 함수를 돌려준다 */
 export function scheduleJobs(ctx: AppContext): () => void {
   const timers: NodeJS.Timeout[] = [];
@@ -181,7 +206,7 @@ export function scheduleJobs(ctx: AppContext): () => void {
     try {
       if (ctx.config.hourly_snapshot) {
         const s = await snapshot(ctx.db, ctx.config.paths.backupsLocal, ctx.clock.now());
-        pruneSnapshots(ctx.config.paths.backupsLocal, ctx.config.snapshot_keep);
+        pruneSnapshots(ctx.config.paths.backupsLocal, ctx.config.backup.local_keep ?? ctx.config.snapshot_keep);
         ctx.log.info('snapshot.ok', { dir: s.dir.split(/[\\/]/).pop(), events: s.max_event_id });
       }
       if (new Date(ctx.clock.now()).getHours() === ctx.config.cleanup_hour) {
@@ -202,6 +227,10 @@ export function scheduleJobs(ctx: AppContext): () => void {
   every.unref();
   const sweep = setInterval(() => ctx.limiter.sweep(), 5 * 60_000);
   sweep.unref();
-  timers.push(first, every, sweep);
+  // messenger.bat status가 읽는 상태 파일(설치 계약). 실패해도 서버는 계속 돈다
+  const status = setInterval(() => writeStatus(ctx), 30_000);
+  status.unref();
+  writeStatus(ctx);
+  timers.push(first, every, sweep, status);
   return () => timers.forEach((t) => clearTimeout(t));
 }

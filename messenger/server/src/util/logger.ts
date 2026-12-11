@@ -30,12 +30,15 @@ export interface LoggerOptions {
   retentionDays?: number;
   maxTotalBytes?: number;
   minLevel?: LogLevel;
+  /** 파일 이름 앞부분(<prefix>-YYYY-MM-DD.log). 기본 messenger */
+  prefix?: string;
 }
 
 const RANK: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
 export function createLogger(opts: LoggerOptions): Logger {
   const min = RANK[opts.minLevel ?? 'info'];
+  const prefix = opts.prefix ?? 'messenger';
   if (opts.dir) mkdirSync(opts.dir, { recursive: true });
   const write = (level: LogLevel, event: string, fields: LogFields = {}) => {
     if (RANK[level] < min) return;
@@ -45,7 +48,7 @@ export function createLogger(opts: LoggerOptions): Logger {
     if (opts.console) (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(line);
     if (opts.dir) {
       try {
-        appendFileSync(join(opts.dir, `messenger-${rec.ts!.toString().slice(0, 10)}.log`), line);
+        appendFileSync(join(opts.dir, `${prefix}-${rec.ts!.toString().slice(0, 10)}.log`), line);
       } catch {
         /* 로그 실패로 요청을 망치지 않는다 */
       }
@@ -64,7 +67,7 @@ export function createLogger(opts: LoggerOptions): Logger {
       let files: { p: string; m: number; s: number }[] = [];
       try {
         files = readdirSync(opts.dir)
-          .filter((n) => /^messenger-\d{4}-\d{2}-\d{2}\.log$/.test(n))
+          .filter((n) => n.startsWith(`${prefix}-`) && /-\d{4}-\d{2}-\d{2}\.log$/.test(n))
           .map((n) => {
             const p = join(opts.dir!, n);
             const st = statSync(p);

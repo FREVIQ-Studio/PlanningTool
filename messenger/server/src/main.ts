@@ -8,14 +8,29 @@
 //   snapshot --config <config.json> [--out DIR]  온라인 스냅샷(서버가 돌고 있어도 된다). 기본 <data>\backups\local
 //   integrity <db 경로>                          integrity_check + FTS 색인 + 외래 키 검사
 //   prepare-restore <db 경로>                    복구 준비: 세션·티켓 비우기, instance_epoch 새로(서비스 멈춘 뒤)
-//   version
+//   version                                      {ok, version, schema, node, sqlite}
 //
-// 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 비밀은 출력하지 않는다.
+// 백업·복구·업데이트 (설계 12.5, 12.6, 12.8; 설치 계약 messenger/installer/README.md). 암호는 표준 입력 첫 줄로만 받는다.
+//   backup-service --config <p> [--exit-with-parent] [--once]   서비스 FolioMessengerBackup: 매일 backup.daily_at, run-now.json은 5초 안에
+//   backup-keygen --recovery-out <p> --passphrase-stdin         {public_key}. 파일이 있으면 실패
+//   backup-key-info --recovery <p> --passphrase-stdin           {public_key}. 암호가 틀리면 종료 코드 3
+//   backup-verify --config <p> --latest --passphrase-stdin      {checked}
+//   backup-list --config <p>                                    {dates}
+//   restore --config <p> --date <d> --target <빈 폴더> --caddy-data <p> --passphrase-stdin   {files}
+//   verify-release --zip <p> --sig <p>                          {ok}
+//   rollback-info --config <p> --snapshot <db 사본>             {messages_since, schema_changed}
+//
+// 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 실패면 {ok:false, error}와 0 아닌 종료 코드. 비밀은 출력하지 않는다.
 import { loadConfigFile } from './config';
 import { openDb } from './db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot } from './ops/maintenance';
 import { SERVER_VERSION } from './version';
 import { watchParent } from './ops/parent';
+import {
+  BackupError, LATEST_SCHEMA, backupService, keyInfo, keygen, listBackups, readPassphraseStdin, restore, rollbackInfo, verifyBackup,
+} from './ops/backup';
+import { ReleaseError, verifyReleaseFile } from './ops/release';
+import { createLogger } from './util/logger';
 
 function arg(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -31,13 +46,82 @@ function need(v: string | undefined, what: string): string {
   return v;
 }
 
+/** --passphrase-stdin이 있어야 한다. 암호는 표준 입력 첫 줄에서만 읽는다 */
+function passphrase(args: string[]): string {
+  if (!args.includes('--passphrase-stdin')) throw new BackupError('백업 암호는 --passphrase-stdin으로 표준 입력에서만 받습니다.');
+  return readPassphraseStdin();
+}
+
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...args] = argv;
   switch (cmd) {
     case 'version':
     case '--version':
-      out({ ok: true, version: SERVER_VERSION, node: process.versions.node, sqlite: process.versions.sqlite ?? null });
+      out({ ok: true, version: SERVER_VERSION, schema: LATEST_SCHEMA, node: process.versions.node, sqlite: process.versions.sqlite ?? null });
       return 0;
+    case 'backup-keygen': {
+      const pass = passphrase(args);
+      out({ ok: true, ...keygen(need(arg(args, '--recovery-out'), '--recovery-out'), pass) });
+      return 0;
+    }
+    case 'backup-key-info': {
+      const pass = passphrase(args);
+      out({ ok: true, ...keyInfo(need(arg(args, '--recovery'), '--recovery'), pass) });
+      return 0;
+    }
+    case 'backup-list': {
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      out({ ok: true, ...listBackups(cfg) });
+      return 0;
+    }
+    case 'backup-verify': {
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const pass = passphrase(args);
+      out({ ok: true, ...verifyBackup(cfg, pass, arg(args, '--date') ?? 'latest') });
+      return 0;
+    }
+    case 'restore': {
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const pass = passphrase(args);
+      out({ ok: true, ...restore(cfg, {
+        date: need(arg(args, '--date'), '--date'), target: need(arg(args, '--target'), '--target'),
+        caddyData: arg(args, '--caddy-data') ?? cfg.paths.caddyData, passphrase: pass,
+      }) });
+      return 0;
+    }
+    case 'rollback-info': {
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      out({ ok: true, ...rollbackInfo(cfg, need(arg(args, '--snapshot'), '--snapshot')) });
+      return 0;
+    }
+    case 'verify-release': {
+      const r = verifyReleaseFile(need(arg(args, '--zip') ?? args[0], '--zip'), need(arg(args, '--sig') ?? args[1], '--sig'));
+      out({ ok: true, trusted_comment: r.trusted_comment });
+      return 0;
+    }
+    case 'backup-service': {
+      const configPath = need(arg(args, '--config'), '--config');
+      const cfg = loadConfigFile(configPath);
+      // --once는 표준 출력에 결과 JSON 한 개만 쓰므로 콘솔 로그를 끈다
+      const log = createLogger({ dir: cfg.paths.backupLogs, prefix: 'backup', console: cfg.log_console && !args.includes('--once') });
+      const ac = new AbortController();
+      const stop = (sig: string) => {
+        log.info('backup.signal', { sig });
+        ac.abort();
+      };
+      process.on('SIGINT', () => stop('SIGINT'));
+      process.on('SIGTERM', () => stop('SIGTERM'));
+      process.on('SIGBREAK', () => stop('SIGBREAK'));
+      if (args.includes('--exit-with-parent')) watchParent(process.ppid, () => stop('parent_gone'));
+      log.info('backup.start', { version: SERVER_VERSION, once: args.includes('--once'), daily_at: cfg.backup.daily_at });
+      await backupService(cfg, { configPath, once: args.includes('--once'), log, signal: ac.signal });
+      if (args.includes('--once')) {
+        const last = (await import('./ops/backup')).readLastBackup(cfg);
+        out({ ok: !!last?.ok, ...(last ?? {}) });
+        return last?.ok ? 0 : 1;
+      }
+      return 0;
+    }
     case 'check-config': {
       const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
       out({ ok: true, data_dir: cfg.paths.data, listen: cfg.listen, aud: cfg.aud, kids: cfg.ticket_public_keys.map((k) => k.kid), proxy_secret: cfg.proxySecret !== null });
@@ -57,7 +141,7 @@ async function main(argv: string[]): Promise<number> {
       try {
         const dest = arg(args, '--out') ?? cfg.paths.backupsLocal;
         const s = await snapshot(db, dest);
-        if (!arg(args, '--out')) pruneSnapshots(dest, cfg.snapshot_keep);
+        if (!arg(args, '--out')) pruneSnapshots(dest, cfg.backup.local_keep ?? cfg.snapshot_keep);
         out({ ok: true, ...s });
       } finally {
         db.raw.close();
@@ -96,7 +180,7 @@ async function main(argv: string[]): Promise<number> {
       return -1; // 계속 돈다
     }
     default:
-      process.stderr.write('사용법: folio-messenger <serve|check-config|migrate|snapshot|integrity|prepare-restore|version> …\n');
+      process.stderr.write('사용법: folio-messenger <serve|backup-service|check-config|migrate|snapshot|integrity|prepare-restore|backup-keygen|backup-key-info|backup-verify|backup-list|restore|verify-release|rollback-info|version> …\n');
       return 2;
   }
 }
@@ -107,6 +191,6 @@ main(process.argv.slice(2)).then(
   },
   (e: unknown) => {
     out({ ok: false, error: e instanceof Error ? e.message : String(e) });
-    process.exitCode = 1;
+    process.exitCode = e instanceof BackupError ? e.exitCode : e instanceof ReleaseError ? 4 : 1;
   },
 );

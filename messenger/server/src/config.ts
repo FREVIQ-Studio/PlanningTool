@@ -44,7 +44,29 @@ export const ConfigSchema = z.object({
   /** 야간 정리 시각(현지 시, 0~23) */
   cleanup_hour: z.number().int().min(0).max(23).default(4),
   log_console: z.boolean().default(true),
+
+  // ── 백업 서비스(설계 12.5). 설치(messenger/installer)가 쓴다. 서버 프로세스는 읽지 않는다 ──
+  backup: z
+    .object({
+      /** 매일 백업을 암호화할 age 공개 키(age1…). 개인 키는 클라우드 폴더의 recovery-key.age에 오너 암호로 잠겨 있다 */
+      public_key: z.string().regex(/^age1[02-9ac-hj-np-z]{58}$/).nullable().default(null),
+      /** 매일 백업 시각(현지 시각 HH:MM) */
+      daily_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('03:30'),
+      /** 로컬 스냅샷 보관 개수(메신저 서비스의 매시간 스냅샷) */
+      local_keep: z.number().int().min(1).max(200).optional(),
+      /** 클라우드 DB 스냅샷 보관: 최근 N개 + 월별 M개 */
+      keep_daily: z.number().int().min(1).max(365).default(30),
+      keep_monthly: z.number().int().min(0).max(120).default(12),
+    })
+    .default({ public_key: null, daily_at: '03:30', keep_daily: 30, keep_monthly: 12 }),
+  /** 클라우드 동기화 폴더. 백업은 <cloud_dir>\FolioMessenger\ 아래에 쓴다 */
+  cloud_dir: z.string().nullable().default(null),
+  /** Caddy 데이터 폴더(사설 CA: pki\authorities\local\) */
+  caddy_data_dir: z.string().nullable().default(null),
+  /** 백업 서비스 로그 폴더. 없으면 <log 폴더>\..\backup */
+  backup_log_dir: z.string().nullable().default(null),
 });
+// 모르는 키는 무시한다(설치 스크립트가 쓰는 public_ip·ticket·schema 같은 키). 키 뜻을 바꿀 때는 설치 쪽 schema를 올린다.
 export type Config = z.infer<typeof ConfigSchema>;
 
 export interface ResolvedConfig extends Config {
@@ -58,12 +80,22 @@ export interface ResolvedConfig extends Config {
     lastBackup: string;
     logs: string;
     instanceLock: string;
+    /** 설치 스크립트가 "지금 백업" 요청으로 두는 파일 */
+    runNow: string;
+    /** 서버가 30초마다 쓰는 상태(messenger.bat status) */
+    status: string;
+    /** <cloud_dir>\FolioMessenger 또는 null */
+    cloudRoot: string | null;
+    caddyData: string | null;
+    backupLogs: string;
   };
   proxySecret: string | null;
 }
 
 export function resolvePaths(cfg: Config, baseDir = process.cwd()): ResolvedConfig['paths'] {
-  const data = isAbsolute(cfg.data_dir) ? cfg.data_dir : resolve(baseDir, cfg.data_dir);
+  const abs = (p: string) => (isAbsolute(p) ? p : resolve(baseDir, p));
+  const data = abs(cfg.data_dir);
+  const logs = cfg.log_dir ? abs(cfg.log_dir) : join(data, 'logs');
   return {
     data,
     db: join(data, 'db', 'messenger.db'),
@@ -73,8 +105,13 @@ export function resolvePaths(cfg: Config, baseDir = process.cwd()): ResolvedConf
     /** 백업 서비스가 매일 백업 동안 두는 잠금. 있으면 야간 파일 정리를 하지 않는다(설계 12.5 1단계) */
     backupLock: join(data, 'backups', 'backup.lock'),
     lastBackup: join(data, 'backups', 'last_backup.json'),
-    logs: cfg.log_dir ? (isAbsolute(cfg.log_dir) ? cfg.log_dir : resolve(baseDir, cfg.log_dir)) : join(data, 'logs'),
+    logs,
     instanceLock: join(data, 'messenger.lock'),
+    runNow: join(data, 'backups', 'run-now.json'),
+    status: join(data, 'run', 'status.json'),
+    cloudRoot: cfg.cloud_dir ? join(abs(cfg.cloud_dir), 'FolioMessenger') : null,
+    caddyData: cfg.caddy_data_dir ? abs(cfg.caddy_data_dir) : null,
+    backupLogs: cfg.backup_log_dir ? abs(cfg.backup_log_dir) : join(logs, '..', 'backup'),
   };
 }
 

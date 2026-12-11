@@ -1,0 +1,10 @@
+{"check":"info.ready","firstHandshakeAfterMs":null,"ok":true}
+{"check":"tls.no_sni_pinned_root_verifies_public_ip","ok":false,"code":"ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR","message":"F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n"}
+{"check":"info.cert_served_matches_local_address","matchesLocalAddress":false,"san":"F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n","ok":true}
+{"check":"tls.wrong_ip_rejected","ok":true,"code":"ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR","message":"F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n"}
+{"check":"tls.system_roots_rejected","ok":true,"code":"ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR","message":"F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n"}
+{"check":"tls.foreign_root_rejected","ok":true,"code":"ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR","message":"F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n"}
+{"check":"tls.tls12_accepted","ok":false}
+{"check":"tls.chain_lifetimes","rootDays":3600,"rootValidTo":"Oct 19 07:19:52 2036 GMT","rootKey":{"namedCurve":"prime256v1"},"intermediateDays":7,"leafDays":null,"ok":true}
+{"check":"caddy.run","error":"Error: write EPROTO F4860000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error:openssl\\ssl\\record\\rec_layer_s3.c:918:SSL alert number 80\n\n    at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:51:19)","caddyOut":"","ok":false}
+{"summary":"FAIL","variant":"no-default-sni","passed":6,"total":9}

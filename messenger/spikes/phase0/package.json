@@ -1,0 +1,15 @@
+{
+  "name": "folio-messenger-phase0-spike",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway phase 0 verification spike. Not product code.",
+  "scripts": {
+    "build": "node build-sea.mjs"
+  },
+  "dependencies": {
+    "age-encryption": "^0.2.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

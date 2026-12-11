@@ -1,0 +1,16 @@
+{"check":"info.ready","firstHandshakeAfterMs":815,"ok":true}
+{"check":"tls.no_sni_pinned_root_verifies_public_ip","ok":true,"authorized":true,"protocol":"TLSv1.3","subjectaltname":"IP Address:203.0.113.10","valid_from":"Dec 11 07:19:50 2026 GMT","valid_to":"Dec 14 07:19:50 2026 GMT","issuer":"Folio Messenger Spike CA - ECC Intermediate","chainIssuer":"Folio Messenger Spike CA - 2026 ECC Root"}
+{"check":"info.cert_served_matches_local_address","matchesLocalAddress":false,"san":"Hostname/IP does not match certificate's altnames: IP: 127.0.0.1 is not in the cert's list: 203.0.113.10","ok":true}
+{"check":"tls.wrong_ip_rejected","ok":true,"code":"ERR_TLS_CERT_ALTNAME_INVALID","message":"Hostname/IP does not match certificate's altnames: IP: 203.0.113.99 is not in the cert's list: 203.0.113.10"}
+{"check":"tls.system_roots_rejected","ok":true,"code":"UNABLE_TO_GET_ISSUER_CERT_LOCALLY","message":"unable to get local issuer certificate"}
+{"check":"tls.foreign_root_rejected","ok":true,"code":"UNABLE_TO_GET_ISSUER_CERT_LOCALLY","message":"unable to get local issuer certificate"}
+{"check":"tls.tls12_accepted","protocol":"TLSv1.2","ok":true}
+{"check":"tls.chain_lifetimes","rootDays":3600,"rootValidTo":"Oct 19 07:19:50 2036 GMT","rootKey":{"namedCurve":"prime256v1"},"intermediateDays":7,"leafDays":3,"leafSan":"IP Address:203.0.113.10","ok":true}
+{"check":"proxy.headers","status":200,"secretOk":true,"realIp":"127.0.0.1","xff":null,"ok":true}
+{"check":"info.host_header_not_matching_site","status":200,"bodyBytes":0,"ok":true}
+{"check":"proxy.wss_upgrade","status":101,"frame":"hello","ok":true}
+{"check":"caddy.admin_off","admin":"ECONNREFUSED","ok":true}
+{"check":"rust.pinned_ok","ok":true,"detail":"tls=Some(TLSv1_3) http=200 ws_status=101 Switching Protocols ws_msg=hello"}
+{"check":"rust.rejected","ok":true,"error":"invalid peer certificate: certificate not valid for name \"203.0.113.99\"; certificate is only valid for IpAddress(203.0.113.10)"}
+{"check":"rust.rejected","ok":true,"error":"invalid peer certificate: BadSignature"}
+{"summary":"PASS","variant":"default-sni","passed":15,"total":15}

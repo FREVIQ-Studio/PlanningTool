@@ -1,0 +1,9 @@
+{"check":"sqlite.version","ok":true,"sqlite":"3.54.0","node":"v26.13.0","sea":true}
+{"check":"sqlite.wal","ok":true,"journal_mode":"wal"}
+{"check":"sqlite.fts5_trigram_and_unicode61","ok":true,"trigram":[1],"trigramEn":[2],"unicode61":[3],"integrity":"ok"}
+{"check":"sqlite.online_backup","ok":true,"pages":10,"rows":4,"integrity":"ok","bytes":40960}
+{"check":"sqlite.wal_checkpoint","ok":true,"busy":0,"log":0,"checkpointed":0}
+{"check":"age.x25519_roundtrip","ok":true,"recipientPrefix":"age13","plainBytes":262144,"ctBytes":262392}
+{"check":"age.passphrase_locked_private_key","ok":true,"scryptLogN":18,"lockMs":689,"wrongPassphraseRejected":true}
+{"check":"age.streaming_25mb","ok":true,"bytes":26214400,"encMs":179}
+{"summary":"PASS","sea":true,"node":"v26.13.0","workdir":"<repo>\\messenger\\spikes\\phase0\\out\\sea-final","passed":8,"total":8}

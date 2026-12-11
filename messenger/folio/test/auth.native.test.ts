@@ -175,6 +175,13 @@ describe.skipIf(!HAVE_NATIVE)('FolioServer 로그인과 REST 중계', () => {
     expect((await client().auth.signInWithPassword({ email: 'kim@folio.test', password: 'pass-5678' })).error).toBeNull();
   });
 
+  it('동시에 여러 번 틀려도 한도(5)를 넘겨 비밀번호를 대조하지 않는다', async () => {
+    const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => client().auth.signInWithPassword({ email: 'burst@folio.test', password: `wrong-${i}-x` })));
+    const tried = rs.filter((r) => r.error?.status === 400).length;
+    expect(tried).toBeLessThanOrEqual(5);
+    expect(rs.filter((r) => r.error?.status === 429).length).toBe(12 - tried);
+  });
+
   it('위조한 토큰(다른 비밀)은 /auth와 /rest 모두 거부된다', async () => {
     const forged = await new SignJWT({ role: 'authenticated', aud: 'authenticated', session_id: '00000000-0000-0000-0000-000000000000' })
       .setSubject('00000000-0000-0000-0000-000000000000').setProtectedHeader({ alg: 'HS256' }).setExpirationTime('10m')

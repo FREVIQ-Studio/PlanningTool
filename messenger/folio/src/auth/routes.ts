@@ -19,8 +19,25 @@ export function authRoutes(svc: AuthService, o: AuthRouteOptions = {}): { handle
   const byEmail = new FixedWindow(o.emailFailLimit ?? 5, WINDOW_MS, clock);
   const byIp = new FixedWindow(o.ipFailLimit ?? 30, WINDOW_MS, clock);
 
+  // 처리 중인 시도도 센다: 동시에 여러 개를 보내 실패가 세어지기 전에 한도를 넘기지 못하게 한다
+  const inflight = new Map<string, number>();
+  const pending = (k: string) => inflight.get(k) ?? 0;
   const limited = (ip: string, email?: string) =>
-    byIp.count(ip) >= (o.ipFailLimit ?? 30) || (email !== undefined && byEmail.count(email) >= (o.emailFailLimit ?? 5));
+    byIp.count(ip) + pending(`ip:${ip}`) >= (o.ipFailLimit ?? 30)
+    || (email !== undefined && byEmail.count(email) + pending(`em:${email}`) >= (o.emailFailLimit ?? 5));
+  async function attempt<T>(ip: string, email: string | undefined, fn: () => Promise<T>): Promise<T> {
+    const keys = [`ip:${ip}`, ...(email !== undefined ? [`em:${email}`] : [])];
+    for (const k of keys) inflight.set(k, pending(k) + 1);
+    try {
+      return await fn();
+    } finally {
+      for (const k of keys) {
+        const n = pending(k) - 1;
+        if (n > 0) inflight.set(k, n);
+        else inflight.delete(k);
+      }
+    }
+  }
 
   /** 실패를 센다. 한도 검사는 limited()로 요청 앞에서 한다 */
   const fail = (ip: string, email?: string) => {
@@ -47,7 +64,7 @@ export function authRoutes(svc: AuthService, o: AuthRouteOptions = {}): { handle
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
         if (limited(ip, email)) throw AE.rateLimited();
         try {
-          return sendJson(res, 200, await svc.passwordGrant(body.email, body.password, meta(req)));
+          return sendJson(res, 200, await attempt(ip, email, () => svc.passwordGrant(body.email, body.password, meta(req))));
         } catch (e) {
           if (e instanceof AuthError && e.errorCode === 'invalid_credentials') fail(ip, email);
           throw e;
@@ -56,7 +73,7 @@ export function authRoutes(svc: AuthService, o: AuthRouteOptions = {}): { handle
       if (grant === 'refresh_token') {
         if (limited(ip)) throw AE.rateLimited();
         try {
-          return sendJson(res, 200, await svc.refreshGrant(body.refresh_token));
+          return sendJson(res, 200, await attempt(ip, undefined, () => svc.refreshGrant(body.refresh_token)));
         } catch (e) {
           if (e instanceof AuthError && e.errorCode === 'refresh_token_not_found') fail(ip);
           throw e;
@@ -69,10 +86,11 @@ export function authRoutes(svc: AuthService, o: AuthRouteOptions = {}): { handle
       if (limited(ip)) throw AE.rateLimited();
       const body = await readJson(req);
       try {
-        return sendJson(res, 200, await svc.signup(body.email, body.password, body.data, meta(req)));
+        return sendJson(res, 200, await attempt(ip, undefined, () => svc.signup(body.email, body.password, body.data, meta(req))));
       } catch (e) {
-        // 가입 코드가 틀린 것(트리거 거부)도 실패로 센다: 코드 맞히기 대비
-        if (e instanceof AuthError && e.errorCode === 'unexpected_failure') fail(ip);
+        // 가입 코드가 틀린 것(트리거 거부)도 실패로 센다: 코드 맞히기 대비.
+        // 이미 있는 주소도 센다: 응답으로 가입 여부를 알 수 있으므로 주소 목록 확인을 한도 안에 묶는다
+        if (e instanceof AuthError && (e.errorCode === 'unexpected_failure' || e.errorCode === 'user_already_exists')) fail(ip);
         throw e;
       }
     }
@@ -103,7 +121,7 @@ export function authRoutes(svc: AuthService, o: AuthRouteOptions = {}): { handle
       if (limited(ip)) throw AE.rateLimited();
       const body = await readJson(req);
       try {
-        return sendJson(res, 200, await svc.verifyMagiclink(body.type, body.token_hash, meta(req)));
+        return sendJson(res, 200, await attempt(ip, undefined, () => svc.verifyMagiclink(body.type, body.token_hash, meta(req))));
       } catch (e) {
         if (e instanceof AuthError && e.errorCode === 'otp_expired') fail(ip);
         throw e;

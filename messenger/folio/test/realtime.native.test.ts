@@ -4,6 +4,7 @@ import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RT_LIMITS } from '../src/realtime/hub';
 import { ADMIN, HAVE_NATIVE, startNative, type NativeEnv } from './native-env';
 
 const until = async (cond: () => boolean, ms = 5000) => {
@@ -102,6 +103,52 @@ describe.skipIf(!HAVE_NATIVE)('FolioServer 실시간', () => {
     expect(base.startsWith('ws')).toBe(true);
   });
 
+  it('공개 키만으로 연결을 채우지 못한다: 주소별 상한, 채널에 들어오지 않은 연결은 닫힌다', async () => {
+    const { request } = await import('node:http');
+    const open = (ip: string) => new Promise<{ status: string; socket?: import('node:stream').Duplex }>((resolve) => {
+      const u = new URL(`${env.base}/realtime/v1/websocket?vsn=2.0.0&apikey=${env.anonKey}`);
+      const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, headers: {
+        connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'x-forwarded-for': ip,
+      } });
+      req.on('upgrade', (res, socket) => { socket.resume(); socket.on('error', () => {}); resolve({ status: String(res.statusCode), socket }); });
+      req.on('response', (res) => resolve({ status: String(res.statusCode) }));
+      req.on('error', () => resolve({ status: 'error' }));
+      req.end();
+    });
+    const saved = { ...RT_LIMITS };
+    RT_LIMITS.maxPerIp = 3;
+    RT_LIMITS.joinDeadlineMs = 0;
+    const held: import('node:stream').Duplex[] = [];
+    try {
+      for (let i = 0; i < 3; i++) {
+        const r = await open('198.51.100.7');
+        expect(r.status).toBe('101');
+        held.push(r.socket!);
+      }
+      expect((await open('198.51.100.7')).status).toBe('503');
+      const other = await open('198.51.100.8');
+      expect(other.status).toBe('101');
+      held.push(other.socket!);
+      // 채널에 들어오지 않은 연결은 다음 점검(15초 주기)에서 닫힌다
+      await until(() => held.every((s) => s.destroyed || s.readableEnded), 20_000);
+    } finally {
+      Object.assign(RT_LIMITS, saved);
+      for (const s of held) s.destroy();
+    }
+  }, 30_000);
+
+  it('로그아웃·차단으로 세션이 없어지면 토큰이 살아 있어도 다음 점검에서 채널이 끊긴다', async () => {
+    const gone = await env.user('rt3@folio.test', 'editor', '실시간3');
+    const s = subscribe(gone.sb, `change-log:${gone.id}`);
+    await until(() => s.statuses.includes('SUBSCRIBED'));
+    await env.owner.query(`delete from auth.sessions where user_id = $1`, [gone.id]);
+    await until(() => s.statuses.includes('CHANNEL_ERROR'), 20_000);
+    const n = s.got.length;
+    await insert(1);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(s.got.length).toBe(n);
+  }, 30_000);
+
   it('토큰을 갱신해도 계속 받고, 틀린 토큰으로 바꾸면 채널이 오류가 난다', async () => {
     const other = await env.user('rt2@folio.test', 'editor', '실시간2');
     const s = subscribe(other.sb, `change-log:${other.id}`);
@@ -134,9 +181,10 @@ describe.skipIf(!HAVE_NATIVE)('FolioServer 실시간', () => {
   it('서버가 연결을 모두 끊어도(재시작) 클라이언트가 다시 붙어 구독한다', async () => {
     const s = subscribe(user.sb, 'reconnect-ws');
     await until(() => s.statuses.includes('SUBSCRIBED'));
+    const before = s.statuses.length;
     env.srv.realtime.disconnectAll();
-    await until(() => env.srv.realtime.connectionCount > 0, 15_000);
-    await new Promise((r) => setTimeout(r, 500));
+    // 다른 연결이 먼저 붙을 수 있으므로 이 채널이 다시 SUBSCRIBED가 될 때까지 기다린다
+    await until(() => s.statuses.slice(before).includes('SUBSCRIBED'), 15_000);
     const n = s.got.length;
     await insert(1);
     await until(() => s.got.length > n, 10_000);

@@ -1,7 +1,14 @@
-// 설정 → 음성·비디오 자리. (A) 음성 작업은 이 배열에 칸을 넣는다. 예:
-//   import { VoiceDeviceSettings } from '../../chat/VoiceSettings';
-//   export const voiceSections: SettingsSection[] = [{ id: 'voice-devices', title: '입력·출력 장치', keywords: ['마이크', '스피커', '장치'], Component: VoiceDeviceSettings }];
-// 배열이 비어 있으면 categories.tsx의 안내 문구를 보인다.
+// 설정 → 음성·비디오. 음성 설정 패널은 app/src/voice/VoiceSettingsPanel.tsx(음성 화면의 톱니 대화상자와 같은 것)다.
+import { Card } from '../../components/ui/index';
+import { VoiceSettingsPanel } from '../../voice/VoiceSettingsPanel';
 import type { SettingsSection } from '../registry';
 
-export const voiceSections: SettingsSection[] = [];
+function VoiceSettingsCard() {
+  return <Card className="settings-voice"><VoiceSettingsPanel /></Card>;
+}
+
+export const voiceSections: SettingsSection[] = [{
+  id: 'voice', title: '음성·비디오 설정',
+  keywords: ['마이크', '스피커', '장치', '입력 음량', '출력 음량', '마이크 시험', '입력 감도', '푸시투톡', 'PTT', '노이즈', '에코', '자동 음량', '입장 소리', '사람별 음량', '화면 공유'],
+  Component: VoiceSettingsCard,
+}];

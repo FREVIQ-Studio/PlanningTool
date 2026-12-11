@@ -4,6 +4,7 @@
 //! - 딥링크 planningtool://open/<코드>, 단일 인스턴스, https 링크만 외부 브라우저로 연다.
 //! - v0.3.1: 창을 닫으면 트레이로 숨기고(트레이 메뉴: 열기·종료), 새 알림은 Windows 토스트로 띄운다.
 //!   토스트를 누르면 창을 앞으로 가져와 해당 화면으로 이동한다. Windows 시작 시 자동 실행은 설정에서 고른다.
+//! - v0.6.3: Windows 토스트 대신 Folio 알림 창(popup.rs)을 띄운다. 방해 금지 모드에서도 보이고 소리를 고를 수 있다.
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,9 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // 메신저 전송 계층(설계 4.6, 9.3). 여기에는 등록만 둔다
 mod chat;
+// 알림 창과 소리 (0.6.3)
+mod popup;
+mod sound;
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 // 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
@@ -377,15 +381,23 @@ fn cli_login_deliver(port: u16, state: String, code: String, token_hash: String)
 
 // ── 창·트레이·Windows 알림 (v0.3.1) ──────────────────────────────
 const AUTOSTART_ARG: &str = "--autostart";
-const OPEN_EVENT: &str = "desktop-notification-open";
+pub(crate) const OPEN_EVENT: &str = "desktop-notification-open";
 static TRAY_HINT_SHOWN: AtomicBool = AtomicBool::new(false);
 
-fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
+        let _ = AsRef::<tauri::Webview>::as_ref(&w).show();
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
+}
+
+/// 본 창을 트레이로 숨긴다. WebView도 숨겨 화면이 "안 보임"(document.hidden)을 알게 한다.
+/// 창만 숨기면 WebView2는 계속 보이는 것으로 여겨, 트레이에 있는 동안 열린 채널을 읽음 처리했다(0.6.2까지)
+fn hide_main(w: &tauri::WebviewWindow) {
+    let _ = w.hide();
+    let _ = AsRef::<tauri::Webview>::as_ref(w).hide();
 }
 
 /// 토스트 글자: 제어 문자를 빼고 길이를 줄인다
@@ -404,35 +416,19 @@ pub(crate) fn app_path_ok(p: &str) -> bool {
 
 #[cfg(windows)]
 fn toast_app_id(app: &AppHandle) -> String {
-    // 설치본은 NSIS가 시작 메뉴 바로 가기에 identifier를 AppUserModelID로 붙인다.
-    // 개발 실행(tauri dev)은 등록된 바로 가기가 없어 PowerShell ID로 띄운다.
+    // 설치본은 NSIS가 시작 메뉴 바로 가기에 identifier를 AppUserModelID로 붙인다(진단 화면용)
     if cfg!(debug_assertions) {
-        tauri_winrt_notification::Toast::POWERSHELL_APP_ID.to_string()
+        "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe".to_string()
     } else {
         app.config().identifier.clone()
     }
 }
 
-#[cfg(windows)]
+/// 알림 하나를 Folio 알림 창으로 띄운다(0.6.3부터 Windows 토스트를 쓰지 않는다).
+/// 경로가 없으면 안내(소리 없음), 있으면 Folio 알림(보통 소리)
 pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
-    use tauri_winrt_notification::Toast;
-    let handle = app.clone();
-    Toast::new(&toast_app_id(app))
-        .title(title)
-        .text1(body)
-        .on_activated(move |_| {
-            show_main(&handle);
-            if let Some(p) = &path {
-                let _ = handle.emit_to("main", OPEN_EVENT, p.clone());
-            }
-            Ok(())
-        })
-        .show()
-        .map_err(|e| e.to_string())
-}
-
-#[cfg(not(windows))]
-pub(crate) fn show_toast(_app: &AppHandle, _title: &str, _body: &str, _path: Option<String>) -> Result<(), String> {
+    let kind = if path.is_some() { "folio" } else { "info" };
+    popup::show(app, popup::Notice { kind: kind.into(), title: title.into(), body: body.into(), path, ..Default::default() });
     Ok(())
 }
 
@@ -521,6 +517,34 @@ fn badge_tooltip(count: u32) -> String {
     }
 }
 
+/// 트레이 아이콘 오른쪽 아래에 빨간 점을 얹는다(창이 트레이로 숨어 있으면 작업 표시줄 겹침 아이콘이 보이지 않는다)
+fn tray_icon_with_dot(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let (w, h) = (base.width(), base.height());
+    let mut rgba = base.rgba().to_vec();
+    let r = (w.min(h) as f32 * 0.25).max(3.0);
+    let (cx, cy) = (w as f32 - r - 0.5, h as f32 - r - 0.5);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let px = if d <= r - 1.0 { [220u8, 38, 38, 255] } else if d <= r + 0.5 { [255, 255, 255, 255] } else { continue };
+            let i = ((y * w + x) * 4) as usize;
+            rgba[i..i + 4].copy_from_slice(&px);
+        }
+    }
+    tauri::image::Image::new_owned(rgba, w, h)
+}
+
+static TRAY_DOT: AtomicBool = AtomicBool::new(false);
+
+/// 트레이 아이콘의 빨간 점. 바뀔 때만 아이콘을 다시 그린다
+pub(crate) fn set_tray_dot(app: &AppHandle, on: bool) {
+    if TRAY_DOT.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let (Some(tray), Some(icon)) = (app.tray_by_id("main"), app.default_window_icon()) else { return };
+    let _ = tray.set_icon(Some(if on { tray_icon_with_dot(icon) } else { icon.clone().to_owned() }));
+}
+
 fn badge_dot() -> tauri::image::Image<'static> {
     const N: u32 = 16;
     let mut rgba = Vec::with_capacity((N * N * 4) as usize);
@@ -541,6 +565,7 @@ fn set_unread_badge(app: AppHandle, count: u32) -> Result<(), String> {
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(badge_tooltip(count)));
     }
+    set_tray_dot(&app, count > 0);
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_overlay_icon(if count > 0 { Some(badge_dot()) } else { None });
@@ -693,6 +718,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(PreviewStore::default())
         .manage(chat::ChatState::default())
+        .manage(popup::PopupState::default())
         .register_uri_scheme_protocol("ptpreview", |ctx, request| {
             let store = ctx.app_handle().state::<PreviewStore>();
             preview_response(&store, request.uri().path())
@@ -716,7 +742,9 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == "main" {
                     api.prevent_close();
-                    let _ = w.hide();
+                    if let Some(main) = w.app_handle().get_webview_window("main") {
+                        hide_main(&main);
+                    }
                     if !TRAY_HINT_SHOWN.swap(true, Ordering::SeqCst) {
                         let _ = show_toast(w.app_handle(), "Folio가 트레이에서 실행 중입니다",
                             "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None);
@@ -726,10 +754,14 @@ pub fn run() {
         })
         .setup(|_app| {
             build_tray(_app.handle())?;
+            // 알림 창은 숨겨 만들어 둔다(트레이에서도 바로 뜨게)
+            if let Err(e) = popup::create(_app.handle()) {
+                eprintln!("알림 창을 만들지 못했습니다: {e}");
+            }
             // Windows 시작 시 자동 실행이면 창 없이 트레이로 시작한다
             if std::env::args().any(|a| a == AUTOSTART_ARG) {
                 if let Some(w) = _app.get_webview_window("main") {
-                    let _ = w.hide();
+                    hide_main(&w);
                 }
             }
             let enabled = updater_configured(_app.config().plugins.0.get("updater"));
@@ -756,7 +788,10 @@ pub fn run() {
             chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_set_lan, chat::chat_get_lan, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
             chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
             chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
-            chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image
+            chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image,
+            popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
+            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
+            chat::popup_reply, chat::popup_mark_read
         ])
         .run(tauri::generate_context!())
         .expect("Folio를 시작하지 못했습니다");
@@ -866,6 +901,16 @@ mod tests {
         assert_eq!(badge_tooltip(150), "Folio · 읽지 않은 알림 99개 이상");
         let dot = badge_dot();
         assert_eq!((dot.width(), dot.height(), dot.rgba().len()), (16, 16, 16 * 16 * 4));
+    }
+
+    #[test]
+    fn tray_dot_draws_bottom_right() {
+        let base = tauri::image::Image::new_owned(vec![10u8; 32 * 32 * 4], 32, 32);
+        let dot = tray_icon_with_dot(&base);
+        let px = |x: u32, y: u32| dot.rgba()[((y * 32 + x) * 4) as usize..((y * 32 + x) * 4 + 4) as usize].to_vec();
+        assert_eq!(px(24, 24), vec![220, 38, 38, 255]);
+        assert_eq!(px(2, 2), vec![10, 10, 10, 10]);
+        assert_eq!((dot.width(), dot.height()), (32, 32));
     }
 
     #[test]

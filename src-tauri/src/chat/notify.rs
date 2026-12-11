@@ -1,7 +1,7 @@
-//! 메신저 알림 토스트 (설계 8.1). notification 이벤트가 오면 Rust가 바로 띄운다(숨은 창에서도).
+//! 메신저 알림 (설계 8.1). notification 이벤트가 오면 Rust가 바로 Folio 알림 창으로 띄운다(숨은 창에서도, 0.6.3).
 //! - 지금 보고 있는 채널이고 창이 앞에 있으면 띄우지 않는다.
 //! - 같은 메시지는 한 번만. 잠깐 사이에 3건이 넘으면 요약 한 건(기존 planToasts와 같은 기준).
-//! - 제목 "채널 · 보낸 사람", 본문 200자. 누르면 /chat/c/<채널>?m=<메시지>로 이동한다.
+//! - 제목은 보낸 사람, 채널 표시는 따로("#채널", "DM", "#채널 · 스레드"), 본문 200자. 누르면 /chat/c/<채널>?m=<메시지>로 이동한다.
 use std::collections::VecDeque;
 
 use serde_json::Value;
@@ -14,6 +14,29 @@ pub struct Toast {
     pub title: String,
     pub body: String,
     pub path: String,
+    /// 알림 창 카드 종류(mention · dm · message). 소리를 고르는 데 쓴다
+    pub kind: &'static str,
+    /// 아바타 글자에 쓸 보낸 사람(요약이면 없음)
+    pub author: Option<String>,
+    /// 채널 표시(요약이면 없음)
+    pub channel: Option<String>,
+    /// 빠른 답장·읽음 처리에 쓸 메시지(요약이면 없음)
+    pub chat: Option<crate::popup::ChatRef>,
+}
+
+impl Toast {
+    pub fn notice(self) -> crate::popup::Notice {
+        crate::popup::Notice {
+            kind: self.kind.into(),
+            title: self.title,
+            body: self.body,
+            path: Some(self.path).filter(|p| crate::app_path_ok(p)),
+            author: self.author,
+            channel: self.channel,
+            chat: self.chat,
+            test: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,8 +81,16 @@ impl Item {
             "group_dm" => "그룹 DM".to_string(),
             _ => format!("#{}", self.channel_name.as_deref().unwrap_or("채널")),
         };
-        let place = if self.thread_root_id.is_some() { format!("{place} 스레드") } else { place };
-        Toast { title: format!("{place} · {author}"), body: self.preview.chars().take(200).collect(), path: self.path() }
+        let place = if self.thread_root_id.is_some() { format!("{place} · 스레드") } else { place };
+        Toast {
+            title: if author.is_empty() { "새 메시지".into() } else { author },
+            body: self.preview.chars().take(200).collect(),
+            path: self.path(),
+            kind: crate::popup::kind_of(&self.kind),
+            author: Some(self.author_name.clone()).filter(|a| !a.is_empty()),
+            channel: Some(place),
+            chat: Some(crate::popup::ChatRef { channel_id: self.channel_id, message_id: self.message_id, thread_root_id: self.thread_root_id }),
+        }
     }
 }
 
@@ -83,6 +114,10 @@ pub fn plan(items: &[Item]) -> Vec<Toast> {
         title: format!("새 메시지 {}건", items.len()),
         body: if parts.is_empty() { "메신저에서 확인하세요.".into() } else { parts.join(" · ") },
         path: if same { format!("/chat/c/{}", first.unwrap_or(0)) } else { "/chat".into() },
+        kind: if mentions + dms > 0 { if dms > 0 { "dm" } else { "mention" } } else { "message" },
+        author: None,
+        channel: None,
+        chat: None,
     }]
 }
 
@@ -125,13 +160,22 @@ mod tests {
     #[test]
     fn toast_text_and_path() {
         let t = item(101, 12, "mention").toast();
-        assert_eq!(t, Toast { title: "#전투-기획 · 김기획".into(), body: "확인 부탁드려요".into(), path: "/chat/c/12?m=101".into() });
+        assert_eq!(t, Toast {
+            title: "김기획".into(), body: "확인 부탁드려요".into(), path: "/chat/c/12?m=101".into(),
+            kind: "mention", author: Some("김기획".into()), channel: Some("#전투-기획".into()),
+            chat: Some(crate::popup::ChatRef { channel_id: 12, message_id: 101, thread_root_id: None }),
+        });
+        assert_eq!(item(5, 12, "channel_all").toast().kind, "message");
         let mut i = item(102, 12, "thread_reply");
         i.thread_root_id = Some(100);
         i.author_is_ai = true;
-        assert_eq!(i.toast().title, "#전투-기획 스레드 · 김기획 (AI)");
+        let t = i.toast();
+        assert_eq!((t.title.as_str(), t.channel.as_deref(), t.kind), ("김기획 (AI)", Some("#전투-기획 · 스레드"), "reply"));
+        assert_eq!(t.chat.unwrap().thread_root_id, Some(100));
         assert_eq!(i.path(), "/chat/c/12?m=102&t=100");
-        assert_eq!(item(1, 3, "dm").toast().title, "DM · 김기획");
+        assert_eq!(item(1, 3, "dm").toast().channel.as_deref(), Some("DM"));
+        let n = item(7, 3, "dm").toast().notice();
+        assert_eq!((n.kind.as_str(), n.path.as_deref(), n.test), ("dm", Some("/chat/c/3?m=7"), false));
     }
 
     #[test]
@@ -144,6 +188,11 @@ mod tests {
         assert_eq!(p[0].title, "새 메시지 4건");
         assert_eq!(p[0].body, "멘션 2건 · DM 1건");
         assert_eq!(p[0].path, "/chat");
+        assert_eq!(p[0].kind, "dm");
+        assert_eq!(p[0].author, None);
+        assert_eq!((p[0].channel.clone(), p[0].chat), (None, None));
+        let quiet: Vec<_> = (1..=4).map(|n| item(n, 12, "channel_all")).collect();
+        assert_eq!(plan(&quiet)[0].kind, "message");
     }
 
     #[test]

@@ -20,7 +20,7 @@ const PREFS: { key: Exclude<PrefKey, 'enabled'>; label: string }[] = [
   { key: 'thread_reply', label: '내 스레드의 새 답글' },
 ];
 
-/** 설정 → 메신저 알림. 이 PC의 Windows 토스트 켜기와 서버에 저장되는 알림 종류 */
+/** 설정 → 메신저 알림. 이 PC의 알림 창 켜기와 서버에 저장되는 알림 종류(소리는 위 데스크톱 알림 칸) */
 export function ChatNotificationSettings() {
   const { enabled } = useMessengerEnabled();
   const ctl = useChatController();
@@ -37,7 +37,7 @@ export function ChatNotificationSettings() {
   };
   return <Card className="chat-settings">
     <h3><MessagesSquare size={16} /> 메신저 알림</h3>
-    <label className="chat-check"><input type="checkbox" checked={local} onChange={(e) => setToasts(e.target.checked)} /> 메신저 알림 켜기 (이 PC·이 사용자: Windows 알림과 작업 표시줄 배지)</label>
+    <label className="chat-check"><input type="checkbox" checked={local} onChange={(e) => setToasts(e.target.checked)} /> 메신저 알림 켜기 (이 PC·이 사용자: 알림 창·소리·트레이 배지)</label>
     {!prefs ? <p className="muted small">메신저에 연결되면 알림 종류를 바꿀 수 있습니다.</p> : <>
       <label className="chat-check"><input type="checkbox" checked={prefs.enabled} onChange={(e) => update('enabled', e.target.checked)} /> 메신저 알림 받기 (모든 PC)</label>
       {PREFS.map(({ key, label }) => <label key={key} className="chat-check">
@@ -45,7 +45,7 @@ export function ChatNotificationSettings() {
       </label>)}
     </>}
     <LanSetting />
-    <p className="muted small">메신저 화면 왼쪽 위 종 단추로도 바로 켜고 끕니다. 채널별 알림은 채널을 오른쪽 클릭하거나 채널 머리의 종 단추로 바꿉니다. 앱을 완전히 끄면 알림이 오지 않고, 다음에 켤 때 요약 한 건으로 알립니다.</p>
+    <p className="muted small">메신저 화면 왼쪽 위 종 단추로도 바로 켜고 끄고, 옆의 음표 단추로 소리를 고릅니다. 채널별 알림은 채널을 오른쪽 클릭하거나 채널 머리의 종 단추로 바꿉니다. 앱을 완전히 끄면 알림이 오지 않고, 다음에 켤 때 요약 한 건으로 알립니다.</p>
   </Card>;
 }
 

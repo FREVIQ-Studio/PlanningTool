@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notify",
+  "description": "Folio 알림 창(0.6.3): 이벤트 받기만",
+  "windows": ["notify"],
+  "permissions": ["core:event:default"]
+}

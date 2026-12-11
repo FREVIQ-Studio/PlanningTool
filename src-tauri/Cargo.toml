@@ -47,8 +47,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 [target.'cfg(windows)'.dependencies]
 # 메신저 첨부: 파일 고르기 창(경로만 받아 Rust가 디스크에서 바로 읽는다)
 rfd = { version = "0.15", default-features = false }
-tauri-winrt-notification = "0.8"
-windows = { version = "0.62", features = ["UI_Notifications"] }
+# 알림 창(0.6.3): 초점을 가져가지 않고 보이기(Win32), 알림 소리(PlaySound). UI_Notifications는 설정 화면의 Windows 알림 진단용
+windows = { version = "0.62", features = ["UI_Notifications", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Media_Audio", "Win32_System_Threading"] }
 
 [profile.release]
 codegen-units = 1

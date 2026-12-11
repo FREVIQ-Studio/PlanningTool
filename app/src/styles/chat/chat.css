@@ -25,6 +25,11 @@
 .chat-ch-more { color: var(--muted); font-size: 13px; }
 /* 0.6.2: 메신저 알림 전체 켜기·끄기 단추, 채널 오른쪽 클릭 메뉴 */
 .chat-notify-toggle.off { color: var(--muted); }
+/* 0.6.3: 알림 소리 단추(알림 켜기·끄기 줄 오른쪽) */
+.chat-notify-row { position: relative; }
+.chat-notify-row .chat-notify-toggle { padding-right: 34px; }
+.chat-notify-sound { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; display: inline-grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.chat-notify-sound:hover, .chat-notify-sound[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .chat-cm-root { position: fixed; z-index: 1000; }
 .chat-cm { min-width: 210px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop); font-size: 13px; }
 .chat-cm hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }

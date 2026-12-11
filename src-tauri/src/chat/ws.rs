@@ -8,7 +8,10 @@
 //!   ping → pong. 60초 동안 아무 프레임이 없으면 끊고 다시 붙는다.
 //!
 //! 커서는 화면에 넘긴(적용을 맡긴) 이벤트의 id로만 올린다. ready에 든 값으로 올리지 않는다.
-//! 다시 붙기: 1초부터 30초까지 늘려 가며 무작위 간격. 1012(서버 재시작)는 짧게. 4001·4003·4009는 멈추고 화면에 알린다.
+//! 다시 붙기: 1초부터 30초까지 늘려 가며 무작위 간격. 1012(서버 재시작)는 짧게. 4003·4009는 멈추고 화면에 알린다.
+//! 4001(재확인 기한 지남)은 멈추지 않는다(0.6.3): auth_required를 알리고 auth_retry(60초)마다 커서를 지닌 채 다시 붙어 본다.
+//! 화면이 재확인에 성공하면 같은 토큰으로 바로 이어지고, 실패해도 다음 알림 때 다시 시도한다.
+//! 0.6.2까지는 여기서 끝나서, 창이 트레이에 숨은 채 잠자기·네트워크 끊김 뒤 재확인이 한 번 실패하면 앱을 다시 켤 때까지 알림이 오지 않았다.
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -74,6 +77,8 @@ pub struct Config {
     pub backoff_min: Duration,
     pub backoff_max: Duration,
     pub idle_timeout: Duration,
+    /// 4001 뒤 다시 붙어 볼 간격(화면에 auth_required를 다시 알린다)
+    pub auth_retry: Duration,
 }
 
 impl Config {
@@ -85,6 +90,7 @@ impl Config {
             backoff_min: Duration::from_secs(1),
             backoff_max: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(60),
+            auth_retry: Duration::from_secs(60),
         }
     }
 }
@@ -196,12 +202,19 @@ async fn run(cfg: Config, sink: Arc<dyn Sink>, mut rx: mpsc::UnboundedReceiver<C
                 return;
             }
             Outcome::Closed(code, reason) => match code {
-                CLOSE_SESSION_EXPIRED | CLOSE_FORBIDDEN | CLOSE_PROTOCOL_TOO_OLD => {
-                    let state = match code {
-                        CLOSE_SESSION_EXPIRED => "auth_required",
-                        CLOSE_FORBIDDEN => "forbidden",
-                        _ => "too_old",
-                    };
+                CLOSE_SESSION_EXPIRED => {
+                    // 화면이 재확인하면(chat_poke 또는 새 연결) 이어진다. 커서는 그대로 둔다
+                    attempt = 0;
+                    let retry = cfg.auth_retry;
+                    sink.status(Status { state: "auth_required", retry_in_ms: Some(retry.as_millis() as u64), close_code: Some(code), detail: Some(reason) });
+                    if !wait(&mut rx, retry).await {
+                        sink.status(Status::of("stopped"));
+                        return;
+                    }
+                    continue;
+                }
+                CLOSE_FORBIDDEN | CLOSE_PROTOCOL_TOO_OLD => {
+                    let state = if code == CLOSE_FORBIDDEN { "forbidden" } else { "too_old" };
                     sink.status(Status { state, retry_in_ms: None, close_code: Some(code), detail: Some(reason) });
                     return;
                 }
@@ -220,18 +233,25 @@ async fn run(cfg: Config, sink: Arc<dyn Sink>, mut rx: mpsc::UnboundedReceiver<C
             }
         };
         sink.status(Status { state: "reconnecting", retry_in_ms: Some(delay.as_millis() as u64), close_code: None, detail: Some(detail) });
-        // 기다리는 동안 Poke면 바로, Stop이면 끝
-        let sleep = tokio::time::sleep(delay);
-        tokio::pin!(sleep);
-        loop {
-            tokio::select! {
-                _ = &mut sleep => break,
-                c = rx.recv() => match c {
-                    None | Some(Cmd::Stop) => { sink.status(Status::of("stopped")); return; }
-                    Some(Cmd::Poke) => break,
-                    Some(_) => {}
-                },
-            }
+        if !wait(&mut rx, delay).await {
+            sink.status(Status::of("stopped"));
+            return;
+        }
+    }
+}
+
+/// delay만큼 기다린다. Poke면 바로 true, Stop이면 false
+async fn wait(rx: &mut mpsc::UnboundedReceiver<Cmd>, delay: Duration) -> bool {
+    let sleep = tokio::time::sleep(delay);
+    tokio::pin!(sleep);
+    loop {
+        tokio::select! {
+            _ = &mut sleep => return true,
+            c = rx.recv() => match c {
+                None | Some(Cmd::Stop) => return false,
+                Some(Cmd::Poke) => return true,
+                Some(_) => {}
+            },
         }
     }
 }

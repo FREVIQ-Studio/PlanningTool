@@ -33,9 +33,11 @@ export class ChatController {
   private stopped = false;
   private openChannel: number | null = null;
   private openThread: number | null = null;
-  private authing: Promise<void> | null = null;
+  private authing: Promise<boolean> | null = null;
   /** 연결이 끊긴 동안 쓴 메시지는 붙으면 순서대로 다시 보낸다 */
   private retryQueue: string[] = [];
+  /** 4001 복구 실패를 한 번만 알린다(Rust가 60초마다 auth_required를 다시 보낸다) */
+  private authFailNoted = false;
 
   constructor(private deps: ControllerDeps) {
     this.t = deps.transport ?? defaultTransport;
@@ -56,7 +58,10 @@ export class ChatController {
     if (!s.has_session) await this.login();
     else await this.reverify().catch(() => {}); // 기한이 지났으면 4001로 다시 온다
     await this.t.connect();
-    this.reverifyTimer = setInterval(() => { void this.reverify().catch(() => {}); }, REVERIFY_MS);
+    // 새로 로그인했으면(세션이 끝나 있었으면) 새 토큰으로 연결을 다시 연다
+    this.reverifyTimer = setInterval(() => {
+      void this.reverify().then((relogged) => (relogged && !this.stopped ? this.t.connect() : undefined)).catch(() => {});
+    }, REVERIFY_MS);
   }
 
   dispose(): void {
@@ -80,18 +85,22 @@ export class ChatController {
     await this.t.login(this.deps.userId, ticket, directory);
   }
 
-  /** 20분마다·4001 뒤: 새 티켓으로 재확인(세션 토큰과 연결은 그대로). 세션이 끝났으면 새로 로그인 */
-  async reverify(): Promise<void> {
+  /** 20분마다·4001 뒤: 새 티켓으로 재확인(세션 토큰과 연결은 그대로). 세션이 끝났으면 새로 로그인.
+   *  새로 로그인했으면 true(토큰이 바뀌어 연결을 새로 열어야 한다) */
+  async reverify(): Promise<boolean> {
     if (this.authing) return this.authing;
     this.authing = (async () => {
       const { ticket, directory } = await this.deps.getTicket();
       try {
         await this.t.request('authReverify', { body: { ticket: ticket as never, directory: directory as never } });
+        return false;
       } catch (e) {
         if (isChatError(e) && (e.kind === 'auth' || (e.status === 401 && SESSION_GONE.has(errorReason(e) ?? '')))) {
           const fresh = await this.deps.getTicket();
           await this.t.login(this.deps.userId, fresh.ticket, fresh.directory);
-        } else throw e;
+          return true;
+        }
+        throw e;
       }
     })().finally(() => { this.authing = null; });
     return this.authing;
@@ -114,11 +123,17 @@ export class ChatController {
 
   onStatus(s: ConnStatus): void {
     this.store.update((d) => ({ ...d, status: s }));
-    if (s.state === 'live') this.flushRetries();
-    if (s.state === 'auth_required' && !this.stopped) {
+    if (s.state === 'live') { this.flushRetries(); this.authFailNoted = false; }
+    // 4001(재확인 기한 지남): 재확인되면 같은 연결 흐름을 깨워 커서부터 이어 받는다(놓친 알림도 온다).
+    // 새로 로그인했으면 토큰이 바뀌었으니 새로 연결한다. 실패하면 Rust가 60초 뒤 다시 알려 다시 시도한다(0.6.3)
+    if (s.state === 'auth_required' && !this.stopped && !this.authing) {
       void this.reverify()
-        .then(() => (this.stopped ? undefined : this.t.connect()))
-        .catch((e) => this.deps.notify?.(`메신저 재로그인 실패: ${errorText(e)}`, 'err'));
+        .then((relogged) => (this.stopped ? undefined : relogged ? this.t.connect() : this.t.poke()))
+        .catch((e) => {
+          if (this.authFailNoted) return;
+          this.authFailNoted = true;
+          this.deps.notify?.(`메신저 재로그인 실패(잠시 뒤 다시 시도합니다): ${errorText(e)}`, 'err');
+        });
     }
   }
 

@@ -1,5 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+
+const page = (name: string) => fileURLToPath(new URL(`./app/${name}`, import.meta.url));
 
 /**
  * Excalidraw 0.18.1은 window.EXCALIDRAW_ASSET_PATH가 설정돼 있어도
@@ -32,7 +35,11 @@ export default defineConfig({
   plugins: [excalidrawNoCdnFallback(), react()],
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: '127.0.0.1' },
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 2000 },
+  // notify.html: Folio 알림 창(0.6.3, src-tauri/src/popup.rs)
+  build: {
+    outDir: '../dist', emptyOutDir: true, target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 2000,
+    rollupOptions: { input: { main: page('index.html'), notify: page('notify.html') } },
+  },
   test: {
     root: '.',
     include: ['app/src/**/*.test.ts', 'app/src/**/*.test.tsx', 'scripts/**/*.test.mjs', 'supabase/functions/**/*.test.ts', 'cli/test/**/*.test.ts'],

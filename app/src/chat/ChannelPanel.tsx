@@ -2,7 +2,7 @@
 // 0.6.2: 위쪽 종 단추로 메신저 알림 전체 켜기·끄기, 채널·DM 오른쪽 클릭 메뉴(ChannelMenu).
 import { useState, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Plus, Search, Star, Volume2 } from 'lucide-react';
+import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2 } from 'lucide-react';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, type ChatData } from './store';
@@ -10,6 +10,7 @@ import { BrowseDialog, CreateChannelDialog, DmDialog } from './ChatDialogs';
 import type { ConnStatus } from './transport';
 import { ChannelMenu, ChannelSettingsDialog } from './ChannelMenu';
 import { setChatNotify, useChatNotify } from './notifyPrefs';
+import { NotifySoundMenu } from './NotifySoundMenu';
 import { VoiceBar, VoicePeople } from './VoiceRoom';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -47,6 +48,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   const [dialog, setDialog] = useState<'browse' | 'create' | 'dm' | null>(null);
   const [menu, setMenu] = useState<{ id: number; x: number; y: number } | null>(null);
   const [settingsFor, setSettingsFor] = useState<number | null>(null);
+  const [soundAt, setSoundAt] = useState<{ x: number; y: number } | null>(null);
   const uid = appUid ?? data.me?.id;
   const notifyOn = useChatNotify(uid);
   const openMenu = (c: ChannelView, e: MouseEvent) => {
@@ -71,11 +73,18 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
     <div className="chat-panel-top">
       <NavLink to="/chat/threads" className="chat-ch"><span className="chat-ch-icon"><MessageSquareText size={14} /></span><span className="chat-ch-name">스레드</span></NavLink>
       <NavLink to="/chat/search" className="chat-ch"><span className="chat-ch-icon"><Search size={14} /></span><span className="chat-ch-name">검색</span></NavLink>
-      <button type="button" className={`chat-ch chat-notify-toggle${notifyOn ? '' : ' off'}`} aria-pressed={!notifyOn}
-        title={notifyOn ? '메신저 알림 끄기 (Windows 알림·작업 표시줄 배지)' : '메신저 알림 켜기'} onClick={() => uid && setChatNotify(uid, !notifyOn)}>
-        <span className="chat-ch-icon">{notifyOn ? <Bell size={14} /> : <BellOff size={14} />}</span>
-        <span className="chat-ch-name">{notifyOn ? '알림 켜짐' : '알림 꺼짐'}</span>
-      </button>
+      <div className="chat-notify-row">
+        <button type="button" className={`chat-ch chat-notify-toggle${notifyOn ? '' : ' off'}`} aria-pressed={!notifyOn}
+          title={notifyOn ? '메신저 알림 끄기 (알림 창·소리·트레이 배지)' : '메신저 알림 켜기'} onClick={() => uid && setChatNotify(uid, !notifyOn)}>
+          <span className="chat-ch-icon">{notifyOn ? <Bell size={14} /> : <BellOff size={14} />}</span>
+          <span className="chat-ch-name">{notifyOn ? '알림 켜짐' : '알림 꺼짐'}</span>
+        </button>
+        <button type="button" className="chat-notify-sound" aria-label="알림 소리" title="알림 소리" aria-expanded={!!soundAt}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSoundAt(soundAt ? null : { x: r.left, y: r.bottom + 4 }); }}>
+          <Music size={13} />
+        </button>
+      </div>
+      {soundAt && <NotifySoundMenu uid={uid} x={soundAt.x} y={soundAt.y} onClose={() => setSoundAt(null)} />}
     </div>
     {starred.length > 0 && <section>
       <h3 className="chat-panel-h"><Star size={13} /> 즐겨찾기</h3>

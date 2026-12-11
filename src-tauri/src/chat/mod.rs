@@ -3,7 +3,7 @@
 //! - 연결 정보(주소·루트 인증서)는 화면이 app_meta 또는 endpoint.json에서 읽어 넘기고, 여기서 검사해 앱 데이터 폴더에 기억한다.
 //! - 세션 토큰(fm_sess_…)은 Windows 자격 증명 관리자에만 둔다. 화면에는 넘기지 않는다.
 //! - WebSocket 이벤트는 "chat://frame", 연결 상태는 "chat://status"로 화면에 보낸다.
-//! - notification 이벤트는 여기서 바로 토스트로 띄운다.
+//! - notification 이벤트는 여기서 바로 Folio 알림 창(popup.rs)으로 띄운다(0.6.3, 이전에는 Windows 토스트).
 pub mod endpoint;
 pub mod files;
 pub mod hash;
@@ -30,7 +30,10 @@ use http::{ChatError, Transport};
 
 pub const FRAME_EVENT: &str = "chat://frame";
 pub const STATUS_EVENT: &str = "chat://status";
-const TOKEN_KEY: &str = "messenger-session";
+// 검증용 별도 빌드만: 메신저 서버 주소를 이 endpoint JSON으로 고정하고 세션 토큰을 다른 이름에 둔다
+// (빌드할 때 PLANNINGTOOL_CHAT_TEST_ENDPOINT를 준다. 배포 빌드에는 없다. 시험 서버에 붙여 트레이 알림을 시험할 때 쓴다)
+const TEST_ENDPOINT: Option<&str> = option_env!("PLANNINGTOOL_CHAT_TEST_ENDPOINT");
+const TOKEN_KEY: &str = if TEST_ENDPOINT.is_some() { "messenger-session-test" } else { "messenger-session" };
 const PICK_TTL: Duration = Duration::from_secs(600);
 
 // ── 세션 토큰 저장 ─────────────────────────────────
@@ -185,9 +188,12 @@ impl ws::Sink for TauriSink {
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(800)).await;
                 let items = std::mem::take(&mut *pending.lock().unwrap_or_else(|p| p.into_inner()));
+                // 멘션·DM은 화면이 수를 셀 때까지 기다리지 않고 트레이 아이콘에 빨간 점을 먼저 얹는다
+                if items.iter().any(|i| i.kind == "mention" || i.kind == "dm") {
+                    crate::set_tray_dot(&app, true);
+                }
                 for t in notify::plan(&items) {
-                    let path = if crate::app_path_ok(&t.path) { Some(t.path.clone()) } else { None };
-                    let _ = crate::show_toast(&app, &crate::clean_text(&t.title, 100), &crate::clean_text(&t.body, 200), path);
+                    crate::popup::show(&app, t.notice());
                 }
             });
         }
@@ -205,6 +211,10 @@ pub struct EndpointSet {
 /// app_meta.messenger_endpoint(또는 관리자가 넣은 endpoint.json)를 등록한다
 #[tauri::command]
 pub async fn chat_set_endpoint(app: AppHandle, state: tauri::State<'_, ChatState>, endpoint: Value) -> Result<EndpointSet, ChatError> {
+    let endpoint = match TEST_ENDPOINT {
+        Some(t) => serde_json::from_str(t).map_err(|e| ChatError::invalid(e.to_string()))?,
+        None => endpoint,
+    };
     let ep = Endpoint::parse(&endpoint).map_err(ChatError::invalid)?;
     let prev = state.lock().endpoint.clone();
     let first = prev.is_none();
@@ -385,6 +395,49 @@ pub async fn chat_request(
         }
     }
     res
+}
+
+// ── 알림 창(소프트 모던)의 빠른 답장·읽음 처리 ─────────────
+// 창은 카드 ID만 보낸다. 채널·메시지는 Rust가 띄운 카드에서 꺼낸다(창이 아무 채널에나 쓰게 하지 않는다)
+fn popup_chat(popup: &crate::popup::PopupState, id: u64) -> Result<crate::popup::ChatRef, ChatError> {
+    let card = popup.get(id).ok_or_else(|| ChatError::invalid("알림이 이미 닫혔습니다."))?;
+    card.chat.filter(|_| !card.test).ok_or_else(|| ChatError::invalid("이 알림에서는 할 수 없습니다."))
+}
+
+/// 빠른 답장: 스레드 답글이면 그 스레드에, 아니면 그 채널(DM)에 보낸다. 메신저 화면과 같은 messageSend 경로다
+#[tauri::command]
+pub async fn popup_reply(
+    state: tauri::State<'_, ChatState>,
+    popup: tauri::State<'_, crate::popup::PopupState>,
+    id: u64,
+    text: String,
+) -> Result<(), ChatError> {
+    let c = popup_chat(&popup, id)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ChatError::invalid("보낼 내용이 없습니다."));
+    }
+    let body = json!({ "body": text, "thread_root_id": c.thread_root_id, "file_ids": [] });
+    chat_request(state, "messageSend".into(), Some(json!({ "channel_id": c.channel_id })), None, Some(body), Some(hash::new_request_id())).await?;
+    popup.take(id);
+    Ok(())
+}
+
+/// 읽음 처리: 채널을 끝까지 읽음으로 올린다(스레드 답글이면 그 스레드도). 수는 서버 read.updated 이벤트로 화면과 트레이에 반영된다
+#[tauri::command]
+pub async fn popup_mark_read(
+    state: tauri::State<'_, ChatState>,
+    popup: tauri::State<'_, crate::popup::PopupState>,
+    id: u64,
+) -> Result<(), ChatError> {
+    let c = popup_chat(&popup, id)?;
+    if let Some(root) = c.thread_root_id {
+        let body = json!({ "last_read_reply_id": c.message_id });
+        chat_request(state.clone(), "threadRead".into(), Some(json!({ "message_id": root })), None, Some(body), None).await?;
+    }
+    chat_request(state, "markRead".into(), Some(json!({ "channel_id": c.channel_id })), None, Some(json!({})), None).await?;
+    popup.take(id);
+    Ok(())
 }
 
 fn forget_session(state: &ChatState) {

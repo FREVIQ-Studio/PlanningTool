@@ -313,7 +313,7 @@ describe('ChatController', () => {
     c.dispose();
   });
 
-  it('4001 상태면 재확인하고 다시 연결한다. 동기화 프레임 뒤 열린 채널을 다시 읽는다', async () => {
+  it('4001 상태면 재확인하고 같은 연결을 깨운다(커서 유지). 동기화 프레임 뒤 열린 채널을 다시 읽는다', async () => {
     const f = fakeTransport({
       authReverify: () => ({ ok: true }),
       messageList: () => ({ messages: [msg(10)], has_more_before: false, has_more_after: false }),
@@ -326,8 +326,34 @@ describe('ChatController', () => {
     await vi.waitFor(() => expect(c.store.get().messages[1]?.items).toHaveLength(1));
     f.log.length = 0;
     l.status({ state: 'auth_required', close_code: 4001 });
-    await vi.waitFor(() => expect(f.log).toEqual(['connect']));
+    await vi.waitFor(() => expect(f.raw.poke).toHaveBeenCalledTimes(1));
+    expect(f.log).toEqual([]);
     expect(f.calls.filter((x) => x.route === 'authReverify')).toHaveLength(2);
+    c.dispose();
+  });
+
+  it('4001 뒤 재확인이 실패해도 멈추지 않고 다음 auth_required에 다시 시도한다. 세션이 끝났으면 새로 로그인하고 새로 연결한다', async () => {
+    let down = true;
+    const sessionGone = { kind: 'http', status: 401, message: 'gone', details: { reason: 'session_expired' } };
+    const f = fakeTransport({
+      authReverify: () => { throw sessionGone; },
+    }, { has_session: true, endpoint: true });
+    const notes: string[] = [];
+    const l = listeners();
+    const c = new ChatController({
+      userId: ME, transport: f.t, listen: l.listen, notify: (t) => notes.push(t),
+      getTicket: async () => { if (down) throw new Error('오프라인'); return { ticket: 't', directory: 'd' }; },
+    });
+    await c.start().catch(() => {});
+    f.log.length = 0;
+    l.status({ state: 'auth_required', close_code: 4001 });
+    await vi.waitFor(() => expect(notes).toHaveLength(1));
+    l.status({ state: 'auth_required', close_code: 4001 });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(notes).toHaveLength(1); // 같은 장애는 한 번만 알린다
+    down = false;
+    l.status({ state: 'auth_required', close_code: 4001 });
+    await vi.waitFor(() => expect(f.log).toEqual(['login', 'connect']));
     c.dispose();
   });
 

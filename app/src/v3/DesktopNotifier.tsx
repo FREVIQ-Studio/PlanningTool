@@ -1,4 +1,5 @@
-// v0.3.1 Windows 알림: 레이아웃에 하나 둔다. 화면에는 아무것도 그리지 않는다.
+// v0.3.1 데스크톱 알림: 레이아웃에 하나 둔다. 화면에는 아무것도 그리지 않는다.
+// 0.6.3부터 Windows 토스트 대신 Folio 알림 창(오른쪽 아래)으로 띄운다. 알림 소리 설정도 여기서 Rust에 알린다.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,10 +11,14 @@ import { useRun, useToast } from '../components/ui';
 import { markNotificationRead } from '../lib/notificationReads';
 import { Button, Card } from '../components/ui/index';
 import {
-  FETCH_LIMIT, NOTIF_KINDS, describeNotificationStatus, getAutostart, getNotificationStatus, listenToastOpen, normalizePrefs,
-  openNotificationSettings, planToasts, readLastToastId, setAutostart, showDesktopToast, writeLastToastId,
-  type DesktopPrefs, type DesktopRow, type NotificationStatus,
+  FETCH_LIMIT, NOTIF_KINDS, getAutostart, listenToastOpen, normalizePrefs,
+  planToasts, readLastToastId, setAutostart, showDesktopToast, writeLastToastId,
+  type DesktopPrefs, type DesktopRow,
 } from './desktopNotify';
+import { useSoundPrefsSync } from '../notify/soundPrefs';
+import { SoundSettings } from '../notify/SoundSettings';
+import { usePopupStyleSync } from '../notify/stylePrefs';
+import { StyleSettings } from '../notify/StyleSettings';
 
 export function useDesktopPrefs(uid: string | undefined, enabled = true) {
   return useQuery({
@@ -31,8 +36,10 @@ export function DesktopNotifier() {
   const started = useRef<string | null>(null);
   const toast = useToast();
   const qc = useQueryClient();
-  // Windows 알림을 누르면 그 알림을 읽음 처리한다(경로 → 알림 id). v0.3.4
+  // 알림을 누르면 그 알림을 읽음 처리한다(경로 → 알림 id). v0.3.4
   const toastIds = useRef(new Map<string, number>());
+  useSoundPrefsSync(isTauri ? uid : null);
+  usePopupStyleSync(isTauri ? uid : null, profile?.display_name ?? null);
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -76,18 +83,15 @@ export function DesktopNotifier() {
   return null;
 }
 
-// 내 정보 화면의 Windows 알림 설정
+// 설정 화면의 알림 칸(0.6.3: Folio 알림 창과 소리)
 export function DesktopNotificationSettings() {
   const { profile, canParticipate } = useAuth();
   const prefs = useDesktopPrefs(profile?.id);
   const qc = useQueryClient();
   const run = useRun();
   const [autostart, setAuto] = useState<boolean | null>(null);
-  const [status, setStatus] = useState<NotificationStatus | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
-  const recheck = async () => { const s = await getNotificationStatus(); setStatus(s); return s; };
-  useEffect(() => { void getAutostart().then(setAuto); void recheck(); }, []);
-  const diag = status ? describeNotificationStatus(status) : null;
+  useEffect(() => { void getAutostart().then(setAuto); }, []);
 
   const save = async (next: DesktopPrefs) => {
     qc.setQueryData(['desktop-prefs', profile?.id], next);
@@ -98,11 +102,11 @@ export function DesktopNotificationSettings() {
   const disabled = !prefs.isSuccess || !canParticipate;
 
   return <Card className="v3-desktop-notify">
-    <h3><Bell size={16} /> Windows 알림</h3>
+    <h3><Bell size={16} /> 데스크톱 알림</h3>
     <label className="v3-check">
       <input type="checkbox" checked={p.enabled} disabled={disabled}
         onChange={(e) => void save({ ...p, enabled: e.target.checked })} />
-      <span>새 알림을 Windows 알림으로도 받기</span>
+      <span>새 알림을 화면 오른쪽 아래 알림 창으로도 받기</span>
     </label>
     <fieldset className="v3-notify-kinds" disabled={disabled || !p.enabled}>
       <legend className="small muted">받을 종류</legend>
@@ -112,8 +116,12 @@ export function DesktopNotificationSettings() {
         <span>{label} <small className="muted">{hint}</small></span>
       </label>)}
     </fieldset>
-    <p className="small muted">설정은 계정에 저장됩니다. 앱 창을 닫아도 트레이에서 알림을 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료하세요.</p>
+    <p className="small muted">설정은 계정에 저장됩니다. 알림은 Folio가 직접 띄우는 작은 창으로 오른쪽 아래에 뜹니다. Windows 방해 금지·집중 모드와 상관없이 보이고, 앱 창을 닫아 트레이에 있어도 옵니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료하세요.</p>
     {isTauri && <>
+      <h4 className="fn-sub">알림 창 모양 <small className="muted">이 PC·이 사용자</small></h4>
+      <StyleSettings uid={profile?.id} me={profile?.display_name} />
+      <h4 className="fn-sub">알림 소리 <small className="muted">이 PC·이 사용자</small></h4>
+      <SoundSettings uid={profile?.id} />
       <label className="v3-check">
         <input type="checkbox" checked={!!autostart} disabled={autostart === null}
           onChange={async (e) => {
@@ -122,33 +130,21 @@ export function DesktopNotificationSettings() {
           }} />
         <span>Windows 시작 시 자동 실행 <small className="muted">이 PC에만 적용, 트레이로 시작</small></span>
       </label>
-      <div className="v3-notify-diag" role="status">
-        <strong>이 PC의 Windows 알림 상태</strong>
-        {diag ? <ul>
-          {diag.lines.map((line) => <li key={line.text} data-tone={line.ok ? 'ok' : 'warn'}>{line.ok ? '✓' : '!'} {line.text}</li>)}
-        </ul> : <p className="small muted">확인 중…</p>}
-        <div className="row gap wrap">
-          <Button onClick={async () => {
-            setTestResult(null);
-            const s = await recheck();
-            const d = describeNotificationStatus(s);
-            try {
-              await showDesktopToast({ title: 'Folio 알림 테스트', body: '이렇게 표시됩니다. 누르면 알림함이 열립니다.', path: '/notifications' });
-              setTestResult(d.blocked
-                ? `테스트 알림을 보냈지만 Windows가 막고 있어 표시되지 않습니다. ${d.fix}`
-                : '테스트 알림을 보냈습니다. 화면 오른쪽 아래에 보이지 않으면 방해 금지·집중 모드와 Windows 설정의 "Folio" 알림을 확인하세요.');
-            } catch (e) {
-              setTestResult(`테스트 알림을 보내지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
-            }
-          }}>
-            테스트 알림 보내기
-          </Button>
-          <Button onClick={() => void openNotificationSettings()}>Windows 알림 설정 열기</Button>
-          <Button onClick={() => void recheck()}>다시 확인</Button>
-        </div>
-        {testResult && <p className="small">{testResult}</p>}
-        {!p.enabled && <p className="small muted">위의 "새 알림을 Windows 알림으로도 받기"가 꺼져 있으면 새 알림은 앱 안 알림함에만 옵니다.</p>}
+      <div className="row gap wrap">
+        <Button onClick={async () => {
+          setTestResult(null);
+          try {
+            await showDesktopToast({ title: 'Folio 알림 테스트', body: '이렇게 오른쪽 아래에 뜹니다. 누르면 알림함이 열립니다.', path: '/notifications' });
+            setTestResult('테스트 알림을 띄웠습니다. 화면 오른쪽 아래를 확인하세요.');
+          } catch (e) {
+            setTestResult(`테스트 알림을 띄우지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }}>
+          테스트 알림 보내기
+        </Button>
       </div>
+      {testResult && <p className="small">{testResult}</p>}
+      {!p.enabled && <p className="small muted">위의 "알림 창으로도 받기"가 꺼져 있으면 새 알림은 앱 안 알림함에만 옵니다.</p>}
     </>}
   </Card>;
 }

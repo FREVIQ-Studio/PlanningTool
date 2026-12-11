@@ -4,7 +4,7 @@
 //! - 사설 CA(rcgen), 앱은 그 루트 하나만 믿는다(pinned).
 //! - HTTP: 멱등 헤더, 오류 본문, 업로드 헤더, 주소 넘김(첫 주소가 닫혀 있을 때)
 //! - WebSocket: hello → ready(resumed:false) → /v1/sync → 같은 연결에 hello(커서) → 이벤트(중복·과거 번호 버림),
-//!   ping/pong, 1012 뒤 커서로 다시 붙기, 4001에서 멈춤
+//!   ping/pong, 1012 뒤 커서로 다시 붙기, 4001 뒤 auth_retry마다 커서를 지닌 채 다시 붙기(0.6.3)
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -153,7 +153,7 @@ async fn recv_json(ws: &mut WebSocketStream<tokio_rustls::server::TlsStream<toki
 }
 
 /// 연결 0: no_resume → sync 뒤 hello → 이벤트들 → 1012로 닫기
-/// 연결 1: 커서로 이어 받기 → 4001로 닫기
+/// 연결 1 이후: 커서로 이어 받기 → 4001로 닫기
 async fn ws_script(mut ws: WebSocketStream<tokio_rustls::server::TlsStream<tokio::net::TcpStream>>, log: Shared, conn: usize) {
     let send = |v: Value| Message::text(v.to_string());
     let _hello = recv_json(&mut ws, &log, conn).await;
@@ -353,16 +353,17 @@ async fn websocket_resync_resume_and_close_codes() {
     let mut cfg = ws::Config::new(t, "fm_sess_test".into(), "0.6.0".into());
     cfg.backoff_min = Duration::from_millis(20);
     cfg.backoff_max = Duration::from_millis(100);
+    cfg.auth_retry = Duration::from_millis(150);
     let sink = Arc::new(TestSink::default());
-    let _h = ws::spawn(cfg, sink.clone());
+    let h = ws::spawn(cfg, sink.clone());
 
-    // 4001까지 기다린다
+    // 4001을 두 번 받을 때까지 기다린다(멈추지 않고 다시 붙는다)
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if sink.statuses.lock().unwrap().iter().any(|s| s.state == "auth_required") {
+        if sink.statuses.lock().unwrap().iter().filter(|s| s.state == "auth_required").count() >= 2 {
             break;
         }
-        assert!(tokio::time::Instant::now() < deadline, "4001에 닿지 못했습니다: {:?}", sink.statuses.lock().unwrap());
+        assert!(tokio::time::Instant::now() < deadline, "4001 뒤 다시 붙지 않았습니다: {:?}", sink.statuses.lock().unwrap());
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
@@ -379,8 +380,9 @@ async fn websocket_resync_resume_and_close_codes() {
     let states: Vec<_> = sink.statuses.lock().unwrap().iter().map(|s| s.state).collect();
     assert_eq!(states.first(), Some(&"connecting"));
     assert!(states.contains(&"syncing") && states.contains(&"live") && states.contains(&"reconnecting"));
-    let last = sink.statuses.lock().unwrap().last().cloned().unwrap();
-    assert_eq!((last.state, last.close_code), ("auth_required", Some(4001)));
+    let auth = sink.statuses.lock().unwrap().iter().find(|s| s.state == "auth_required").cloned().unwrap();
+    assert_eq!((auth.close_code, auth.retry_in_ms), (Some(4001), Some(150)));
+    assert!(!states.contains(&"stopped"));
 
     let l = log.lock().unwrap();
     // 연결 0: hello(커서 없음) → hello(sync 커서) → pong
@@ -392,6 +394,11 @@ async fn websocket_resync_resume_and_close_codes() {
     assert_eq!(l.ws_in[0][2], json!({"t": "pong"}));
     // 연결 1(1012 뒤): 마지막으로 넘긴 번호(12)부터 이어 받는다
     assert_eq!(l.ws_in[1][0]["resume"], json!({"epoch": "ep1", "last_event_id": 12}));
+    // 연결 2(4001 뒤 다시): 커서를 지닌 채 이어 받는다(13 이하는 다시 넘기지 않는다)
+    assert_eq!(l.ws_in[2][0]["resume"], json!({"epoch": "ep1", "last_event_id": 13}));
+    assert_eq!(sink.frames.lock().unwrap().iter().filter(|(_, v)| v.get("id").and_then(|x| x.as_u64()) == Some(13)).count(), 1);
     assert!(l.http.iter().filter(|r| r.path == "/v1/sync").count() == 1);
     assert_eq!(l.http.iter().find(|r| r.path == "/v1/sync").unwrap().headers["authorization"], "Bearer fm_sess_test");
+    drop(l);
+    h.stop();
 }

@@ -140,7 +140,7 @@ export function checkBody(body: string, isAi: boolean) {
 function slim(m: Message) {
   return {
     id: m.id, ref: `MSG-${m.id}`, channel_id: m.channel_id, seq: m.seq, thread_root_id: m.thread_root_id,
-    user_id: m.user_id, is_ai: m.is_ai, via: m.via, kind: m.kind, body: m.body,
+    user_id: m.user_id, is_ai: m.is_ai, via: m.via, kind: m.kind, body: m.body, client_msg_id: m.client_msg_id,
     created_at: m.created_at, edited_at: m.edited_at, deleted_at: m.deleted_at,
     reply_count: m.reply_count, last_reply_at: m.last_reply_at,
     mentions: m.mentions, files: m.files.map((f) => ({ id: f.id, name: f.name, content_type: f.content_type, size: f.size, status: f.status })),

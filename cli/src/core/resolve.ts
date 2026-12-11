@@ -65,10 +65,10 @@ export async function userRef(ctx: Ctx, ref: string): Promise<UserRow> {
     if (!hit.length) throw new PtError('NOT_FOUND', `사용자 ${r}을(를) 찾을 수 없습니다.`);
     return { id: hit[0].id, display_name: hit[0].display_name, role: hit[0].role, status: hit[0].status, is_ai: hit[0].role === 'ai_drafter' };
   }
-  const rows = await ctx.api.select<UserRow>('profiles', { select: cols, display_name: `eq.${r}`, deleted_at: 'is.null', limit: '5' });
+  const rows = await ctx.api.select<UserRow>('profiles', { select: cols, display_name: `eq.${r}`, limit: '5' });
   if (rows.length === 1) return rows[0];
   if (rows.length > 1) throw ambiguous(`표시 이름 '${r}'인 사용자`, rows.map((u) => ({ id: u.id, display_name: u.display_name, role: u.role })));
-  const like = await ctx.api.select<UserRow>('profiles', { select: cols, display_name: `ilike.*${r.replace(/[*%,()]/g, '')}*`, deleted_at: 'is.null', limit: '5' });
+  const like = await ctx.api.select<UserRow>('profiles', { select: cols, display_name: `ilike.*${r.replace(/[*%,()]/g, '')}*`, limit: '5' });
   if (like.length === 1) return like[0];
   if (like.length > 1) throw ambiguous(`'${r}'와(과) 비슷한 사용자`, like.map((u) => ({ id: u.id, display_name: u.display_name })));
   throw new PtError('NOT_FOUND', `사용자 ${r}을(를) 찾을 수 없습니다.`);

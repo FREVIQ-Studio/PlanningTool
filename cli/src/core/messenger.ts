@@ -152,9 +152,12 @@ function sendOnce(base: string, tls: Endpoint['tls'], o: SendOpts): Promise<RawR
   return new Promise((resolve, reject) => {
     let settled = false;
     const fail = (e: Error) => { if (!settled) { settled = true; reject(e); } };
+    // DELETE 등은 Node가 chunked를 쓰지 않으므로 본문 길이를 늘 밝힌다
+    const headers = { ...o.headers };
+    if (o.body !== undefined && !o.bodyFile) headers['content-length'] = String(Buffer.byteLength(o.body));
     const req = httpsRequest(url, {
       method: o.method,
-      headers: o.headers,
+      headers,
       // 사설 CA 고정: 이 루트만 믿는다(Windows 신뢰 저장소를 쓰지 않는다). 검증 자체는 Node 표준.
       ...(tls.mode === 'pinned' ? { ca: tls.ca_pem } : {}),
       minVersion: 'TLSv1.2',
@@ -366,11 +369,7 @@ export class MessengerClient {
         r = await send(this.ep, { ...o, headers });
       } catch (e) {
         // 연결 실패 직후에는 app_meta를 다시 읽는다(주소가 바뀌었을 수 있다, 설계 4.3)
-        if (attempt === 0 && e instanceof PtError && e.code === 'NETWORK' && e.reason !== 'tls') {
-          const before = JSON.stringify(this.ep.urls);
-          const next = await resolveEndpoint(this.ctx, true).catch(() => null);
-          if (next && JSON.stringify(next.urls) !== before) { this.ep = next; continue; }
-        }
+        if (attempt === 0 && await this.refreshEndpoint(e)) continue;
         throw e;
       }
       if (r.status === 401 && attempt === 0) {
@@ -384,6 +383,16 @@ export class MessengerClient {
       }
       return r;
     }
+  }
+
+  /** 연결·TLS 실패 직후 app_meta를 다시 읽어 등록이 바뀌었으면 바꿔 끼운다(설계 4.3). 바뀌었으면 true */
+  async refreshEndpoint(e: unknown): Promise<boolean> {
+    if (!(e instanceof PtError && e.code === 'NETWORK')) return false;
+    const before = JSON.stringify(this.ep);
+    const next = await resolveEndpoint(this.ctx, true).catch(() => null);
+    if (!next || JSON.stringify(next) === before) return false;
+    this.ep = next;
+    return true;
   }
 
   async meta(): Promise<z.infer<typeof MetaResponse>> {
@@ -514,7 +523,12 @@ function parseResponse(route: Route, body: unknown): unknown {
 export async function messenger(ctx: Ctx): Promise<MessengerClient> {
   const ep = await resolveEndpoint(ctx);
   const c = new MessengerClient(ctx, ep);
-  await c.ensure();
+  try {
+    await c.ensure();
+  } catch (e) {
+    if (!(await c.refreshEndpoint(e))) throw e;
+    await c.ensure();
+  }
   return c;
 }
 

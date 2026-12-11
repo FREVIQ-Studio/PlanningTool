@@ -5,7 +5,7 @@ import { parseCliLogin } from '../lib/native';
 import { cliLoginBlockReason } from './CliLoginApproval';
 import { HtmlPreview, HTML_PREVIEW_META, sandboxFor, srcdocFor } from '../components/HtmlPreview';
 import { attachMime, prepareUpload } from '../lib/image';
-import { capDiff, AI_CAPS } from './AiCapsDialog';
+import { allowAll, capDiff, capRows, AI_CAPS } from './AiCapsDialog';
 
 const STATE = 'A'.repeat(43);
 const link = (q: Record<string, string>) => `planningtool://cli-login?${new URLSearchParams(q)}`;
@@ -82,7 +82,25 @@ describe('AI 능력', () => {
   it('바뀐 것만 허용·회수로 보낸다', () => {
     expect(capDiff(['doc.write', 'comment'], ['comment', 'issue.write'])).toEqual({ grant: ['issue.write'], revoke: ['doc.write'] });
   });
-  it('서버 능력 목록 20개를 모두 보인다', () => {
-    expect(new Set(AI_CAPS.map((c) => c.key)).size).toBe(20);
+  it('서버 능력 목록 23개(chat.* 셋 포함)의 이름표가 있다', () => {
+    expect(new Set(AI_CAPS.map((c) => c.key)).size).toBe(23);
+    expect(AI_CAPS.filter((c) => c.key.startsWith('chat.')).map((c) => c.key)).toEqual(['chat.write', 'chat.manage', 'chat.admin']);
+  });
+  it('화면이 모르는 능력은 회수하지 않는다(메신저 설계 17.2 M-1)', () => {
+    const known = AI_CAPS.map((c) => c.key).filter((k) => k !== 'chat.write');   // 이전 앱: chat.write를 모른다
+    expect(capDiff(['comment', 'chat.write'], [], known)).toEqual({ grant: [], revoke: ['comment'] });
+  });
+  it('서버 목록 순서로 보이고 이름표 없는 능력은 키로', () => {
+    const rows = capRows(['doc.write', 'chat.write', 'future.cap']);
+    expect(rows.map((r) => r.key)).toEqual(['doc.write', 'chat.write', 'future.cap']);
+    expect(rows[2]).toMatchObject({ label: 'future.cap', group: '기타' });
+    expect(capRows(undefined)).toBe(AI_CAPS);
+  });
+  it('모두 허용은 chat.manage·chat.admin을 켜지 않고, 이미 켠 것은 남긴다', () => {
+    const all = allowAll(AI_CAPS, ['chat.manage']);
+    expect(all).toContain('chat.write');
+    expect(all).toContain('chat.manage');
+    expect(all).not.toContain('chat.admin');
+    expect(allowAll(AI_CAPS, [])).not.toContain('chat.manage');
   });
 });

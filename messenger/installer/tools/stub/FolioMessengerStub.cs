@@ -116,6 +116,8 @@ public static class FolioMessengerStub
                     if (cfg == null) throw new Exception("config not found");
                     foreach (var k in new[] { "public_ip", "external_port", "server_port", "internal_port", "listen", "aud", "ticket_public_keys", "data_dir", "log_dir", "cloud_dir", "proxy_secret_file" })
                         if (!cfg.ContainsKey(k) || cfg[k] == null) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "missing " + k } }); return 2; }
+                    // 진짜 서버처럼 프록시 비밀 파일을 읽는다(없으면 실패)
+                    if (!File.Exists((string)cfg["proxy_secret_file"])) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "ENOENT proxy_secret_file" } }); return 1; }
                     Out(new Dictionary<string, object> { { "ok", true } });
                     return 0;
                 }

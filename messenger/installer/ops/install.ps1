@@ -253,9 +253,6 @@ try {
             Invoke-FmExe -Arguments @('version') -AllowFailure | Out-Null
             $threats = @(Get-FmRecentThreats @($ctx.InstallRoot) $since)
             foreach ($t in $threats) { Write-FmWarn "Defender가 파일을 잡았습니다: $($t.Resource) ($($t.Name)). 공식 릴리스인지 확인하고 Defender 기록을 보세요." }
-            $v = Invoke-FmExe -Arguments @('check-config', '--config', $P.ConfigJson) -AllowFailure
-            if ($v.exit_code -ne 0) { throw "설정 검증 실패: $([string](Get-FmValue (ConvertTo-FmHashtable $v) 'error' $v.raw))" }
-            Write-FmOk '설정 검증(folio-messenger.exe check-config)'
         }
     }
 
@@ -276,6 +273,12 @@ try {
     Invoke-Step '5. TLS' {
         $caddyChanged = Update-FmCaddyfile $cfg
         if (-not (Test-FmCaddyfileValid)) { throw 'Caddyfile 검증 실패. logs 폴더의 설치 로그를 보세요.' }
+        # 서버 설정 검사는 프록시 비밀 파일까지 읽는다. 그 파일은 위에서(3단계 권한을 건 config 폴더 안에) 처음 만들어지므로 여기서 한다.
+        if ($ctx.Mode -ne 'dryrun') {
+            $v = Invoke-FmExe -Arguments @('check-config', '--config', $P.ConfigJson) -AllowFailure
+            if ($v.exit_code -ne 0) { throw "설정 검증 실패: $([string](Get-FmValue (ConvertTo-FmHashtable $v) 'error' $v.raw))" }
+            Write-FmOk '설정 검증(folio-messenger.exe check-config)'
+        }
         $caddy = Get-FmServiceInfo 'FolioMessengerCaddy'
         if ($caddyChanged -and $caddy -and $caddy.Status -eq 'Running') { Stop-FmService 'FolioMessengerCaddy' }
         Start-FmService 'FolioMessengerCaddy'

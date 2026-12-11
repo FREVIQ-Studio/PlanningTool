@@ -218,7 +218,7 @@ describe('CLI e2e (PGlite)', () => {
       onStderr: (s) => { const m = /PT_PAIRING (\{.*\})/.exec(s); if (m) pairing = JSON.parse(m[1]); },
     });
     const first = await done;
-    expect(first.code).toBe(2); // 비대화형 앱 로그인 거절
+    expect(first.code, JSON.stringify(first)).toBe(2); // 비대화형 앱 로그인 거절
     for (let i = 0; i < 600 && !pairing; i++) await new Promise((r) => setTimeout(r, 50));
     expect(pairing).toBeTruthy();
     const link = await (await fetch(`${lite.url}/functions/v1/cli-login-link`, {

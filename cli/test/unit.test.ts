@@ -248,3 +248,19 @@ describe('서버 키 검사', () => {
     expect(isAnonJwt('eyJ.not-json.x')).toBe(false);
   });
 });
+
+describe('설정 파일 동시 쓰기', () => {
+  it('rename·읽기의 일시 EPERM·EACCES·EBUSY만 다시 시도한다', async () => {
+    const { retryTransient } = await import('../src/core/config');
+    const fail = (code: string) => Object.assign(new Error(code), { code });
+    let n = 0;
+    expect(retryTransient(() => { if (++n < 3) throw fail(n === 1 ? 'EPERM' : 'EBUSY'); return 'ok'; })).toBe('ok');
+    expect(n).toBe(3);
+    n = 0;
+    expect(() => retryTransient(() => { n++; throw fail('ENOENT'); })).toThrow('ENOENT');
+    expect(n).toBe(1);
+    n = 0;
+    expect(() => retryTransient(() => { n++; throw fail('EACCES'); }, 4)).toThrow('EACCES');
+    expect(n).toBe(4);
+  });
+});

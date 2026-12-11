@@ -113,7 +113,9 @@ function localTime(ms: number): string {
 const STAMP_RE = /^(\d{4}-\d{2}-\d{2})(?:\.(\d{6})(?:-(\d{1,4}))?)?\.json\.age$/;
 function stampKey(name: string): string {
   const m = STAMP_RE.exec(`${name}.json.age`)!;
-  return `${m[1]}|${m[2] ?? ''}|${(m[3] ?? '0').padStart(4, '0')}`;
+  // 날짜만인 stamp는 그날의 첫 백업이다. 시각 자리를 비우면 '|'(0x7C)가 숫자보다 커서 그날 마지막으로 정렬돼
+  // latest·날짜 복구가 그날 첫 백업을 고르고 보관 규칙도 어긋났다(실제 설치 시험에서 발견). 시각을 000000 앞에 둔다.
+  return `${m[1]}|${m[2] === undefined ? '      ' : m[2]}|${(m[3] ?? '0').padStart(4, '0')}`;
 }
 
 /** 완전한 백업(manifest가 있는 것)의 stamp, 오래된 것부터 */

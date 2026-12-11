@@ -127,6 +127,9 @@ describe('daily backup', () => {
     expect(r2.files_added).toBe(0);
     expect(r2.stamp).toMatch(new RegExp(`^${day}\\.\\d{6}$`));
     expect(listBackups(cfg()).dates).toEqual([day]);
+    // 같은 날 둘째 백업이 최신이다(날짜만인 stamp는 그날 첫 백업)
+    expect(listBackups(cfg()).stamps[0]).toBe(r2.stamp);
+    expect(verifyBackup(cfg(), PASS).stamp).toBe(r2.stamp);
   });
 
   it('records a failure without moving the last success time, and respects the lock', async () => {

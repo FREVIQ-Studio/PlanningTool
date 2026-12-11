@@ -1,6 +1,8 @@
 // folio-messenger.exe <하위 명령> (설계 12.1: 판단이 들어가는 일은 실행 파일 안에 둔다)
 //
-//   serve --config <config.json>                 서버 실행(서비스 FolioMessenger)
+//   serve --config <config.json> [--exit-with-parent]
+//                                                서버 실행(서비스 FolioMessenger). WinSW 아래에서는 --exit-with-parent:
+//                                                감싸개가 강제 종료되면 Node가 고아로 남으므로(0단계 결과 4) 부모가 사라지면 멈춘다
 //   check-config --config <config.json>          설정 검증(JSON 한 줄 출력, 실패 시 종료 코드 1)
 //   migrate --config <config.json>               DB 만들기·마이그레이션만
 //   snapshot --config <config.json> [--out DIR]  온라인 스냅샷(서버가 돌고 있어도 된다). 기본 <data>\backups\local
@@ -13,6 +15,7 @@ import { loadConfigFile } from './config';
 import { openDb } from './db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot } from './ops/maintenance';
 import { SERVER_VERSION } from './version';
+import { watchParent } from './ops/parent';
 
 function arg(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -89,6 +92,7 @@ async function main(argv: string[]): Promise<number> {
       process.on('uncaughtException', (e) => {
         app.ctx.log.error('uncaught', { err: e.message });
       });
+      if (args.includes('--exit-with-parent')) watchParent(process.ppid, () => stop('parent_gone'));
       return -1; // 계속 돈다
     }
     default:

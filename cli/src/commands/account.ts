@@ -9,6 +9,7 @@ import { startPairing, openUrl } from '../core/applogin';
 import { promptHidden, promptLine, readStdinLine } from '../core/prompt';
 import { changePassword, loginWithPassword, loginWithTokenHash, logout } from '../core/session';
 import { revCache } from '../core/local';
+import { messengerLogout } from '../core/messenger';
 import { egress } from '../core/usage';
 import { A, cmd } from '../registry/types';
 import type { Me } from '../core/context';
@@ -89,9 +90,11 @@ export const accountCommands = [
     args: z.object({}),
     async run(ctx) {
       const p = getProfile(ctx.g.profile);
+      // 메신저 세션도 끝낸다(서버에 닿지 않아도 로컬 키링은 지운다, docs/design/messenger-design.md 5.5)
+      const chat = p?.user_id ? await messengerLogout(ctx, p.user_id).catch(() => false) : false;
       const r = await logout(ctx.g.profile);
       if (p && r.user_id) revCache.clearUser(new URL(p.url).host, r.user_id);
-      return { data: { profile: ctx.g.profile, ...r } };
+      return { data: { profile: ctx.g.profile, ...r, messenger_logged_out: chat } };
     },
   }),
   cmd({

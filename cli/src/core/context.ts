@@ -100,7 +100,8 @@ export class Ctx {
 
   warn(msg: string) { if (!this.warnings.includes(msg)) this.warnings.push(msg); }
 
-  private async confirm(summary: string): Promise<void> {
+  // D·A 확인(TTY 질문 또는 --yes·MCP confirm). 메신저 쓰기도 쓴다.
+  async confirm(summary: string): Promise<void> {
     if (this.g.yes || this.g.confirmed || this.confirmedOnce) return;
     if (!this.g.interactive) {
       throw new PtError('CONFIRM_REQUIRED', `위험 등급 ${this.cmd.risk} 명령입니다. 확인했다면 --yes를 붙이세요.`, { details: { summary } });

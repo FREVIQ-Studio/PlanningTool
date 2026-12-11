@@ -4,6 +4,9 @@
 //                                        마이그레이션을 적용하고 테스트한다. 네트워크·Docker 불필요.
 //   node scripts/db-test.mjs --remote   원격 개발 DB(.env.local의 SUPABASE_DB_URL, Session pooler)에서 테스트한다.
 //                                        마이그레이션은 미리 `npm run db:push`로 올려 둔다.
+//   node scripts/db-test.mjs --native   Folio 서버용 Windows PostgreSQL(docs/design/folio-server-design.md 7장).
+//                                        FOLIO_TEST_PG_URL(슈퍼유저 접속, 기본: dev-pg.mjs 클러스터)에 새 DB를 만들어
+//                                        부트스트랩 → 마이그레이션(postgres 역할) → 테스트 → DB 삭제.
 //
 // 각 테스트 파일은 BEGIN … ROLLBACK 안에서 실행된다. 테스트가 만든 사용자·데이터는 모두 되돌려져
 // 개발 DB에 남지 않는다. 비밀 값은 출력하지 않는다.
@@ -18,7 +21,7 @@ import { BACKUP_TABLES } from './backup-tables.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = join(root, 'supabase', 'migrations');
 const testsDir = join(root, 'supabase', 'tests');
-const mode = process.argv.includes('--remote') ? 'remote' : 'lite';
+const mode = process.argv.includes('--remote') ? 'remote' : process.argv.includes('--native') ? 'native' : 'lite';
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
 
 const helpers = readFileSync(join(testsDir, '_helpers.sql'), 'utf8');
@@ -77,8 +80,44 @@ async function makeRemote() {
   };
 }
 
-const db = mode === 'remote' ? await makeRemote() : await makeLite();
-console.log(`DB 테스트 (${mode === 'remote' ? '원격 개발 DB' : 'PGlite 오프라인'}) — 파일 ${testFiles.length}개`);
+async function makeNative() {
+  const pg = (await import('pg')).default;
+  const { applyBootstrap, applyMigrations } = await import('../messenger/folio/src/db/migrate.ts');
+  const adminUrl = new URL(process.env.FOLIO_TEST_PG_URL ?? 'postgres://folio_admin@127.0.0.1:55432/postgres');
+  const dbName = `folio_t_${Date.now().toString(36)}_${process.pid}`;
+  const root0 = new pg.Client({ connectionString: adminUrl.toString() });
+  await root0.connect();
+  await root0.query(`create database ${dbName} template template0 encoding 'UTF8' locale 'C'`);
+  await root0.end();
+  const at = (user) => { const u = new URL(adminUrl); u.pathname = `/${dbName}`; if (user) { u.username = user; u.password = ''; } return u.toString(); };
+  const admin = new pg.Client({ connectionString: at() });
+  await admin.connect();
+  const t0 = Date.now();
+  await applyBootstrap(admin);
+  await admin.query('create extension if not exists pgtap with schema extensions');
+  const owner = new pg.Client({ connectionString: at('postgres') });
+  await owner.connect();
+  const r = await applyMigrations(owner, migrationsDir);
+  console.log(`부트스트랩 + 마이그레이션 ${r.applied.length}개: ${Date.now() - t0}ms (DB ${dbName})`);
+  return {
+    exec: async (sql) => {
+      const res = await owner.query(sql);
+      return Array.isArray(res) ? res : [res];
+    },
+    close: async () => {
+      await owner.end();
+      await admin.end();
+      const root1 = new pg.Client({ connectionString: adminUrl.toString() });
+      await root1.connect();
+      await root1.query(`drop database if exists ${dbName} with (force)`);
+      await root1.end();
+    },
+  };
+}
+
+const db = mode === 'remote' ? await makeRemote() : mode === 'native' ? await makeNative() : await makeLite();
+const modeName = { remote: '원격 개발 DB', native: 'Windows PostgreSQL(Folio 서버)', lite: 'PGlite 오프라인' }[mode];
+console.log(`DB 테스트 (${modeName}) — 파일 ${testFiles.length}개`);
 
 let failedFiles = 0;
 let total = 0;
@@ -90,6 +129,7 @@ for (const f of testFiles) {
   try {
     await db.exec('begin;');
     if (mode === 'remote') await db.exec('create extension if not exists pgtap with schema extensions;');
+    if (mode === 'native') await db.exec('set local search_path to public, extensions;');
     await db.exec(helpers);
     if (f.startsWith('15_backup_tables')) {
       const qualified = BACKUP_TABLES.map((name, index) => {

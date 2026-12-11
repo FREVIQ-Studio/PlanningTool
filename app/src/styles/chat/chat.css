@@ -214,7 +214,7 @@
 .chat-voicebar-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .chat-voicebar .on { color: var(--danger); }
 .chat-voice-error { color: var(--danger); text-align: center; max-width: 420px; }
-/* 0.8.0: 참여 전 초대된 채널(흐리게, 참여·거절 단추)과 채널 순서 끌어 옮기기 */
+/* 0.7.1: 참여 전 초대된 채널(흐리게, 참여·거절 단추)과 채널 순서 끌어 옮기기 */
 .chat-ch-invited { cursor: default; }
 .chat-ch-invited .chat-ch-icon, .chat-ch-invited .chat-ch-name { opacity: .55; }
 .chat-ch-invited-tag { margin-left: 6px; font-size: 11px; color: var(--muted); }

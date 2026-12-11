@@ -47,7 +47,7 @@ export function placeAtPoint(x: number, y: number, size: { width: number; height
 
 type Sub = 'mute' | 'level' | null;
 
-/** onMoveUp·onMoveDown: 목록에서 한 칸 옮기기(0.8.0). 맨 위·맨 아래면 없다 */
+/** onMoveUp·onMoveDown: 목록에서 한 칸 옮기기(0.7.1). 맨 위·맨 아래면 없다 */
 export function ChannelMenu({ ctl, data, uid, channel, x, y, onClose, onSettings, onMoveUp, onMoveDown }: {
   ctl: ChatController; data: ChatData; uid: string | undefined; channel: ChannelView; x: number; y: number; onClose: () => void; onSettings: () => void;
   onMoveUp?: () => void; onMoveDown?: () => void;

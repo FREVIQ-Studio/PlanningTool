@@ -8,6 +8,12 @@ import { BlockEditor, type BlockEditorApi } from './BlockEditor';
 
 afterEach(cleanup);
 
+// jsdom의 Range에는 getClientRects가 없다. 이미지가 늦게 그려져 ProseMirror가 선택 위치로 스크롤할 때
+// 시험이 끝난 뒤 예외가 나 다른 시험까지 실패로 보이던 것을 막는다.
+const emptyRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
+if (!Range.prototype.getClientRects) Range.prototype.getClientRects = emptyRects;
+if (!Range.prototype.getBoundingClientRect) Range.prototype.getBoundingClientRect = () => new DOMRect();
+
 function setup(initial = '# 제목\n\n본문\n') {
   const onChange = vi.fn();
   const onPickImage = vi.fn();

@@ -112,9 +112,9 @@ export const SyncResponse = z.object({
   server_time: Timestamp,
   /** 지금 접속해 있는 사용자(presence 처음 값). 이후 바뀜은 presence.changed로 온다. 없으면 앱은 이벤트로만 채운다 */
   online_user_ids: z.array(UserId).optional(),
-  /** 참여 전 초대된 공개 채널(me: null, invite 있음). 0.8.0에 더함. 옛 앱이 channels만 보도록 따로 둔다 */
+  /** 참여 전 초대된 공개 채널(me: null, invite 있음). 서버 0.3.0에 더함. 옛 앱이 channels만 보도록 따로 둔다 */
   invites: z.array(ChannelView).default([]),
-  /** 내가 정한 채널·DM 목록 순서(채널 ID). 없는 채널은 끝에 기본 순서로 붙는다. 0.8.0에 더함 */
+  /** 내가 정한 채널·DM 목록 순서(채널 ID). 없는 채널은 끝에 기본 순서로 붙는다. 서버 0.3.0에 더함 */
   channel_order: z.array(ChannelId).default([]),
 });
 
@@ -138,7 +138,7 @@ export const ChannelCreateRequest = z.object({
   member_ids: z.array(UserId).max(100).default([]),
   /** 채널 종류. 만든 뒤 바꾸지 않는다 */
   mode: ChannelMode.default('chat'),
-  /** 공개 채널의 초대 대상(0.8.0). all(기본): 지금과 나중에 들어올 팀원 모두, selected: invite_ids만.
+  /** 공개 채널의 초대 대상(서버 0.3.0). all(기본): 지금과 나중에 들어올 팀원 모두, selected: invite_ids만.
    *  초대받은 사람은 '참여'를 눌러야 구성원이 된다. 비공개 채널은 그대로 member_ids를 바로 넣는다 */
   invite: z.enum(['all', 'selected']).default('all'),
   invite_ids: z.array(UserId).max(100).default([]),
@@ -160,10 +160,10 @@ export const ChannelInviteRequest = z.object({ user_ids: z.array(UserId).min(1).
 export const ChannelInviteResponse = z.object({ added: z.array(UserId), ...Dup });
 export const ChannelKickParams = ChannelParams.extend({ user_id: UserId });
 
-/** 초대 거절(0.8.0): 목록에서 숨긴다. 공개 채널은 '채널 찾아보기'에서 나중에 참여할 수 있다 */
+/** 초대 거절(서버 0.3.0): 목록에서 숨긴다. 공개 채널은 '채널 찾아보기'에서 나중에 참여할 수 있다 */
 export const ChannelDeclineResponse = z.object({ channel_id: ChannelId, ...Dup });
 
-/** 내 채널·DM 목록 순서(0.8.0). 사용자마다 서버에 둔다. 통째로 바꾼다 */
+/** 내 채널·DM 목록 순서(서버 0.3.0). 사용자마다 서버에 둔다. 통째로 바꾼다 */
 export const ChannelOrderRequest = z.object({ channel_ids: z.array(ChannelId).max(LIMITS.channelOrderMax) });
 export const ChannelOrderResponse = z.object({ channel_ids: z.array(ChannelId), ...Dup });
 

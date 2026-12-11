@@ -103,11 +103,11 @@ export const ReadUpdatedEvent = ev(
 export const NotificationEvent = ev('notification', z.object({ item: NotificationItem }));
 /** 초대된 사람에게(새 비공개 채널·DM 포함) */
 export const ChannelCreatedEvent = ev('channel.created', z.object({ channel: ChannelView }));
-/** 참여 전 초대(0.8.0). channel.me는 null, channel.invite가 있다. 알림·소리 없이 목록에만 흐리게 보인다 */
+/** 참여 전 초대(서버 0.3.0). channel.me는 null, channel.invite가 있다. 알림·소리 없이 목록에만 흐리게 보인다 */
 export const ChannelInvitedEvent = ev('channel.invited', z.object({ channel: ChannelView }));
-/** 초대가 없어짐(0.8.0): 내 다른 기기에서 거절했다. 참여하면 channel.created 대신 join 응답·member.joined로 안다 */
+/** 초대가 없어짐(서버 0.3.0): 내 다른 기기에서 거절했다. 참여하면 channel.created 대신 join 응답·member.joined로 안다 */
 export const ChannelUninvitedEvent = ev('channel.uninvited', z.object({ channel_id: ChannelId }));
-/** 내 채널 순서가 바뀜(0.8.0): 내 다른 기기에서 옮겼다 */
+/** 내 채널 순서가 바뀜(서버 0.3.0): 내 다른 기기에서 옮겼다 */
 export const ChannelOrderUpdatedEvent = ev('channel_order.updated', z.object({ channel_ids: z.array(ChannelId) }));
 
 export const ServerEvent = z.discriminatedUnion('t', [

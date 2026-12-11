@@ -44,7 +44,7 @@ export interface ChatData {
   notices: { level: 'info' | 'warn'; text: string }[];
   /** 안 읽은 범위의 메시지가 삭제·수정돼 서버에 수를 다시 물을 채널 */
   staleUnread: number[];
-  /** 내가 정한 채널·DM 목록 순서(0.8.0, 서버에 사용자마다 둔다). 없는 채널은 기본 순서로 뒤에 */
+  /** 내가 정한 채널·DM 목록 순서(0.7.1, 서버에 사용자마다 둔다). 없는 채널은 기본 순서로 뒤에 */
   channelOrder: number[];
 }
 
@@ -61,9 +61,9 @@ export interface SyncData {
   channels: ChannelView[];
   prefs: NotificationPrefs;
   online_user_ids?: string[];
-  /** 참여 전 초대(0.8.0 서버부터) */
+  /** 참여 전 초대(서버 0.3.0부터) */
   invites?: ChannelView[];
-  /** 내 채널 순서(0.8.0 서버부터) */
+  /** 내 채널 순서(서버 0.3.0부터) */
   channel_order?: number[];
 }
 

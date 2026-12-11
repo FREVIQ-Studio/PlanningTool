@@ -1,4 +1,4 @@
-// 0.8.0 메신저 왼쪽 목록: 참여 전 초대(흐리게, 참여·거절), 메뉴의 위로·아래로, 끌어 옮기기
+// 0.7.1 메신저 왼쪽 목록: 참여 전 초대(흐리게, 참여·거절), 메뉴의 위로·아래로, 끌어 옮기기
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

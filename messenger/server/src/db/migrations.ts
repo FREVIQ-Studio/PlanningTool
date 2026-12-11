@@ -242,7 +242,7 @@ alter table messages add column title text;
   {
     version: 3,
     name: 'channel_invites_order',
-    // 채널 초대 수락(0.8.0)과 사용자별 채널 순서.
+    // 채널 초대 수락(서버 0.3.0)과 사용자별 채널 순서.
     // invite_all = 1: 공개 채널에 지금·나중의 팀원이 모두 '초대됨'으로 보인다(참여해야 구성원).
     // channel_invites: 한 사람 몫의 초대(pending) 또는 거절·나감(declined). 구성원이 되면 지운다.
     // 이미 있는 공개 채널(기본 채널 빼고)은 모두에게 초대로 보이게 한다. 나간 기록이 남은 사람은 거절로 둔다.

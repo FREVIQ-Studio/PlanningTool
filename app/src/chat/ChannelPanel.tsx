@@ -1,6 +1,6 @@
 // 왼쪽 채널 패널 (설계 9.1): 스레드·검색, 즐겨찾기, 채널, DM. 안 읽은 채널은 굵게, 멘션 수는 배지.
 // 0.6.2: 위쪽 종 단추로 메신저 알림 전체 켜기·끄기, 채널·DM 오른쪽 클릭 메뉴(ChannelMenu).
-// 0.8.0: 참여 전 초대된 채널은 흐리게 보이고 '참여'·'거절' 단추가 있다. 채널·DM 순서는 끌어 옮기거나 메뉴의 위로·아래로로 바꾼다(서버에 사용자마다 저장).
+// 0.7.1: 참여 전 초대된 채널은 흐리게 보이고 '참여'·'거절' 단추가 있다. 채널·DM 순서는 끌어 옮기거나 메뉴의 위로·아래로로 바꾼다(서버에 사용자마다 저장).
 import { useState, type DragEvent, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
 import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2, X } from 'lucide-react';

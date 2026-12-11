@@ -1,4 +1,4 @@
-// 0.8.0: 채널 초대 수락과 채널 순서 (store·controller)
+// 0.7.1: 채널 초대 수락과 채널 순서 (store·controller)
 import { describe, expect, it, vi } from 'vitest';
 import type { ChannelView, ServerEvent, User } from './protocol';
 import { applyEvent, applySync, badgeCount, emptyData, isInvited, moveInOrder, orderChannels, type SyncData } from './store';

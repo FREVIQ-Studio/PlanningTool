@@ -9,17 +9,18 @@
 
 ## B. 버전 (이 PR)
 
-- [ ] 앱·CLI 0.7.1(`package.json`, `package-lock.json`, `cli/package.json`, `cli/src/core/envelope.ts`, `src-tauri/Cargo.toml`·`Cargo.lock`, `tauri.conf.json`).
-- [ ] 메신저 서버 0.3.0(`messenger/server/package.json`, `src/version.ts`). DB 스키마 2 → 3(채널 초대·채널 순서).
-- [ ] 전체 검증: `npm run test:db:lite`, `npx vitest run`, `npx tsc -p app/tsconfig.json --noEmit`, `cargo test --offline --manifest-path src-tauri/Cargo.toml`, `npm run check-secrets`, `npx tsc -p cli/tsconfig.json --noEmit`, `npm run cli:test`, 메신저 `tsc`·`vitest`, 설치기 `messenger\installer\tests\Run-Tests.ps1`.
+- [x] 앱·CLI 0.7.1(`package.json`, `package-lock.json`, `cli/package.json`, `cli/src/core/envelope.ts`, `src-tauri/Cargo.toml`·`Cargo.lock`, `tauri.conf.json`).
+- [x] 메신저 서버 0.3.0(`messenger/server/package.json`, `src/version.ts`). DB 스키마 2 → 3(채널 초대·채널 순서).
+- [x] 전체 검증: `npm run test:db:lite`, `npx vitest run`, `npx tsc -p app/tsconfig.json --noEmit`, `cargo test --offline --manifest-path src-tauri/Cargo.toml`, `npm run check-secrets`, `npx tsc -p cli/tsconfig.json --noEmit`, `npm run cli:test`, 메신저 `tsc`·`vitest`, 설치기 `messenger\installer\tests\Run-Tests.ps1`.
 
 ## C. 서버 배포물 (이 PC)
 
-- [ ] `node messenger/server/scripts/build-sea.mjs` → `folio-messenger.exe`.
-- [ ] 0.2.0 배포물과 같은 `caddy.exe`(2.11.9)·`winsw.exe`(2.14.2)·`livekit-server.exe`(1.14.0)·`defaults.json`으로 `New-ReleaseLayout.ps1 -Version 0.3.0 -Zip`.
-- [ ] 앱 업데이트 키로 zip 서명 → `<zip>.minisig`. **설치된 0.2.0 실행 파일**의 `verify-release`로 먼저 확인한다(서버 PC에서 확인하는 것이 그 실행 파일이다).
-- [ ] 리허설(실제 배포물): 0.2.0 서버로 DB(스키마 2)를 만들고 데이터를 넣는다 → 0.3.0으로 바꿔 시작(스키마 3, 데이터 그대로, 기존 공개 채널이 '팀원 모두' 초대로 바뀜) → `rollback-info` → DB 사본과 0.2.0 실행 파일로 되돌려 다시 시작. 설치 스크립트의 `update`·`rollback`도 test 방식으로 실제 zip에 돌린다.
-- [ ] GitHub 릴리스 `messenger-v0.3.0`(latest 아님)에 zip·`.minisig`·`SHA256SUMS.txt`.
+- [x] `node messenger/server/scripts/build-sea.mjs` → `folio-messenger.exe`.
+- [x] 0.2.0 배포물과 같은 `caddy.exe`(2.11.9)·`winsw.exe`(2.14.2)·`livekit-server.exe`(1.14.0)·`defaults.json`으로 `New-ReleaseLayout.ps1 -Version 0.3.0 -Zip`.
+- [x] 앱 업데이트 키로 zip 서명 → `<zip>.minisig`. **설치된 0.2.0 실행 파일**의 `verify-release`로 먼저 확인한다(서버 PC에서 확인하는 것이 그 실행 파일이다).
+- [x] 리허설(실제 배포물, 2026-12-11 통과): 0.2.0 서버로 DB(스키마 2)를 만들고 데이터를 넣는다 → 0.3.0으로 바꿔 시작(스키마 3, 데이터 그대로, 기존 공개 채널이 '팀원 모두' 초대로 바뀜) → `rollback-info` → DB 사본과 0.2.0 실행 파일로 되돌려 다시 시작. 설치 스크립트의 `update`·`rollback`도 test 방식으로 실제 zip에 돌린다.
+  - 실행 파일 리허설은 `FM_OLD_EXE=<0.2.0 exe> FM_NEW_EXE=<0.3.0 exe> npx vitest run --config messenger/vitest.config.ts release.rehearsal`(`messenger/server/test/release.rehearsal.test.ts`, 두 값이 없으면 건너뜀). 0.2.0 실행 파일은 스키마 3 DB를 열지 않는 것도 확인했다(되돌릴 때 DB 사본이 필요한 이유).
+- [x] GitHub 릴리스 `messenger-v0.3.0`(latest 아님)에 zip·`.minisig`·`SHA256SUMS.txt`. 다시 받은 파일의 해시와 0.2.0 실행 파일의 서명 확인 통과.
 
 ## D. 서버 PC 업데이트 (오너, 중단 1~3분, 채팅만)
 

@@ -3,12 +3,14 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { keygen, restore, runBackup, verifyBackup } from '../../server/src/ops/backup';
 import { TestServer } from '../../server/test/helpers';
 import { BOOTSTRAP_SQL, listMigrations } from '../src/db/migrate';
+import { runFolioCommand } from '../src/ops/cli';
 import { clusterPart, migrateDb, restoreDb, urlWith } from '../src/ops/dbops';
 import { ADMIN, HAVE_NATIVE, startNative, type NativeEnv } from './native-env';
 
@@ -76,6 +78,32 @@ describe.skipIf(!HAVE_NATIVE || !PG_BIN)('Folio 운영: 마이그레이션·백�
     expect(first.applied.length).toBe(listMigrations(MIGRATIONS).length);
     const again = await migrateDb(o);
     expect(again).toMatchObject({ created: false, applied: [] });
+  }, 120_000);
+
+  it('folio-db-passwords --bootstrap: 새 DB를 만들고 역할을 둔 뒤 비밀번호·접속 주소 파일을 쓴다(다시 하면 그대로)', async () => {
+    const name = `folio_pw_${Date.now().toString(36)}`;
+    extraDbs.push(name);
+    const adminFile = join(work, 'admin-pw.url');
+    writeFileSync(adminFile, ADMIN!);
+    const dir = join(work, 'secrets');
+    const args = ['--admin-url-file', adminFile, '--secrets-dir', dir, '--bootstrap', fileURLToPath(BOOTSTRAP_SQL), '--db', name];
+    expect(await runFolioCommand('folio-db-passwords', args)).toBe(0);
+    const files = readdirSync(dir).sort();
+    expect(files).toEqual(['authenticator.password', 'authenticator.url', 'folio_backup.password', 'folio_backup.url', 'folio_server.password', 'folio_server.url', 'postgres.password', 'postgres.url']);
+    const pw1 = readFileSync(join(dir, 'folio_server.password'), 'utf8');
+    expect(new URL(readFileSync(join(dir, 'folio_server.url'), 'utf8')).pathname).toBe(`/${name}`);
+    expect(await runFolioCommand('folio-db-passwords', args)).toBe(0);
+    expect(readFileSync(join(dir, 'folio_server.password'), 'utf8')).toBe(pw1);
+  }, 120_000);
+
+  it('folio-dump-db: 업데이트 직전 사본을 만들고, 이미 있으면 덮어쓰지 않는다', async () => {
+    const adminFile = join(work, 'admin.url');
+    writeFileSync(adminFile, ADMIN!);
+    const outPath = join(work, 'before-update.dump');
+    const args = ['--admin-url-file', adminFile, '--pg-bin', PG_BIN!, '--out', outPath, '--db', env.dbName];
+    expect(await runFolioCommand('folio-dump-db', args)).toBe(0);
+    expect(readFileSync(outPath).subarray(0, 5).toString()).toBe('PGDMP');
+    await expect(runFolioCommand('folio-dump-db', args)).rejects.toThrow(/이미 있습니다/);
   }, 120_000);
 
   it('메신저 백업에 Folio DB·첨부·설정이 함께 담기고, 확인·복구된다', async () => {

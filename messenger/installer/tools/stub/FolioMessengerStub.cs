@@ -4,6 +4,9 @@
 //   folio-messenger.exe  : 서버 하위 명령(계약: messenger/installer/README.md)
 //   caddy.exe            : validate → 0, run → 멈출 때까지 대기
 //   winsw.exe, FolioMessenger*.exe : install/uninstall → 0
+//   initdb.exe           : -D <폴더>에 PG_VERSION·postgresql.conf를 만든다(--pwfile 필요)
+//   pg_ctl.exe, postgres.exe, pg_dump.exe, pg_restore.exe, postgrest.exe : 0 (시험에서는 서비스가 가짜라 실행되지 않는다)
+// FM_FAKE_STATE가 있으면 부른 명령을 <그 파일>.calls에 한 줄씩 적는다(시험이 순서를 본다).
 // 암호화는 하지 않는다. 백업 암호 확인은 SHA-256 비교로 흉내 낸다. 시험 밖에서 쓰지 않는다.
 using System;
 using System.Collections.Generic;
@@ -27,8 +30,11 @@ public static class FolioMessengerStub
         string self = Path.GetFileNameWithoutExtension(System.Reflection.Assembly.GetExecutingAssembly().Location).ToLowerInvariant();
         try
         {
+            Record(self, args);
             if (self == "caddy") return Caddy(args);
-            if (self == "winsw" || self.StartsWith("foliomessenger")) return 0;
+            if (self == "winsw" || (self.StartsWith("folio") && self != "folio-messenger")) return 0;   // WinSW 래퍼(FolioMessenger.exe, FolioServer.exe …)
+            if (self == "initdb") return Initdb(args);
+            if (self == "pg_ctl" || self == "postgres" || self == "pg_dump" || self == "pg_restore" || self == "postgrest") return 0;
             return Server(args);
         }
         catch (Exception e)
@@ -36,6 +42,26 @@ public static class FolioMessengerStub
             Out(new Dictionary<string, object> { { "ok", false }, { "error", e.Message } });
             return 1;
         }
+    }
+
+    static void Record(string self, string[] args)
+    {
+        string fake = Environment.GetEnvironmentVariable("FM_FAKE_STATE");
+        if (string.IsNullOrEmpty(fake)) return;
+        try { File.AppendAllText(fake + ".calls", self + " " + string.Join(" ", args) + "\n", Utf8); } catch { }
+    }
+
+    static int Initdb(string[] args)
+    {
+        string dir = Arg(args, "-D");
+        string pw = args.Where(a => a.StartsWith("--pwfile=")).Select(a => a.Substring(9)).FirstOrDefault();
+        if (dir == null || pw == null || !File.Exists(pw) || File.ReadAllText(pw).Trim().Length < 16) { Console.Error.WriteLine("initdb: -D and --pwfile required"); return 1; }
+        if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length > 0) { Console.Error.WriteLine("initdb: directory not empty"); return 1; }
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "PG_VERSION"), "17\n", Utf8);
+        File.WriteAllText(Path.Combine(dir, "postgresql.conf"), "# stub postgresql.conf\n", Utf8);
+        File.WriteAllText(Path.Combine(dir, "pg_hba.conf"), "# stub\n", Utf8);
+        return 0;
     }
 
     static int Caddy(string[] args)
@@ -168,7 +194,20 @@ public static class FolioMessengerStub
                     if (!File.Exists(Path.Combine(cloud, "db", date + ".db.age"))) throw new Exception("no backup for " + date);
                     Directory.CreateDirectory(Path.Combine(target, "db"));
                     File.WriteAllText(Path.Combine(target, "db", "messenger.db"), "STUB-DB restored from " + date + "\n", Utf8);
-                    Out(new Dictionary<string, object> { { "ok", true }, { "files", 0 }, { "date", date } });
+                    var res = new Dictionary<string, object> { { "ok", true }, { "files", 0 }, { "date", date } };
+                    if (cfg.ContainsKey("folio") && cfg["folio"] != null)
+                    {
+                        // 진짜 restore처럼 <target>\folio\에 덤프·첨부·설정을 푼다
+                        string f = Path.Combine(target, "folio");
+                        Directory.CreateDirectory(Path.Combine(f, "storage", "attachments", "docs", "1"));
+                        Directory.CreateDirectory(Path.Combine(f, "config"));
+                        File.WriteAllText(Path.Combine(f, "folio.dump"), "PGDMP stub restored " + date + "\n", Utf8);
+                        File.WriteAllText(Path.Combine(f, "storage", "attachments", "docs", "1", "a.png"), "PNG stub", Utf8);
+                        File.WriteAllText(Path.Combine(f, "config", "jwt-secret"), "restored-jwt-secret-0123456789abcdef0123", Utf8);
+                        File.WriteAllText(Path.Combine(f, "config", "messenger-ticket.pem"), "-----BEGIN PRIVATE KEY-----\nrestored\n-----END PRIVATE KEY-----\n", Utf8);
+                        res["folio"] = new Dictionary<string, object> { { "files", 1 }, { "config_files", 2 } };
+                    }
+                    Out(res);
                     return 0;
                 }
             case "verify-release":
@@ -187,6 +226,68 @@ public static class FolioMessengerStub
                 }
             case "serve":
                 return Serve(cfg);
+            case "folio-db-passwords":
+                {
+                    string admin = Arg(args, "--admin-url-file"), dir = Arg(args, "--secrets-dir"), boot = Arg(args, "--bootstrap");
+                    if (!File.Exists(admin)) throw new Exception("admin url file missing");
+                    if (boot != null && !File.Exists(boot)) throw new Exception("bootstrap missing");
+                    Directory.CreateDirectory(dir);
+                    var created = new List<string>();
+                    foreach (var role in new[] { "postgres", "authenticator", "folio_server", "folio_backup" })
+                    {
+                        string pf = Path.Combine(dir, role + ".password");
+                        if (!File.Exists(pf)) { File.WriteAllText(pf, "stub-" + Guid.NewGuid().ToString("N"), Utf8); created.Add(role); }
+                        File.WriteAllText(Path.Combine(dir, role + ".url"), "postgres://" + role + ":" + File.ReadAllText(pf) + "@127.0.0.1:5432/folio", Utf8);
+                    }
+                    Out(new Dictionary<string, object> { { "ok", true }, { "roles", new[] { "postgres", "authenticator", "folio_server", "folio_backup" } }, { "created", created.ToArray() } });
+                    return 0;
+                }
+            case "folio-db-migrate":
+                {
+                    string admin = Arg(args, "--admin-url-file"), owner = Arg(args, "--owner-url-file"), mig = Arg(args, "--migrations");
+                    if (!File.Exists(admin) || !File.Exists(owner)) throw new Exception("url file missing");
+                    if (!File.Exists(Arg(args, "--bootstrap"))) throw new Exception("bootstrap missing");
+                    if (Environment.GetEnvironmentVariable("FM_STUB_FOLIO_MIGRATE_FAIL") == "1") throw new Exception("migration failed (stub)");
+                    // 넣은 마이그레이션 목록을 비밀 폴더 옆 파일로 흉내 낸다(진짜는 DB의 표)
+                    string done = Path.Combine(Path.GetDirectoryName(admin), "stub-migrated.txt");
+                    var have = File.Exists(done) ? new HashSet<string>(File.ReadAllLines(done)) : new HashSet<string>();
+                    var files = Directory.GetFiles(mig, "*.sql").Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+                    var applied = files.Where(f => !have.Contains(f)).ToArray();
+                    File.AppendAllLines(done, applied);
+                    Out(new Dictionary<string, object> { { "ok", true }, { "applied", applied }, { "skipped", files.Length - applied.Length }, { "created", have.Count == 0 } });
+                    return 0;
+                }
+            case "folio-check-config":
+                {
+                    if (cfg == null) throw new Exception("config not found");
+                    foreach (var k in new[] { "anon_key", "jwt_secret_file", "db_url_file", "storage_dir" })
+                        if (!cfg.ContainsKey(k) || cfg[k] == null) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "missing " + k } }); return 2; }
+                    foreach (var k in new[] { "jwt_secret_file", "db_url_file" })
+                        if (!File.Exists((string)cfg[k])) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "ENOENT " + k } }); return 1; }
+                    if (!Directory.Exists((string)cfg["storage_dir"])) { Out(new Dictionary<string, object> { { "ok", false }, { "error", "저장 폴더가 없습니다." } }); return 1; }
+                    var fn = cfg.ContainsKey("functions") ? cfg["functions"] as Dictionary<string, object> : null;
+                    var tk = fn != null && fn.ContainsKey("messenger_ticket") ? fn["messenger_ticket"] as Dictionary<string, object> : null;
+                    bool ticket = tk != null && File.Exists((string)tk["private_key_file"]);
+                    Out(new Dictionary<string, object> { { "ok", true }, { "ticket", ticket } });
+                    return 0;
+                }
+            case "folio-dump-db":
+                {
+                    string outPath = Arg(args, "--out");
+                    if (File.Exists(outPath)) throw new Exception("사본 파일이 이미 있습니다.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+                    File.WriteAllText(outPath, "PGDMP stub " + DateTime.Now.ToString("o") + "\n", Utf8);
+                    Out(new Dictionary<string, object> { { "ok", true }, { "bytes", new FileInfo(outPath).Length } });
+                    return 0;
+                }
+            case "folio-restore-db":
+                {
+                    string dump = Arg(args, "--dump");
+                    if (!File.Exists(dump)) throw new Exception("dump missing: " + dump);
+                    if (!Directory.Exists(Arg(args, "--pg-bin"))) throw new Exception("pg-bin missing");
+                    Out(new Dictionary<string, object> { { "ok", true }, { "restored", "folio" }, { "previous", "folio_before_" + DateTime.Now.ToString("yyyyMMddHHmmss") }, { "profiles", 2 } });
+                    return 0;
+                }
             default:
                 throw new Exception("unknown command " + cmd);
         }

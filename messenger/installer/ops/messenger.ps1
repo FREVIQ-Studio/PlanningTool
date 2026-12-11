@@ -45,6 +45,8 @@ if ($ctx.Mode -ne 'dryrun' -and (Test-Path -LiteralPath $P.Root)) { New-Item -It
 Start-FmLog ("ops-$((Get-Date).ToString('yyyyMMdd')).log")
 # 음성(LiveKit)은 bin\livekit-server.exe가 있을 때만 서비스 목록에 든다.
 Set-FmVoiceEnabled (Test-Path -LiteralPath $P.LivekitExe)
+# Folio 서버는 bin\postgrest.exe가 있거나 Folio 서비스가 등록돼 있으면 서비스 목록에 든다.
+Sync-FmFolio | Out-Null
 
 # ---------------------------------------------------------------- 인자
 
@@ -198,6 +200,10 @@ function Invoke-Restore {
     $d = Get-FmDataPaths $cfg.data_dir
     $old = "$($d.Root).old-$($ctx.Stamp)"
     $staging = "$($d.Root).restore-$($ctx.Stamp)"
+    $folioOn = Test-FmFolioEnabled
+    $oldPg = Join-Path $old 'folio\pg'
+    $pgMoved = $false
+    $folioDbDone = $null
     Stop-FmAllServices
     $moved = $false
     try {
@@ -213,13 +219,54 @@ function Invoke-Restore {
         Invoke-FmChange "지금 데이터 옮기기: $($d.Root) → $old" { Move-Item -LiteralPath $d.Root -Destination $old } | Out-Null
         $moved = $true
         Invoke-FmChange "복구한 데이터 놓기: $staging → $($d.Root)" { Move-Item -LiteralPath $staging -Destination $d.Root } | Out-Null
+        if ($folioOn) {
+            # Folio DB 클러스터는 백업에 파일로 들지 않는다(덤프로 되살린다). 옮겨 둔 이전 데이터에서 클러스터 폴더를 다시 가져온다.
+            if (Test-Path -LiteralPath $oldPg) {
+                New-FmDirectory $d.Folio
+                Invoke-FmChange "Folio DB 클러스터 되돌려 놓기: $oldPg → $($d.FolioPg)" { Move-Item -LiteralPath $oldPg -Destination $d.FolioPg } | Out-Null
+                $pgMoved = $true
+            }
+            # 풀어 낸 Folio 설정(JWT 비밀, 티켓 키 등 평문)은 관리자만 읽는 state 폴더로 옮긴다. 지금 설정은 그대로 쓴다(DB 비밀번호가 지금 클러스터와 맞다).
+            $restoredCfg = Join-Path $d.Folio 'config'
+            if (Test-Path -LiteralPath $restoredCfg) {
+                $keep = Join-Path $P.State "folio-restored-config-$($ctx.Stamp)"
+                Invoke-FmChange "되살린 Folio 설정 보관: $keep" { Move-Item -LiteralPath $restoredCfg -Destination $keep } | Out-Null
+                $rk = Join-Path $keep 'messenger-ticket.pem'
+                if ((Test-Path -LiteralPath $rk) -and -not (Test-Path -LiteralPath $P.FolioTicketKey)) {
+                    Invoke-FmChange "메신저 티켓 키를 백업에서 가져오기: $($P.FolioTicketKey)" { Copy-Item -LiteralPath $rk -Destination $P.FolioTicketKey } | Out-Null
+                }
+            }
+        }
         foreach ($dir in (Get-FmDataSubdirs $cfg.data_dir)) { New-FmDirectory $dir }
         Set-FmAllAcls $cfg
+        $dump = Join-Path $d.Folio 'folio.dump'
+        if ($folioOn -and (Test-Path -LiteralPath $dump)) {
+            # 빈 새 DB → 부트스트랩(역할) → pg_restore → 이름 바꾸기. 이전 DB는 folio_before_<시각>으로 남는다.
+            Write-FmInfo '  Folio DB 되살리기: 새 DB → 부트스트랩 → pg_restore → 바꿔 넣기(이전 DB는 남긴다)'
+            Start-FmFolioDb
+            $fr = Invoke-FmExe -Arguments @('folio-restore-db', '--admin-url-file', $P.FolioAdminUrl, '--pg-bin', $P.PgBin, '--dump', $dump, '--bootstrap', $P.FolioBootstrap, '--db', $script:FmFolioDb) -Mutating -TimeoutSec 7200
+            $folioDbDone = [string](Get-FmValue (ConvertTo-FmHashtable $fr) 'previous' '')
+            Invoke-FmChange "평문 DB 덤프 지우기: $dump" { Remove-Item -LiteralPath $dump -Force } | Out-Null
+            Write-FmOk ("Folio DB를 되살렸습니다(계정 {0}명){1}" -f (Get-FmValue $fr 'profiles' '?'), $(if ($folioDbDone) { ", 이전 DB: $folioDbDone" } else { '' }))
+            # 백업 뒤 업데이트로 생긴 마이그레이션이 있으면 맞춘다.
+            Invoke-FmFolioMigrate | Out-Null
+        } elseif ($folioOn) {
+            Write-FmWarn '이 백업에는 Folio 서버가 들어 있지 않습니다. Folio DB와 첨부는 지금 것을 그대로 둡니다.'
+        }
         Start-FmAllServices
     } catch {
         Write-FmErr ("복구 실패: " + $_.Exception.Message)
-        if ($moved -and -not (Test-Path -LiteralPath $d.Root)) { Move-Item -LiteralPath $old -Destination $d.Root }
-        elseif ($moved) { Write-FmWarn "옮겨 둔 데이터: $old" }
+        if ($moved -and (Test-Path -LiteralPath $old)) {
+            # 되돌린다: 복구한 데이터를 옆으로 치우고 옮겨 둔 데이터를 제자리에 둔다(Folio DB 클러스터 폴더도).
+            try {
+                Stop-FmAllServices
+                if ($pgMoved -and (Test-Path -LiteralPath $d.FolioPg)) { Move-Item -LiteralPath $d.FolioPg -Destination $oldPg }
+                if (Test-Path -LiteralPath $d.Root) { Move-Item -LiteralPath $d.Root -Destination "$($d.Root).failed-$($ctx.Stamp)" }
+                Move-Item -LiteralPath $old -Destination $d.Root
+                Write-FmWarn "데이터를 복구 전으로 되돌렸습니다. 실패한 복구본: $($d.Root).failed-$($ctx.Stamp)"
+                if ($folioDbDone -ne $null) { Write-FmWarn "Folio DB는 되살린 상태입니다. 복구 전 DB: $folioDbDone (관리자에게 알리세요)" }
+            } catch { Write-FmWarn "자동으로 되돌리지 못했습니다: $($_.Exception.Message). 옮겨 둔 데이터: $old" }
+        } elseif ($moved) { Write-FmWarn "옮겨 둔 데이터: $old" }
         if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
         try { Start-FmAllServices } catch { }
         return 1
@@ -317,18 +364,29 @@ function Invoke-UpdateApply {
         if (Test-Path -LiteralPath $f) { Invoke-FmChange "DB 사본: $f" { Copy-Item -LiteralPath $f -Destination $snap -Force } | Out-Null }
     }
     Write-FmOk "DB 사본: $snap"
+    # 3b. Folio DB 사본(pg_dump -Fc). 마이그레이션이 실패하거나 점검이 실패하면 이 사본으로 되돌린다.
+    $folioSnap = $null
+    if (Test-FmFolioEnabled) {
+        Start-FmFolioDb
+        $folioSnap = Join-Path $snap 'folio.dump'
+        Invoke-FmExe -Arguments @('folio-dump-db', '--admin-url-file', $P.FolioAdminUrl, '--pg-bin', $P.PgBin, '--out', $folioSnap, '--db', $script:FmFolioDb) -Mutating -TimeoutSec 3600 | Out-Null
+        Stop-FmService $script:FmFolioPgService
+        Write-FmOk "Folio DB 사본: $folioSnap"
+    }
     # 4. 이전 버전 보관 후 바꾸기
     Save-FmPreviousVersion
     Copy-FmRelease -SourceDir $src -TargetRoot $ctx.InstallRoot
     Unblock-FmTree $ctx.InstallRoot
     $defaults = Get-FmDefaults $ctx.InstallRoot
     $cfg['ticket'] = [ordered]@{ aud = $defaults.ticket_aud; public_keys = @($defaults.ticket_public_keys) }
-    # 새 배포물에 LiveKit이 들어왔으면 음성 서비스·설정·규칙을 더한다(빠졌으면 지운다).
+    # 새 배포물에 LiveKit이 들어왔으면 음성 서비스·설정·규칙을 더한다(빠졌으면 지운다). Folio는 새로 들어왔을 때 켠다(빠져도 지우지 않는다).
     Sync-FmVoice | Out-Null
+    Sync-FmFolio | Out-Null
     Initialize-FmFolders $cfg
     Write-FmConfig $cfg
     Update-FmVoiceFiles $cfg | Out-Null
-    Install-FmAllServices
+    Update-FmFolioFiles $cfg | Out-Null
+    Install-FmAllServices $cfg
     Update-FmCaddyfile $cfg | Out-Null
     Set-FmAllFirewallRules $cfg
     Set-FmAllAcls $cfg
@@ -337,11 +395,24 @@ function Invoke-UpdateApply {
     $state = [ordered]@{
         from_version = $from; to_version = $to; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
         db_snapshot_dir = $snap; schema_before = $schemaBefore; schema_after = $schemaAfter
+        # Folio: 마이그레이션을 시작하면 true(실패해도 일부가 들어갔을 수 있다). 끝나고 새로 넣은 것이 없으면 false.
+        folio_snapshot = $folioSnap; folio_migrated = $false
     }
     Write-FmJson $P.UpdateState $state
-    # 5. 시작(스키마 마이그레이션은 서버가 시작하며 한다) 6. 검증
+    # 5. Folio DB 마이그레이션 → 시작(메신저 스키마 마이그레이션은 서버가 시작하며 한다) 6. 검증
     $ok = $true
     try {
+        if (Test-FmFolioEnabled) {
+            Initialize-FmFolioCluster $cfg | Out-Null
+            Set-FmAllAcls $cfg
+            Start-FmFolioDb
+            $state.folio_migrated = [bool]$folioSnap
+            Write-FmJson $P.UpdateState $state
+            $m = Invoke-FmFolioMigrate
+            $state.folio_migrated = ($folioSnap -and @(Get-FmValue $m 'applied' @()).Count -gt 0)
+            Write-FmJson $P.UpdateState $state
+            Set-FmAllAcls $cfg
+        }
         Start-FmAllServices
         Wait-FmUntil { (Invoke-FmTlsProbe -Address '127.0.0.1' -Port ([int]$cfg.server_port) -RootPems (Get-FmRootPems $cfg) -ExpectIp $cfg.public_ip -PublicTrust:($cfg.tls_mode -ne 'pinned')).Status -eq 200 } -TimeoutSec 90 -IntervalMs 2000 | Out-Null
         $res = Invoke-FmVerify -Config $cfg -SkipBackupRun
@@ -363,6 +434,8 @@ function Save-FmPreviousVersion {
         foreach ($f in @(Get-ChildItem -LiteralPath $P.Bin -File)) { Copy-Item -LiteralPath $f.FullName -Destination $prev -Force }
         Copy-Item -LiteralPath $P.Ops -Destination (Join-Path $prev 'ops') -Recurse -Force
         foreach ($f in @($P.MessengerBat, $P.InstallBat, (Join-Path $P.Root 'defaults.json'))) { if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination $prev -Force } }
+        # Folio 부트스트랩·마이그레이션 파일(되돌릴 때 새 마이그레이션 파일이 남지 않게 통째로 보관한다)
+        if (Test-Path -LiteralPath $P.Folio) { Copy-Item -LiteralPath $P.Folio -Destination (Join-Path $prev 'folio') -Recurse -Force }
     } | Out-Null
 }
 
@@ -385,6 +458,7 @@ function Invoke-RollbackCore {
         } | Out-Null
         Write-FmOk "DB를 업데이트 직전 사본으로 되돌림: $snap"
     }
+    if (Test-FmFolioEnabled) { Stop-FmService $script:FmFolioPgService }
     Invoke-FmChange "이전 실행 파일·스크립트로 바꾸기" {
         foreach ($f in @(Get-ChildItem -LiteralPath $prev -File)) {
             $dest = if ($f.Name -like '*.bat' -or $f.Name -eq 'defaults.json') { $P.Root } else { $P.Bin }
@@ -398,13 +472,28 @@ function Invoke-RollbackCore {
                 Copy-Item -LiteralPath $_.FullName -Destination $to -Force
             }
         }
+        $prevFolio = Join-Path $prev 'folio'
+        if (Test-Path -LiteralPath $prevFolio) {
+            if (Test-Path -LiteralPath $P.Folio) { Remove-Item -LiteralPath $P.Folio -Recurse -Force }
+            Copy-Item -LiteralPath $prevFolio -Destination $P.Folio -Recurse -Force
+        }
     } | Out-Null
     Sync-FmVoice | Out-Null
+    Sync-FmFolio | Out-Null
     Write-FmConfig $cfg
     Update-FmVoiceFiles $cfg | Out-Null
-    Install-FmAllServices
+    Update-FmFolioFiles $cfg | Out-Null
+    Install-FmAllServices $cfg
     Update-FmCaddyfile $cfg | Out-Null
     Set-FmAllAcls $cfg
+    # Folio DB: 업데이트에서 마이그레이션을 시작했으면 업데이트 직전 사본으로 되살린다(이전 DB는 folio_before_<시각>으로 남는다).
+    $fsnap = [string](Get-FmValue $State 'folio_snapshot' '')
+    if ((Test-FmFolioEnabled) -and [bool](Get-FmValue $State 'folio_migrated' $false) -and $fsnap) {
+        if (-not (Test-Path -LiteralPath $fsnap)) { throw "Folio DB 사본이 없습니다: $fsnap" }
+        Start-FmFolioDb
+        $fr = Invoke-FmExe -Arguments @('folio-restore-db', '--admin-url-file', $P.FolioAdminUrl, '--pg-bin', $P.PgBin, '--dump', $fsnap, '--bootstrap', $P.FolioBootstrap, '--db', $script:FmFolioDb) -Mutating -TimeoutSec 7200
+        Write-FmOk "Folio DB를 업데이트 직전 사본으로 되돌림: $fsnap (되돌리기 전 DB: $([string](Get-FmValue (ConvertTo-FmHashtable $fr) 'previous' '')))"
+    }
     Start-FmAllServices
     if (Test-Path -LiteralPath $P.UpdateState) { Invoke-FmChange '업데이트 기록 지우기' { Remove-Item -LiteralPath $P.UpdateState -Force } | Out-Null }
     Write-FmOk "이전 버전으로 되돌렸습니다: $(Get-FmInstalledVersion)"
@@ -425,6 +514,9 @@ function Invoke-Rollback {
         Write-FmWarn "스키마가 바뀐 업데이트라 DB도 업데이트 직전으로 돌아갑니다. 업데이트 뒤에 쓴 메시지 $n 건이 사라집니다."
     } else {
         Write-FmInfo '  스키마가 그대로라 실행 파일만 되돌립니다. 메시지는 잃지 않습니다.'
+    }
+    if ([bool](Get-FmValue $state 'folio_migrated' $false)) {
+        Write-FmWarn 'Folio DB 마이그레이션이 있었던 업데이트라 Folio DB도 업데이트 직전으로 돌아갑니다. 업데이트 뒤 Folio에서 바뀐 내용(문서·첨부 기록)이 사라집니다.'
     }
     if (-not (Read-FmConfirmWord -Word '되돌리기' -Alias 'ROLLBACK' -Given $script:Opt.Confirm)) { Write-FmInfo '취소했습니다.'; return 2 }
     Invoke-RollbackCore -State $state -RestoreDb $schemaChanged
@@ -550,7 +642,8 @@ function Invoke-Config {
 function Invoke-Uninstall {
     $cfg = Read-FmConfig
     Write-FmStep '제거'
-    Write-Host '  메신저 서비스(음성 포함)와 방화벽 규칙, 프로그램 파일을 지웁니다.'
+    Write-Host '  메신저 서비스(음성·Folio 서버 포함)와 방화벽 규칙, 프로그램 파일을 지웁니다.'
+    if (-not $script:Opt.Purge -and (Test-FmFolioEnabled)) { Write-Host '  Folio DB(데이터 폴더의 folio\pg)와 DB 비밀번호(config\folio-db)도 남깁니다.' }
     if ($script:Opt.Purge) { Write-FmWarn '데이터 폴더도 지웁니다(/purge). 클라우드 폴더의 백업은 이 명령으로도 지우지 않습니다.' }
     else { Write-Host '  데이터 폴더, 클라우드 백업, 설정·인증서(config\, caddy\)는 남깁니다. 다시 install.bat을 실행하면 이어집니다.' }
     if (-not (Read-FmConfirmWord -Word '제거' -Alias 'UNINSTALL' -Given $script:Opt.Confirm)) { Write-FmInfo '취소했습니다.'; return 2 }
@@ -562,6 +655,7 @@ function Invoke-Uninstall {
     }
     # 음성 실행 파일이 이미 없어도 예전 음성 서비스가 남아 있으면 그 규칙까지 지운다.
     if (Get-FmServiceInfo $script:FmVoiceService) { Set-FmVoiceEnabled $true }
+    if (@($script:FmFolioServices | Where-Object { Get-FmServiceInfo $_ }).Count) { Set-FmFolioEnabled $true }
     foreach ($n in $script:FmStopOrder) { Remove-FmService $n }
     foreach ($rn in $script:FmRuleNames) { Remove-FmFirewallRule $rn }
     Write-FmOk '서비스와 방화벽 규칙을 지웠습니다.'
@@ -570,7 +664,7 @@ function Invoke-Uninstall {
         Write-FmWarn '서비스 계정 프로필 일부가 아직 쓰이고 있어 지우지 못했습니다. PC를 다시 시작한 뒤 관리자 PowerShell에서 지우세요:'
         foreach ($x in $profilesLeft) { Write-Host "    Remove-Item -LiteralPath '$x' -Recurse -Force" }
     }
-    $remove = @($P.Bin, $P.Ops, $P.Services, $P.State, $P.Endpoint, $P.Report, $P.InstallBat, (Join-Path $P.Root 'defaults.json'), (Join-Path $P.Root 'messenger-operator-guide.md'))
+    $remove = @($P.Bin, $P.Ops, $P.Services, $P.State, $P.Endpoint, $P.Report, $P.InstallBat, (Join-Path $P.Root 'defaults.json'), (Join-Path $P.Root 'messenger-operator-guide.md'), $P.Pgsql, $P.Folio)
     if ($script:Opt.Purge) { $remove += @($P.Config, $P.Caddy) }
     foreach ($x in $remove) {
         if (Test-Path -LiteralPath $x) { Invoke-FmChange "지우기: $x" { Remove-Item -LiteralPath $x -Recurse -Force } | Out-Null }

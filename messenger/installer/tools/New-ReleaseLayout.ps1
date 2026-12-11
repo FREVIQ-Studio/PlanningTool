@@ -3,6 +3,9 @@
 #   진짜 릴리스:  -ServerExe <folio-messenger.exe> -CaddyExe <caddy.exe> -WinswExe <winsw.exe> -Defaults <defaults.json>
 #   시험용:       -Stub   (tools\stub의 가짜 실행 파일을 컴파일해 세 자리에 넣는다. Windows PowerShell 5.1 필요)
 #   음성:         -LivekitExe <livekit-server.exe>  (있으면 설치가 음성 서비스까지 만든다. 시험용은 -Stub -StubVoice)
+#   Folio 서버:   -PostgrestExe <postgrest.exe> [-PgsqlDir <PostgreSQL 17 폴더(bin·lib·share)>]
+#                 있으면 설치가 Folio 서버(PostgreSQL, PostgREST, FolioServer)까지 만든다. 시험용은 -Stub -StubFolio.
+#                 pgsql\는 크기가 커서 처음 설치용 배포물에만 넣는다(업데이트 배포물에는 빼도 된다).
 #
 #   -Zip        folio-messenger-server-<버전>-win-x64.zip도 만든다
 #   -StubSign   시험용 서명 파일(<zip>.minisig, 내용 "stub-signature <sha256>")을 만든다. 진짜 서명은 오너가 minisign으로 한다.
@@ -17,8 +20,12 @@ param(
     [string] $WinswExe,
     [string] $Defaults,
     [string] $LivekitExe,
+    [string] $PostgrestExe,
+    [string] $PgsqlDir,
     [switch] $Stub,
     [switch] $StubVoice,
+    [switch] $StubFolio,
+    [switch] $StubNoPgsql,
     [switch] $Zip,
     [switch] $StubSign
 )
@@ -38,6 +45,15 @@ Copy-Item -LiteralPath (Join-Path $installer 'messenger.bat') -Destination $layo
 Copy-Item -Path (Join-Path $installer 'ops\*.ps1') -Destination (Join-Path $layout 'ops')
 Copy-Item -LiteralPath (Join-Path $repo 'docs\design\messenger-operator-guide.md') -Destination $layout
 
+function Copy-FolioPayload {
+    # Folio 서버: 부트스트랩과 마이그레이션(저장소의 supabase/migrations 전부)
+    $db = Join-Path $layout 'folio\db'
+    $mig = Join-Path $layout 'folio\migrations'
+    New-Item -ItemType Directory -Path $db, $mig -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo 'messenger\folio\db\bootstrap.sql') -Destination $db
+    Copy-Item -Path (Join-Path $repo 'supabase\migrations\*.sql') -Destination $mig
+}
+
 $bin = Join-Path $layout 'bin'
 if ($Stub) {
     if ($PSVersionTable.PSEdition -eq 'Core') { throw '가짜 실행 파일 컴파일은 Windows PowerShell 5.1에서 합니다(powershell.exe).' }
@@ -51,6 +67,15 @@ if ($Stub) {
     }
     foreach ($n in @('folio-messenger.exe', 'caddy.exe', 'winsw.exe')) { Copy-Item -LiteralPath $built -Destination (Join-Path $bin $n) }
     if ($StubVoice) { Copy-Item -LiteralPath $built -Destination (Join-Path $bin 'livekit-server.exe') }
+    if ($StubFolio) {
+        Copy-Item -LiteralPath $built -Destination (Join-Path $bin 'postgrest.exe')
+        Copy-FolioPayload
+        if (-not $StubNoPgsql) {
+            $pgb = Join-Path $layout 'pgsql\bin'
+            New-Item -ItemType Directory -Path $pgb -Force | Out-Null
+            foreach ($n in @('initdb.exe', 'pg_ctl.exe', 'postgres.exe', 'pg_dump.exe', 'pg_restore.exe')) { Copy-Item -LiteralPath $built -Destination (Join-Path $pgb $n) }
+        }
+    }
     $defaultsObj = [ordered]@{
         ticket_aud         = 'folio-messenger:test'
         ticket_public_keys = @([ordered]@{ kid = 'test-1'; alg = 'Ed25519'; key = 'MCowBQYDK2VwAyEAstubstubstubstubstubstubstubstubstubstubstub=' })
@@ -68,6 +93,20 @@ if ($Stub) {
     if ($LivekitExe) {
         if (-not (Test-Path -LiteralPath $LivekitExe)) { throw "livekit-server.exe가 없습니다: $LivekitExe" }
         Copy-Item -LiteralPath $LivekitExe -Destination (Join-Path $bin 'livekit-server.exe')
+    }
+    if ($PostgrestExe) {
+        if (-not (Test-Path -LiteralPath $PostgrestExe)) { throw "postgrest.exe가 없습니다: $PostgrestExe" }
+        Copy-Item -LiteralPath $PostgrestExe -Destination (Join-Path $bin 'postgrest.exe')
+        Copy-FolioPayload
+    }
+    if ($PgsqlDir) {
+        if (-not $PostgrestExe) { throw '-PgsqlDir는 -PostgrestExe와 함께 씁니다.' }
+        foreach ($sub in @('bin', 'lib', 'share')) {
+            $from = Join-Path $PgsqlDir $sub
+            if (-not (Test-Path -LiteralPath $from)) { throw "PostgreSQL 폴더에 $sub 이(가) 없습니다: $PgsqlDir" }
+            Copy-Item -LiteralPath $from -Destination (Join-Path $layout "pgsql\$sub") -Recurse
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $layout 'pgsql\bin\initdb.exe'))) { throw "initdb.exe가 없습니다: $PgsqlDir\bin" }
     }
 }
 

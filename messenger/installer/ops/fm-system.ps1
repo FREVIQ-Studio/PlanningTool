@@ -61,7 +61,7 @@ function Get-FmServiceBinPath($Spec) {
 function Test-FmOwnedServicePath([string] $Name, [string] $PathName) {
     # 메신저가 만든 서비스인지: WinSW 래퍼는 <이름>.exe, Caddy는 caddy.exe를 실행한다.
     if (-not $PathName) { return $true }
-    $marker = if ($Name -eq 'FolioMessengerCaddy') { 'caddy.exe' } else { "$Name.exe" }   # FolioLiveKit도 WinSW 래퍼(FolioLiveKit.exe)
+    $marker = if ($Name -eq 'FolioMessengerCaddy') { 'caddy.exe' } elseif ($Name -eq $script:FmFolioPgService) { 'pg_ctl.exe' } else { "$Name.exe" }   # FolioLiveKit·FolioServer도 WinSW 래퍼(<이름>.exe)
     return ($PathName -like "*$marker*")
 }
 
@@ -87,6 +87,7 @@ function Install-FmService($Spec) {
     }
 
     $info = Get-FmServiceInfo $Spec.Name
+    $deps = @(); if ($Spec.PSObject.Properties['Depends']) { $deps = @($Spec.Depends | Where-Object { $_ }) }
     $account = "NT SERVICE\$($Spec.Name)"
     if ($info -and -not (Test-FmOwnedServicePath $Spec.Name $info.PathName)) {
         throw "같은 이름의 다른 서비스가 있습니다: $($Spec.Name) ($($info.PathName)). 메신저가 아닌 서비스는 건드리지 않습니다."
@@ -102,7 +103,7 @@ function Install-FmService($Spec) {
         $existing = if ($s.services.Contains($Spec.Name)) { $s.services[$Spec.Name] } else { $null }
         $status = if ($existing) { $existing.status } else { 'Stopped' }
         $s.services[$Spec.Name] = [ordered]@{ status = $status; start_mode = 'Auto'; delayed = $true; account = $account; path = $pathForRecord; kind = $Spec.Kind
-            failure = 'restart/5000/restart/30000/restart/60000'; failureflag = 1; sidtype = 'unrestricted'; started = $null }
+            failure = 'restart/5000/restart/30000/restart/60000'; failureflag = 1; sidtype = 'unrestricted'; started = $null; depends = @($deps) }
         $s['log'] = @($s['log']) + @("service-ensure $($Spec.Name)")
         Save-FmFake $s
         return
@@ -127,6 +128,8 @@ function Install-FmService($Spec) {
     # 0이 아닌 종료 코드로 끝나도 복구 동작을 하게 한다.
     Invoke-FmSc @('failureflag', $Spec.Name, '1')
     Invoke-FmSc @('sidtype', $Spec.Name, 'unrestricted')
+    # 의존 서비스(Folio: DB가 먼저 뜬다). 없으면 '/'로 비운다.
+    Invoke-FmSc @('config', $Spec.Name, 'depend=', $(if ($deps.Count) { $deps -join '/' } else { '/' }))
 }
 
 function Start-FmService([string] $Name, [int] $TimeoutSec = 60) {
@@ -206,7 +209,19 @@ function Get-FmFirewallSpecs($Config) {
             Description = 'Folio 메신저: 메신저 서비스의 나가는 연결 차단.' },
         [pscustomobject]@{ Name = $script:FmRuleOutBackup; Direction = 'Outbound'; Action = 'Block'; Program = ''; Service = 'FolioMessengerBackup'; Protocol = 'Any'; LocalPort = 'Any'
             Description = 'Folio 메신저: 백업 서비스의 나가는 연결 차단(백업은 로컬 클라우드 동기화 폴더에만 쓴다).' }
-    ) + @(Get-FmVoiceFirewallSpecs)
+    ) + @(Get-FmVoiceFirewallSpecs) + @(Get-FmFolioFirewallSpecs)
+}
+
+function Get-FmFolioFirewallSpecs {
+    # Folio 서비스 셋은 127.0.0.1에서만 듣고 바깥으로 나갈 일이 없다. 받는 규칙은 두지 않고 나가는 연결만 막는다(같은 PC 안 연결은 막히지 않는다).
+    if (-not (Test-FmFolioEnabled)) { return @() }
+    $out = @()
+    for ($i = 0; $i -lt $script:FmFolioServices.Count; $i++) {
+        $svc = $script:FmFolioServices[$i]
+        $out += [pscustomobject]@{ Name = $script:FmFolioRules[$i]; Direction = 'Outbound'; Action = 'Block'; Program = ''; Service = $svc; Protocol = 'Any'; LocalPort = 'Any'
+            Description = "Folio 서버: $svc 서비스의 나가는 연결 차단." }
+    }
+    return $out
 }
 
 function Get-FmVoiceFirewallSpecs {
@@ -531,10 +546,23 @@ function Invoke-FmTlsProbe {
     return [pscustomobject]$res
 }
 
+function Test-FmTcpPort([int] $Port, [int] $TimeoutMs = 1000) {
+    # 127.0.0.1:<포트>에 TCP로 붙는지(PostgreSQL이 준비됐는지). test 방식은 서비스 상태로 대신한다.
+    if (Test-FmTestMode) {
+        $s = Read-FmFake
+        return ($s.services.Contains($script:FmFolioPgService) -and $s.services[$script:FmFolioPgService].status -eq 'Running')
+    }
+    $c = New-Object System.Net.Sockets.TcpClient
+    try {
+        $t = $c.ConnectAsync('127.0.0.1', $Port)
+        return ($t.Wait($TimeoutMs) -and $c.Connected)
+    } catch { return $false } finally { $c.Dispose() }
+}
+
 function Invoke-FmLocalHttp {
     # 127.0.0.1의 내부 포트로 바로 보낸다(프록시 비밀 없이). 거부(401/403)되어야 맞다.
-    param([int] $Port, [string] $Path = '/healthz', [int] $TimeoutMs = 5000)
-    if (Test-FmTestMode) { return (Get-FmFakeProbe 'direct' '127.0.0.1' $Port) }
+    param([int] $Port, [string] $Path = '/healthz', [int] $TimeoutMs = 5000, [string] $FakeKind = 'direct')
+    if (Test-FmTestMode) { return (Get-FmFakeProbe $FakeKind '127.0.0.1' $Port) }
     $res = [ordered]@{ Status = 0; Error = '' }
     try {
         $req = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:$Port$Path")
@@ -560,6 +588,14 @@ function Get-FmFakeProbe([string] $Kind, [string] $Address, [int] $Port) {
     if ($Kind -eq 'direct') {
         if (-not $running) { return [pscustomobject]@{ Status = 0; Error = 'connection refused' } }
         return [pscustomobject]@{ Status = 403; Error = '' }
+    }
+    if ($Kind -eq 'folio' -or $Kind -eq 'rest') {
+        # Folio 서버(/healthz)·PostgREST(/): 서비스가 돌면 200. FM_FAKE_FOLIO_FAIL_VERSION이 지금 버전이면 Folio 서버가 응답하지 않는다(업데이트 되돌리기 시험).
+        $svc = if ($Kind -eq 'folio') { $script:FmFolioService } else { $script:FmFolioRestService }
+        $up = ($s.services.Contains($svc) -and $s.services[$svc].status -eq 'Running')
+        if ($Kind -eq 'folio' -and $env:FM_FAKE_FOLIO_FAIL_VERSION -and $env:FM_FAKE_FOLIO_FAIL_VERSION -eq $version) { $up = $false }
+        if (-not $up) { return [pscustomobject]@{ Status = 0; Error = 'connection refused' } }
+        return [pscustomobject]@{ Status = 200; Error = '' }
     }
     $ok = $running -and $caddy -and -not $broken
     if ($env:FM_FAKE_PUBLIC_UNREACHABLE -eq '1' -and $Address -ne '127.0.0.1') { $ok = $false }

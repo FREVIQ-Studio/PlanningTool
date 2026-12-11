@@ -7,7 +7,8 @@
 # 인자(직접 읽는다):
 #   /reconfigure         설정이 있어도 다시 묻는다
 #   --dry-run            아무것도 바꾸지 않고 계획만 보인다
-#   --answers <파일>     응답 파일(JSON: public_ip, external_port, server_port, data_dir, cloud_dir, lan_ip)
+#   --answers <파일>     응답 파일(JSON: public_ip, external_port, server_port, data_dir, cloud_dir, lan_ip,
+#                        Folio: folio_ticket_key_file(메신저 티켓 개인 키 PEM), folio_ticket_kid)
 #   --non-interactive    묻지 않는다. 백업 암호는 FM_BACKUP_PASSWORD 환경 변수로만(시험·자동화용)
 #   --source <폴더>      배포물 폴더(기본: 이 스크립트의 위 폴더)
 #   --root <폴더>        설치 폴더(기본 C:\FolioMessenger)
@@ -48,6 +49,8 @@ if ($ctx.Mode -ne 'dryrun') { New-Item -ItemType Directory -Path $P.Logs -Force 
 Start-FmLog ("install-$($ctx.Stamp).log")
 # 배포물에 LiveKit(livekit-server.exe)이 있으면 음성 서비스까지 설치한다.
 Set-FmVoiceEnabled ((Test-Path -LiteralPath (Join-Path $SourceDir 'bin\livekit-server.exe')) -or (Test-Path -LiteralPath $P.LivekitExe))
+# 배포물에 PostgREST(postgrest.exe)가 있으면 Folio 서버(PostgreSQL, PostgREST, FolioServer)까지 설치한다.
+Sync-FmFolio -SourceDir $SourceDir | Out-Null
 
 $answers = $null
 if ($AnswersFile) { $answers = Read-FmJson $AnswersFile; if (-not $answers) { Write-FmErr "응답 파일을 읽지 못했습니다: $AnswersFile"; exit 2 } }
@@ -162,6 +165,7 @@ function Complete-Config($Cfg, $Defaults) {
     $Cfg['backup_log_dir'] = $P.LogsBackup
     $Cfg['caddy_data_dir'] = $P.CaddyData
     if (-not $Cfg.Contains('backup') -or -not $Cfg['backup']) { $Cfg['backup'] = [ordered]@{ public_key = $null; daily_at = '03:30'; local_keep = 24 } }
+    if ($answers -and $answers.Contains('folio_ticket_kid') -and $answers['folio_ticket_kid']) { $Cfg['folio_ticket_kid'] = [string]$answers['folio_ticket_kid'] }
     Set-FmServerKeys $Cfg
     return $Cfg
 }
@@ -267,8 +271,46 @@ try {
 
     # ------------------------------------------------------------ 4
     Invoke-Step '4. 서비스 등록' {
-        Install-FmAllServices
+        Install-FmAllServices $cfg
         Write-FmOk "서비스 $($script:FmServiceNames.Count)개: $($script:FmServiceNames -join ', ') (가상 서비스 계정, 자동(지연), 실패 시 재시작)"
+    }
+
+    # ------------------------------------------------------------ 4b
+    if (Test-FmFolioEnabled) {
+        Invoke-Step '4b. Folio 서버(DB·설정)' {
+            # 메신저 티켓 개인 키: 응답 파일이나 대화형으로 받은 경로를 config\folio로 복사한다(있으면 그대로).
+            $keyFrom = if ($answers -and $answers.Contains('folio_ticket_key_file')) { [string]$answers['folio_ticket_key_file'] } else { $null }
+            if (-not $keyFrom -and -not (Test-Path -LiteralPath $P.FolioTicketKey) -and -not $ctx.NonInteractive -and $ctx.Mode -ne 'dryrun') {
+                Write-Host '   메신저 티켓 개인 키(PEM) 파일 경로를 넣어 주세요. 지금 클라우드 함수가 쓰는 키와 같은 파일입니다. 없으면 Enter.' -ForegroundColor Cyan
+                $keyFrom = (Read-Host '   키 파일').Trim().Trim('"')
+            }
+            if (Import-FmFolioTicketKey $keyFrom) { Write-FmOk "메신저 티켓 키: $($P.FolioTicketKey)" }
+            $script:FolioChanged = Update-FmFolioFiles $cfg
+            $pgChanged = Initialize-FmFolioCluster $cfg
+            Set-FmAllAcls $cfg
+            $pgSvc = Get-FmServiceInfo $script:FmFolioPgService
+            if ($pgChanged -and $pgSvc -and $pgSvc.Status -eq 'Running') { Stop-FmService $script:FmFolioPgService }
+            Start-FmFolioDb
+            Invoke-FmFolioMigrate | Out-Null
+            # 역할 비밀번호·접속 주소 파일이 방금 생겼을 수 있다: 서비스마다 자기 파일만 읽게 다시 맞춘다.
+            Set-FmAllAcls $cfg
+            if ($ctx.Mode -ne 'dryrun') {
+                $fc = Invoke-FmExe -Arguments @('folio-check-config', '--config', $P.FolioJson) -AllowFailure
+                if ($fc.exit_code -ne 0) { throw "Folio 설정 검증 실패: $([string](Get-FmValue (ConvertTo-FmHashtable $fc) 'error' $fc.raw))" }
+                Write-FmOk 'Folio 설정 검증(folio-messenger.exe folio-check-config)'
+                if (-not [bool](Get-FmValue (ConvertTo-FmHashtable $fc) 'ticket' $false)) {
+                    Write-FmWarn "메신저 티켓 키가 없습니다: $($P.FolioTicketKey). Folio에서 메신저 로그인 티켓을 내지 못합니다. 키 파일을 받아 install.bat을 다시 실행하세요."
+                }
+            }
+            if ($script:FolioChanged) {
+                foreach ($n in @($script:FmFolioService, $script:FmFolioRestService)) {
+                    $i = Get-FmServiceInfo $n
+                    if ($i -and $i.Status -eq 'Running') { Stop-FmService $n }
+                }
+            }
+            Write-FmOk "Folio 서버: DB 127.0.0.1:$($script:FmFolioPgPort), PostgREST 127.0.0.1:$($script:FmFolioRestPort), FolioServer 127.0.0.1:$($script:FmFolioPort) (바깥은 Caddy 경로로만)"
+            Write-FmInfo "  앱 빌드에 넣을 공개 키(anon_key, 비밀 아님): $($P.FolioJson)"
+        }
     }
 
     # ------------------------------------------------------------ 5
@@ -306,6 +348,7 @@ try {
     Invoke-Step '6. 방화벽' {
         Set-FmAllFirewallRules $cfg
         Write-FmOk "$($script:FmRuleIn) (caddy.exe + TCP $($cfg.server_port)), $($script:FmRuleOut)·$($script:FmRuleOutBackup) (두 서비스의 나가는 연결 차단)"
+        if (Test-FmFolioEnabled) { Write-FmOk "$($script:FmFolioRules -join '·') (Folio 서비스 셋의 나가는 연결 차단, 받는 포트 없음)" }
         if (Test-FmVoiceEnabled) {
             Write-FmOk "$($script:FmRuleVoiceTcp)·$($script:FmRuleVoiceUdp) (livekit-server.exe + TCP $($script:FmVoiceTcpPort)·UDP $($script:FmVoiceUdpPort))"
             Write-FmWarn "음성: 공유기에서 TCP $($script:FmVoiceTcpPort)·UDP $($script:FmVoiceUdpPort)도 이 PC로 넘겨 주세요(포트 포워딩). 같은 망 팀원은 없어도 됩니다."

@@ -32,7 +32,8 @@ function Get-FmReleaseVersion([string] $Dir) {
     return ''
 }
 
-$script:FmReleaseItems = @('bin', 'ops', 'install.bat', 'messenger.bat', 'messenger-operator-guide.md', 'defaults.json')
+# folio\: Folio 서버 부트스트랩·마이그레이션. pgsql\: PostgreSQL 바이너리(크기가 커서 처음 설치용 배포물에만 든다).
+$script:FmReleaseItems = @('bin', 'ops', 'folio', 'pgsql', 'install.bat', 'messenger.bat', 'messenger-operator-guide.md', 'defaults.json')
 
 function Copy-FmRelease {
     # 배포물을 프로그램 폴더로 복사한다. bin\previous는 건드리지 않는다.
@@ -66,7 +67,7 @@ function Unblock-FmTree([string] $Dir) {
 }
 
 function Test-FmReleaseDiffers([string] $SourceDir, [string] $TargetRoot) {
-    foreach ($exe in @('bin\folio-messenger.exe', 'bin\caddy.exe', 'bin\winsw.exe', 'bin\livekit-server.exe')) {
+    foreach ($exe in @('bin\folio-messenger.exe', 'bin\caddy.exe', 'bin\winsw.exe', 'bin\livekit-server.exe', 'bin\postgrest.exe')) {
         $a = Join-Path $SourceDir $exe; $b = Join-Path $TargetRoot $exe
         if ((Test-Path -LiteralPath $b) -and (Test-Path -LiteralPath $a) -and (Get-FmFileSha256 $a) -ne (Get-FmFileSha256 $b)) { return $true }
     }
@@ -85,6 +86,10 @@ function Initialize-FmFolders($Config) {
     if (Test-FmVoiceEnabled) {
         New-FmDirectory $p.LogsLivekit
         New-FmDirectory (Join-Path $p.Services $script:FmVoiceService)
+    }
+    if (Test-FmFolioEnabled) {
+        foreach ($dir in @($p.FolioConfig, $p.FolioDbSecrets, $p.LogsFolio, $p.LogsPostgrest, $p.LogsPostgres)) { New-FmDirectory $dir }
+        foreach ($s in @($script:FmFolioRestService, $script:FmFolioService)) { New-FmDirectory (Join-Path $p.Services $s) }
     }
     foreach ($dir in (Get-FmDataSubdirs $Config.data_dir)) { New-FmDirectory $dir }
     New-FmDirectory (Get-FmCloudDir $Config)
@@ -155,6 +160,149 @@ function Update-FmVoiceFiles($Config) {
     return $changed
 }
 
+# ---------------------------------------------------------------- Folio 서버 (설계 3, 5)
+
+function Sync-FmFolio {
+    # 설치된 bin(또는 새 배포물)에 postgrest.exe가 있으면 Folio를 켠다. 한 번 켠 Folio는 배포물에서 빠져도 지우지 않는다(데이터가 있다).
+    param([string] $SourceDir)
+    $p = $script:Ctx.Paths
+    $on = (Test-Path -LiteralPath $p.PostgrestExe) -or ($null -ne (Get-FmServiceInfo $script:FmFolioService))
+    if (-not $on -and $SourceDir) { $on = (Test-Path -LiteralPath (Join-Path $SourceDir 'bin\postgrest.exe')) }
+    Set-FmFolioEnabled $on
+    return $on
+}
+
+function Read-FmSecretFile([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $v = ([System.IO.File]::ReadAllText($Path)).Trim()
+    if ($v) { Add-FmSecret $v; return $v }
+    return $null
+}
+
+function Get-FmFolioTicket($Config) {
+    # 메신저 티켓 서명 키(지금 클라우드 함수가 쓰는 Ed25519 개인 키를 그대로 쓴다). 파일이 있을 때만 켠다.
+    $p = $script:Ctx.Paths
+    if (-not (Test-Path -LiteralPath $p.FolioTicketKey)) { return $null }
+    $ticket = Get-FmValue $Config 'ticket' $null
+    $keys = @(Get-FmValue $ticket 'public_keys' @())
+    # kid: 설정의 folio_ticket_kid, 없으면 공개 키가 하나뿐일 때 그 kid. 여럿이면 어느 것인지 알 수 없으므로 멈춘다.
+    $kid = [string](Get-FmValue $Config 'folio_ticket_kid' '')
+    if (-not $kid -and $keys.Count -eq 1) { $kid = [string](Get-FmValue $keys[0] 'kid' '') }
+    if (-not $kid) { throw "메신저 티켓 키의 kid를 정할 수 없습니다(공개 키 $($keys.Count)개). 응답 파일이나 messenger.bat config에 folio_ticket_kid를 넣으세요." }
+    if (@($keys | Where-Object { [string](Get-FmValue $_ 'kid' '') -eq $kid }).Count -eq 0) { throw "folio_ticket_kid($kid)가 defaults.json의 공개 키 목록에 없습니다." }
+    return [ordered]@{ private_key_file = $p.FolioTicketKey; kid = $kid; aud = [string](Get-FmValue $ticket 'aud' '') }
+}
+
+function Import-FmFolioTicketKey([string] $From) {
+    # 오너가 준 티켓 개인 키 파일을 config\folio로 복사한다. 이미 있으면 바꾸지 않는다(바꾸려면 파일을 지우고 다시 설치).
+    $p = $script:Ctx.Paths
+    if (-not $From -or $From -eq '-') { return $false }
+    if (Test-Path -LiteralPath $p.FolioTicketKey) { Write-FmInfo "  메신저 티켓 키가 이미 있습니다(바꾸지 않음): $($p.FolioTicketKey)"; return $false }
+    if (-not (Test-Path -LiteralPath $From -PathType Leaf)) { throw "메신저 티켓 키 파일이 없습니다: $From" }
+    $text = [System.IO.File]::ReadAllText($From)
+    if ($text -notmatch '-----BEGIN PRIVATE KEY-----') { throw '메신저 티켓 키는 PKCS#8 PEM(-----BEGIN PRIVATE KEY-----)이어야 합니다.' }
+    Write-FmTextFile -Path $p.FolioTicketKey -Content $text -Secret
+    return $true
+}
+
+function Update-FmFolioFiles($Config) {
+    # 비밀(없을 때만 만든다)과 설정 파일. FolioServer·PostgREST를 다시 시작해야 하면 $true.
+    if (-not (Test-FmFolioEnabled)) { return $false }
+    $p = $script:Ctx.Paths
+    $changed = $false
+    $jwt = Read-FmSecretFile $p.FolioJwtSecret
+    if (-not $jwt) {
+        $jwt = Get-FmRandomSecret 48
+        Add-FmSecret $jwt
+        Write-FmTextFile -Path $p.FolioJwtSecret -Content $jwt -Secret
+        $changed = $true
+    }
+    # DB 슈퍼유저 비밀번호와 접속 주소: 설치·업데이트·복구만 쓴다(관리자만 읽는다).
+    $adminPw = Read-FmSecretFile $p.FolioAdminPw
+    if (-not $adminPw) {
+        $adminPw = Get-FmRandomSecret 32
+        Add-FmSecret $adminPw
+        Write-FmTextFile -Path $p.FolioAdminPw -Content $adminPw -Secret
+    }
+    $adminUrl = "postgres://$($script:FmFolioAdminRole):$adminPw@127.0.0.1:$($script:FmFolioPgPort)/postgres"
+    if (-not (Test-FmFileContent $p.FolioAdminUrl $adminUrl)) { Write-FmTextFile -Path $p.FolioAdminUrl -Content $adminUrl -Secret }
+    if (Test-FmDryRun) { $jwt = 'DRYRUN-JWT-SECRET-0123456789abcdef0123456789' }
+    $json = ConvertTo-FmJsonText (New-FmFolioJson -Config $Config -Paths $p -AnonKey (New-FmAnonKey $jwt) -Ticket (Get-FmFolioTicket $Config))
+    if (-not (Test-FmFileContent $p.FolioJson $json)) { Write-FmTextFile -Path $p.FolioJson -Content $json; $changed = $true }
+    $conf = New-FmPostgrestConf $p
+    if (-not (Test-FmFileContent $p.PostgrestConf $conf)) { Write-FmTextFile -Path $p.PostgrestConf -Content $conf; $changed = $true }
+    return $changed
+}
+
+function Get-FmFolioAnonKey {
+    # 앱 빌드에 넣는 공개 키(비밀이 아니다). 설정 파일에서 읽는다.
+    $j = Read-FmJson $script:Ctx.Paths.FolioJson
+    return [string](Get-FmValue $j 'anon_key' '')
+}
+
+function Initialize-FmFolioCluster($Config) {
+    # PostgreSQL 클러스터: 없을 때만 initdb(UTF8, 로케일 C, scram). 설정(127.0.0.1만, 로그 폴더)과 접속 규칙은 매번 맞춘다.
+    # 바뀌었으면 $true(PostgreSQL을 다시 시작해야 한다).
+    if (-not (Test-FmFolioEnabled)) { return $false }
+    $p = $script:Ctx.Paths
+    $d = Get-FmDataPaths $Config.data_dir
+    $changed = $false
+    $pgVersion = Join-Path $d.FolioPg 'PG_VERSION'
+    if (-not (Test-Path -LiteralPath $pgVersion)) {
+        if (-not (Test-FmDryRun) -and -not (Test-Path -LiteralPath $p.Initdb)) { throw "PostgreSQL 바이너리가 없습니다: $($p.Pgsql). 처음 설치에는 pgsql 폴더가 든 배포물이 필요합니다." }
+        if ((Test-Path -LiteralPath $d.FolioPg) -and @(Get-ChildItem -LiteralPath $d.FolioPg -Force).Count) { throw "DB 폴더가 비어 있지 않은데 PG_VERSION이 없습니다: $($d.FolioPg). 손으로 확인하세요(지우지 않습니다)." }
+        New-FmDirectory $d.FolioPg
+        # initdb는 관리자 권한을 버린 제한 토큰으로 돈다: 지금 사용자에게 이 폴더 쓰기를 잠시 준다(아래 Set-FmAllAcls가 PostgreSQL 서비스만 남긴다).
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        Set-FmAcl ([pscustomobject]@{ Path = $d.FolioPg; Protected = $true; Kind = 'Dir'; Aces = @((New-FmAce $script:SidSystem 'Full'), (New-FmAce $script:SidAdmins 'Full'), (New-FmAce $me 'Full')) })
+        $adminPw = Read-FmSecretFile $p.FolioAdminPw
+        if (Test-FmDryRun) { Write-FmPlan "initdb: $($d.FolioPg) (슈퍼유저 $($script:FmFolioAdminRole), UTF8, 로케일 C, scram)" }
+        else {
+            # 비밀번호 파일은 지금 사용자의 임시 폴더에 잠시 두고 지운다(제한 토큰의 initdb가 읽을 수 있는 곳).
+            $pwFile = Join-Path ([System.IO.Path]::GetTempPath()) ('folio-initdb-' + [guid]::NewGuid().ToString('N'))
+            try {
+                [System.IO.File]::WriteAllText($pwFile, $adminPw, (New-Object System.Text.UTF8Encoding($false)))
+                Write-FmLog "initdb: $($d.FolioPg)"
+                $r = Invoke-FmProcess -FilePath $p.Initdb -Arguments @('-D', $d.FolioPg, '-U', $script:FmFolioAdminRole, "--pwfile=$pwFile", '-E', 'UTF8', '--locale=C', '--auth-host=scram-sha-256', '--auth-local=scram-sha-256') -TimeoutSec 600
+                if ($r.ExitCode -ne 0) { throw "initdb 실패($($r.ExitCode)): $(Protect-FmText ($r.StdErr + ' ' + $r.StdOut).Trim())" }
+            } finally { Remove-Item -LiteralPath $pwFile -Force -ErrorAction SilentlyContinue }
+        }
+        $changed = $true
+        Write-FmOk "DB 클러스터를 만들었습니다: $($d.FolioPg)"
+    }
+    $conf = New-FmPgConf $p
+    $confFile = Join-Path $d.FolioPg 'postgresql.folio.conf'
+    if (-not (Test-FmFileContent $confFile $conf)) { Write-FmTextFile -Path $confFile -Content $conf; $changed = $true }
+    $hba = New-FmPgHba
+    $hbaFile = Join-Path $d.FolioPg 'pg_hba.conf'
+    if (-not (Test-FmFileContent $hbaFile $hba)) { Write-FmTextFile -Path $hbaFile -Content $hba; $changed = $true }
+    $main = Join-Path $d.FolioPg 'postgresql.conf'
+    $line = "include = 'postgresql.folio.conf'"
+    $text = if (Test-Path -LiteralPath $main) { [System.IO.File]::ReadAllText($main) } else { '' }
+    if (-not (Test-FmDryRun) -and -not ($text -split "`r?`n" -contains $line)) {
+        Write-FmTextFile -Path $main -Content ($text.TrimEnd() + "`r`n`r`n# Folio 서버 설정(install.bat)`r`n$line`r`n")
+        $changed = $true
+    }
+    return $changed
+}
+
+function Start-FmFolioDb {
+    # PostgreSQL만 켜고 접속을 받을 때까지 기다린다(설치·업데이트·복구의 DB 작업 앞).
+    Start-FmService $script:FmFolioPgService
+    if (Test-FmDryRun) { return }
+    if (-not (Wait-FmUntil { Test-FmTcpPort $script:FmFolioPgPort } -TimeoutSec 60)) { throw "Folio DB가 127.0.0.1:$($script:FmFolioPgPort)에서 응답하지 않습니다. logs\postgres를 보세요." }
+}
+
+function Invoke-FmFolioMigrate {
+    # 역할 비밀번호(없으면 만든다) → 부트스트랩·마이그레이션. 마이그레이션은 하나씩 트랜잭션이다. 결과를 돌려준다.
+    $p = $script:Ctx.Paths
+    $pw = Invoke-FmExe -Arguments @('folio-db-passwords', '--admin-url-file', $p.FolioAdminUrl, '--secrets-dir', $p.FolioDbSecrets, '--bootstrap', $p.FolioBootstrap, '--db', $script:FmFolioDb) -Mutating -TimeoutSec 600
+    if (@(Get-FmValue $pw 'created' @()).Count) { Write-FmOk "DB 역할 비밀번호를 만들었습니다: $(@($pw.created) -join ', ')" }
+    $m = Invoke-FmExe -Arguments @('folio-db-migrate', '--admin-url-file', $p.FolioAdminUrl, '--owner-url-file', $p.FolioOwnerUrl, '--bootstrap', $p.FolioBootstrap, '--migrations', $p.FolioMigrations, '--db', $script:FmFolioDb) -Mutating -TimeoutSec 1800
+    if (-not (Test-FmDryRun)) { Write-FmOk "Folio DB 마이그레이션: 새로 $(@(Get-FmValue $m 'applied' @()).Count)개, 이미 $(Get-FmValue $m 'skipped' 0)개" }
+    return $m
+}
+
 function Test-FmCaddyfileValid {
     if ((Test-FmDryRun) -or (Test-FmTestMode)) { return $true }
     $r = Invoke-FmProcess -FilePath $script:Ctx.Paths.CaddyExe -Arguments @('validate', '--config', $script:Ctx.Paths.Caddyfile, '--adapter', 'caddyfile') -TimeoutSec 60
@@ -174,8 +322,10 @@ function Get-FmRootPems($Config) {
 
 # ---------------------------------------------------------------- 서비스와 방화벽
 
-function Install-FmAllServices {
-    foreach ($spec in (Get-FmServiceSpecs $script:Ctx.Paths)) { Install-FmService $spec }
+function Install-FmAllServices($Config) {
+    if (-not $Config) { $Config = Read-FmConfig }
+    $dataDir = if ($Config) { [string]$Config['data_dir'] } else { '' }
+    foreach ($spec in (Get-FmServiceSpecs $script:Ctx.Paths $dataDir)) { Install-FmService $spec }
 }
 
 function Set-FmAllFirewallRules($Config) {

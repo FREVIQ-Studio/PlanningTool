@@ -21,7 +21,7 @@ function New-FmTempDir([string] $Name) {
     return $d
 }
 
-function Get-FmStubRelease([string] $Version, [int] $Schema = 1, [switch] $Voice) {
+function Get-FmStubRelease([string] $Version, [int] $Schema = 1, [switch] $Voice, [switch] $Folio, [switch] $NoPgsql) {
     # 시험용 배포물(가짜 실행 파일). 같은 실행에서는 한 번만 만든다.
     $base = Join-Path ([System.IO.Path]::GetTempPath()) 'fm-test-releases'
     $layout = Join-Path $base "folio-messenger-server-$Version"
@@ -29,7 +29,7 @@ function Get-FmStubRelease([string] $Version, [int] $Schema = 1, [switch] $Voice
     if (-not (Get-Variable -Name BuiltReleases -Scope Script -ErrorAction SilentlyContinue) -or -not $script:BuiltReleases) { $script:BuiltReleases = @{} }
     if (-not $script:BuiltReleases.ContainsKey($Version)) {
         $tool = Join-Path $script:InstallerDir 'tools\New-ReleaseLayout.ps1'
-        $extra = @(); if ($Voice) { $extra += '-StubVoice' }
+        $extra = @(); if ($Voice) { $extra += '-StubVoice' }; if ($Folio) { $extra += '-StubFolio' }; if ($NoPgsql) { $extra += '-StubNoPgsql' }
         $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tool -OutDir $base -Version $Version -Schema $Schema -Stub -Zip -StubSign @extra 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0 -and -not (Test-Path -LiteralPath $zip)) { throw "배포물 만들기 실패: $out" }
         $script:BuiltReleases[$Version] = $true
@@ -39,9 +39,9 @@ function Get-FmStubRelease([string] $Version, [int] $Schema = 1, [switch] $Voice
 
 function New-FmTestEnv {
     # 한글·공백이 든 폴더에 배포물을 풀어 둔 시험 환경.
-    param([string] $Version = '0.1.0', [switch] $Voice)
+    param([string] $Version = '0.1.0', [switch] $Voice, [switch] $Folio, [switch] $NoPgsql)
     $root = New-FmTempDir 'env'
-    $rel = Get-FmStubRelease $Version -Voice:$Voice
+    $rel = Get-FmStubRelease $Version -Voice:$Voice -Folio:$Folio -NoPgsql:$NoPgsql
     $src = Join-Path $root '받은 파일\folio messenger'
     New-Item -ItemType Directory -Path (Split-Path -Parent $src) -Force | Out-Null
     Copy-Item -LiteralPath $rel.Layout -Destination $src -Recurse

@@ -2,6 +2,7 @@
 #
 #   진짜 릴리스:  -ServerExe <folio-messenger.exe> -CaddyExe <caddy.exe> -WinswExe <winsw.exe> -Defaults <defaults.json>
 #   시험용:       -Stub   (tools\stub의 가짜 실행 파일을 컴파일해 세 자리에 넣는다. Windows PowerShell 5.1 필요)
+#   음성:         -LivekitExe <livekit-server.exe>  (있으면 설치가 음성 서비스까지 만든다. 시험용은 -Stub -StubVoice)
 #
 #   -Zip        folio-messenger-server-<버전>-win-x64.zip도 만든다
 #   -StubSign   시험용 서명 파일(<zip>.minisig, 내용 "stub-signature <sha256>")을 만든다. 진짜 서명은 오너가 minisign으로 한다.
@@ -15,7 +16,9 @@ param(
     [string] $CaddyExe,
     [string] $WinswExe,
     [string] $Defaults,
+    [string] $LivekitExe,
     [switch] $Stub,
+    [switch] $StubVoice,
     [switch] $Zip,
     [switch] $StubSign
 )
@@ -47,6 +50,7 @@ if ($Stub) {
         Add-Type -TypeDefinition $src -Language CSharp -OutputAssembly $built -OutputType ConsoleApplication -ReferencedAssemblies @('System.Web.Extensions', 'System.Core')
     }
     foreach ($n in @('folio-messenger.exe', 'caddy.exe', 'winsw.exe')) { Copy-Item -LiteralPath $built -Destination (Join-Path $bin $n) }
+    if ($StubVoice) { Copy-Item -LiteralPath $built -Destination (Join-Path $bin 'livekit-server.exe') }
     $defaultsObj = [ordered]@{
         ticket_aud         = 'folio-messenger:test'
         ticket_public_keys = @([ordered]@{ kid = 'test-1'; alg = 'Ed25519'; key = 'MCowBQYDK2VwAyEAstubstubstubstubstubstubstubstubstubstubstub=' })
@@ -61,6 +65,10 @@ if ($Stub) {
     }
     if (-not $Defaults -or -not (Test-Path -LiteralPath $Defaults)) { throw '-Defaults <defaults.json>이 필요합니다(티켓 공개 키와 aud).' }
     Copy-Item -LiteralPath $Defaults -Destination (Join-Path $layout 'defaults.json')
+    if ($LivekitExe) {
+        if (-not (Test-Path -LiteralPath $LivekitExe)) { throw "livekit-server.exe가 없습니다: $LivekitExe" }
+        Copy-Item -LiteralPath $LivekitExe -Destination (Join-Path $bin 'livekit-server.exe')
+    }
 }
 
 # versions.json: 배포물 안 파일별 sha256 (versions.json 자신은 빼고)

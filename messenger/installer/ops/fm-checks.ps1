@@ -90,8 +90,8 @@ function Invoke-FmVerify {
         if ($i.StartMode -ne 'Auto' -or -not $i.Delayed) { $bad += "$n 시작 유형이 자동(지연)이 아님" }
         if ($i.Account -ne "NT SERVICE\$n") { $bad += "$n 계정 $($i.Account)" }
     }
-    if ($bad.Count) { $r.Add((New-FmResult '1' '서비스 세 개 실행·자동 시작' 'fail' ($bad -join '; ') 'messenger.bat start, 안 되면 install.bat 다시 실행. logs\messenger 폴더를 보세요.')) }
-    else { $r.Add((New-FmResult '1' '서비스 세 개 실행·자동 시작' 'pass')) }
+    if ($bad.Count) { $r.Add((New-FmResult '1' '서비스 실행·자동 시작' 'fail' ($bad -join '; ') 'messenger.bat start, 안 되면 install.bat 다시 실행. logs\messenger 폴더를 보세요.')) }
+    else { $r.Add((New-FmResult '1' '서비스 실행·자동 시작' 'pass')) }
 
     # 2·3. Caddy를 거친 /healthz, 인증서
     $pems = @(Get-FmRootPems $Config)
@@ -135,8 +135,8 @@ function Invoke-FmVerify {
     foreach ($spec in (Get-FmFirewallSpecs $Config)) {
         if (-not (Test-FmFirewallRuleMatches (Get-FmFirewallRuleInfo $spec.Name) $spec)) { $fw += $spec.Name }
     }
-    if ($fw.Count) { $r.Add((New-FmResult '6' '방화벽 규칙 셋' 'fail' "없거나 다름: $($fw -join ', ')" 'install.bat을 다시 실행하세요.')) }
-    else { $r.Add((New-FmResult '6' '방화벽 규칙 셋' 'pass' ($script:FmRuleNames -join ', '))) }
+    if ($fw.Count) { $r.Add((New-FmResult '6' '방화벽 규칙' 'fail' "없거나 다름: $($fw -join ', ')" 'install.bat을 다시 실행하세요.')) }
+    else { $r.Add((New-FmResult '6' '방화벽 규칙' 'pass' ($script:FmRuleNames -join ', '))) }
 
     # 7. 백업 한 바퀴
     $r.Add((Test-FmBackupRound $Config $Password -SkipRun:$SkipBackupRun))

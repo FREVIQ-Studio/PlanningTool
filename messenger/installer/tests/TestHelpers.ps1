@@ -21,15 +21,16 @@ function New-FmTempDir([string] $Name) {
     return $d
 }
 
-function Get-FmStubRelease([string] $Version, [int] $Schema = 1) {
+function Get-FmStubRelease([string] $Version, [int] $Schema = 1, [switch] $Voice) {
     # 시험용 배포물(가짜 실행 파일). 같은 실행에서는 한 번만 만든다.
     $base = Join-Path ([System.IO.Path]::GetTempPath()) 'fm-test-releases'
     $layout = Join-Path $base "folio-messenger-server-$Version"
     $zip = Join-Path $base "folio-messenger-server-$Version-win-x64.zip"
-    if (-not $script:BuiltReleases) { $script:BuiltReleases = @{} }
+    if (-not (Get-Variable -Name BuiltReleases -Scope Script -ErrorAction SilentlyContinue) -or -not $script:BuiltReleases) { $script:BuiltReleases = @{} }
     if (-not $script:BuiltReleases.ContainsKey($Version)) {
         $tool = Join-Path $script:InstallerDir 'tools\New-ReleaseLayout.ps1'
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tool -OutDir $base -Version $Version -Schema $Schema -Stub -Zip -StubSign 2>&1 | Out-String
+        $extra = @(); if ($Voice) { $extra += '-StubVoice' }
+        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tool -OutDir $base -Version $Version -Schema $Schema -Stub -Zip -StubSign @extra 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0 -and -not (Test-Path -LiteralPath $zip)) { throw "배포물 만들기 실패: $out" }
         $script:BuiltReleases[$Version] = $true
     }
@@ -38,9 +39,9 @@ function Get-FmStubRelease([string] $Version, [int] $Schema = 1) {
 
 function New-FmTestEnv {
     # 한글·공백이 든 폴더에 배포물을 풀어 둔 시험 환경.
-    param([string] $Version = '0.1.0')
+    param([string] $Version = '0.1.0', [switch] $Voice)
     $root = New-FmTempDir 'env'
-    $rel = Get-FmStubRelease $Version
+    $rel = Get-FmStubRelease $Version -Voice:$Voice
     $src = Join-Path $root '받은 파일\folio messenger'
     New-Item -ItemType Directory -Path (Split-Path -Parent $src) -Force | Out-Null
     Copy-Item -LiteralPath $rel.Layout -Destination $src -Recurse

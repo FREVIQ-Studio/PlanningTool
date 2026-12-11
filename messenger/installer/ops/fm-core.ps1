@@ -14,11 +14,38 @@ $script:FmRuleIn = 'FolioMessenger-In'
 $script:FmRuleOut = 'FolioMessenger-Out-Block'
 $script:FmRuleOutBackup = 'FolioMessengerBackup-Out-Block'
 $script:FmRuleNames = @($script:FmRuleIn, $script:FmRuleOut, $script:FmRuleOutBackup)
+# 음성(LiveKit): bin\livekit-server.exe가 배포물에 있을 때만 켠다(Set-FmVoiceEnabled). 켜면 서비스 하나와 받는 규칙 둘(TCP·UDP)이 는다.
+$script:FmVoiceService = 'FolioLiveKit'
+$script:FmRuleVoiceTcp = 'FolioLiveKit-In-TCP'
+$script:FmRuleVoiceUdp = 'FolioLiveKit-In-UDP'
+$script:FmVoiceApiKey = 'folio'
+$script:FmVoiceHttpPort = 7880   # 127.0.0.1에서만 듣는다. 신호(/rtc)는 Caddy가 이 포트로 넘긴다.
+$script:FmVoiceTcpPort = 7881    # WebRTC TCP(UDP가 막힌 망의 대안)
+$script:FmVoiceUdpPort = 7882    # WebRTC UDP(한 포트로 여러 참가자를 받는다)
+$script:FmVoice = $false
 $script:FmDefaultPort = 8443
 $script:FmDefaultInternalPort = 8787
 $script:FmReservedPorts = @(443)   # 서버 PC의 443은 SVN이 쓴다(오너 확인). 메신저가 잡지 않는다.
 
 $script:Ctx = $null
+
+function Set-FmVoiceEnabled([bool] $On) {
+    # 서비스·규칙 목록을 음성 여부에 맞춰 다시 만든다(여러 번 불러도 같다).
+    $script:FmVoice = $On
+    $script:FmServiceNames = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
+    $script:FmStartOrder = @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup')
+    $script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessenger', 'FolioMessengerCaddy')
+    $script:FmRuleNames = @($script:FmRuleIn, $script:FmRuleOut, $script:FmRuleOutBackup)
+    if ($On) {
+        # LiveKit은 메신저 다음, Caddy 앞에 켠다(메신저가 방 목록을 맞추고, Caddy가 /rtc를 넘긴다). 멈출 때는 메신저 다음.
+        $script:FmServiceNames += $script:FmVoiceService
+        $script:FmStartOrder = @('FolioMessenger', $script:FmVoiceService, 'FolioMessengerCaddy', 'FolioMessengerBackup')
+        $script:FmStopOrder = @('FolioMessengerBackup', 'FolioMessenger', $script:FmVoiceService, 'FolioMessengerCaddy')
+        $script:FmRuleNames += @($script:FmRuleVoiceTcp, $script:FmRuleVoiceUdp)
+    }
+}
+
+function Test-FmVoiceEnabled { return [bool]$script:FmVoice }
 
 # ---------------------------------------------------------------- 콘솔·인코딩
 
@@ -82,6 +109,9 @@ function Get-FmPaths([string] $Root) {
         Exe           = Join-Path $Root 'bin\folio-messenger.exe'
         CaddyExe      = Join-Path $Root 'bin\caddy.exe'
         WinswExe      = Join-Path $Root 'bin\winsw.exe'
+        LivekitExe    = Join-Path $Root 'bin\livekit-server.exe'
+        LivekitYaml   = Join-Path $Root 'config\livekit.yaml'
+        LivekitSecret = Join-Path $Root 'config\livekit-secret'
         Versions      = Join-Path $Root 'bin\versions.json'
         Ops           = Join-Path $Root 'ops'
         Services      = Join-Path $Root 'services'
@@ -98,6 +128,7 @@ function Get-FmPaths([string] $Root) {
         LogsMessenger = Join-Path $Root 'logs\messenger'
         LogsCaddy     = Join-Path $Root 'logs\caddy'
         LogsBackup    = Join-Path $Root 'logs\backup'
+        LogsLivekit   = Join-Path $Root 'logs\livekit'
         State         = Join-Path $Root 'state'
         UpdateState   = Join-Path $Root 'state\update.json'
         Endpoint      = Join-Path $Root 'endpoint.json'
@@ -286,6 +317,15 @@ function Set-FmServerKeys($Config) {
     $limits['storage_max_gb'] = $gb
     $limits['files_total_bytes'] = [long]$gb * 1GB
     if ($limits.Contains('file_max_mb')) { $limits.Remove('file_max_mb') }
+    # 음성: LiveKit이 깔렸을 때만 둔다. 비밀은 파일(livekit-secret)에만 있고 설정에는 경로만 쓴다.
+    if (Test-FmVoiceEnabled) {
+        $Config['voice'] = [ordered]@{
+            livekit_url     = "http://127.0.0.1:$($script:FmVoiceHttpPort)"
+            api_key         = $script:FmVoiceApiKey
+            api_secret_file = $script:Ctx.Paths.LivekitSecret
+            token_ttl_s     = 600
+        }
+    } elseif ($Config.Contains('voice')) { $Config.Remove('voice') }
 }
 
 function Write-FmConfig($Config) {

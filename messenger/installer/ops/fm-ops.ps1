@@ -66,7 +66,7 @@ function Unblock-FmTree([string] $Dir) {
 }
 
 function Test-FmReleaseDiffers([string] $SourceDir, [string] $TargetRoot) {
-    foreach ($exe in @('bin\folio-messenger.exe', 'bin\caddy.exe', 'bin\winsw.exe')) {
+    foreach ($exe in @('bin\folio-messenger.exe', 'bin\caddy.exe', 'bin\winsw.exe', 'bin\livekit-server.exe')) {
         $a = Join-Path $SourceDir $exe; $b = Join-Path $TargetRoot $exe
         if ((Test-Path -LiteralPath $b) -and (Test-Path -LiteralPath $a) -and (Get-FmFileSha256 $a) -ne (Get-FmFileSha256 $b)) { return $true }
     }
@@ -82,6 +82,10 @@ function Initialize-FmFolders($Config) {
     }
     # WinSW로 감싸는 두 서비스만 services\ 아래에 폴더를 둔다(Caddy는 sc.exe에 직접 등록).
     foreach ($s in @('FolioMessenger', 'FolioMessengerBackup')) { New-FmDirectory (Join-Path $p.Services $s) }
+    if (Test-FmVoiceEnabled) {
+        New-FmDirectory $p.LogsLivekit
+        New-FmDirectory (Join-Path $p.Services $script:FmVoiceService)
+    }
     foreach ($dir in (Get-FmDataSubdirs $Config.data_dir)) { New-FmDirectory $dir }
     New-FmDirectory (Get-FmCloudDir $Config)
 }
@@ -117,6 +121,38 @@ function Update-FmCaddyfile($Config) {
     if (Test-FmFileContent $script:Ctx.Paths.Caddyfile $text) { return $false }
     Write-FmTextFile -Path $script:Ctx.Paths.Caddyfile -Content $text -Secret
     return $true
+}
+
+function Sync-FmVoice {
+    # 설치된 bin에 livekit-server.exe가 있으면 음성을 켠다. 없는데 예전 음성 서비스·규칙이 남아 있으면 지운다.
+    param([string] $SourceDir)
+    $p = $script:Ctx.Paths
+    $on = (Test-Path -LiteralPath $p.LivekitExe)
+    if (-not $on -and $SourceDir) { $on = (Test-Path -LiteralPath (Join-Path $SourceDir 'bin\livekit-server.exe')) }
+    if (-not $on -and (Get-FmServiceInfo $script:FmVoiceService)) {
+        Remove-FmService $script:FmVoiceService
+        foreach ($rn in @($script:FmRuleVoiceTcp, $script:FmRuleVoiceUdp)) { Remove-FmFirewallRule $rn }
+    }
+    Set-FmVoiceEnabled $on
+    return $on
+}
+
+function Update-FmVoiceFiles($Config) {
+    # 음성 비밀(없을 때만 만든다)과 LiveKit 설정. 하나라도 바뀌었으면 $true(LiveKit을 다시 시작해야 한다).
+    if (-not (Test-FmVoiceEnabled)) { return $false }
+    $p = $script:Ctx.Paths
+    $changed = $false
+    $secret = $null
+    if (Test-Path -LiteralPath $p.LivekitSecret) { $secret = ([System.IO.File]::ReadAllText($p.LivekitSecret)).Trim() }
+    if (-not $secret) {
+        $secret = Get-FmRandomSecret 32
+        Write-FmTextFile -Path $p.LivekitSecret -Content $secret -Secret
+        $changed = $true
+    }
+    Add-FmSecret $secret
+    $yaml = New-FmLivekitYaml -Config $Config -Paths $p -Secret $secret
+    if (-not (Test-FmFileContent $p.LivekitYaml $yaml)) { Write-FmTextFile -Path $p.LivekitYaml -Content $yaml -Secret; $changed = $true }
+    return $changed
 }
 
 function Test-FmCaddyfileValid {

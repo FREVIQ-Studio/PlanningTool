@@ -252,7 +252,9 @@ async function backupOnce(cfg: ResolvedConfig, now: number, configPath?: string)
   const root = cloudRoot(cfg);
   if (!cfg.backup.public_key) throw new BackupError('설정에 backup.public_key가 없습니다.');
   const recipient = age.parseRecipient(cfg.backup.public_key);
-  if (!existsSync(dirname(root))) throw new BackupError('클라우드 폴더가 없습니다. 동기화 프로그램과 폴더 위치를 확인하세요.');
+  // 설치가 만든 <cloud_dir>\FolioMessenger를 본다. 백업 서비스 계정은 이 폴더에만 권한이 있어 그 위(예: 사용자 프로필 안의
+  // Google Drive 미러링 폴더)는 존재 확인조차 할 수 없다. 이 폴더가 없으면 동기화 폴더가 빠진 것으로 보고 새로 만들지 않는다.
+  if (!existsSync(root)) throw new BackupError('클라우드 백업 폴더가 없습니다. 동기화 프로그램과 폴더 위치를 확인하세요(설치를 다시 실행하면 만듭니다).');
   const release = acquireLock(cfg, now);
   let work: string | null = null;
   try {

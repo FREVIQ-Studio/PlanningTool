@@ -140,6 +140,13 @@ describe('daily backup', () => {
     rmSync(cfg().paths.backupLock);
   });
 
+  it('needs only <cloud>/FolioMessenger (the service account cannot see the folders above it)', async () => {
+    const other = { ...cfg(), paths: { ...cfg().paths, cloudRoot: join(root, 'cloud-missing', 'FolioMessenger') } };
+    await expect(runBackup(other)).rejects.toThrow(/클라우드 백업 폴더가 없습니다/);
+    mkdirSync(join(root, 'cloud-missing'), { recursive: true });
+    await expect(runBackup(other)).rejects.toThrow(/클라우드 백업 폴더가 없습니다/); // 위 폴더만 있어도 새로 만들지 않는다
+  });
+
   it('verifies the latest backup against the manifest and refuses a wrong passphrase', () => {
     const v = verifyBackup(cfg(), PASS);
     expect(v.checked).toBe(3); // db, extra, 첨부 1

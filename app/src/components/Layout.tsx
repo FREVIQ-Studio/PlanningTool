@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BookOpen, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, Plus, RefreshCw, Search, Settings, Shield, UserRound } from 'lucide-react';
+import { Archive, BookOpen, CalendarDays, CircleHelp, Clock3, FolderKanban, House, Layers3, LogOut, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Settings, Shield, UserRound } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -80,6 +80,8 @@ export function Layout() {
   const backup = badges.data?.last_backup_at;
   const backupLate = badges.data && (!backup || Date.now() - Date.parse(backup) >= 3 * 86_400_000);
   const usage = sync?.usage_level;
+  // 위쪽 빠른 도구(0.6.2): 알림함 화면은 위쪽 종(알림) 단추의 "전체 알림 보기"로 간다
+  const quickLinks = [...laneANav.filter((l) => l.to !== '/notifications'), ...v3Nav.slice(0, 1), ...laneBNav];
 
   // 제스처·단축키 설정은 사용자별로 이 PC에 저장한다 (v0.3.4)
   useLayoutEffect(() => { setInputPrefsUser(profile?.id ?? null); }, [profile?.id]);
@@ -163,8 +165,22 @@ export function Layout() {
               {to === chatTab.to && <ChatTabBadge />}
             </NavLink>)}
       </PillTabs>
-      <Menu label="화면 더보기"><div className="shell-mobile-tabs">{tabs.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}</div></Menu>
+      <Menu label="화면 더보기"><div className="shell-mobile-tabs">{tabs.filter((a) => !a.disabled).map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}
+        <hr />
+        {canEdit && <NavLink to="/docs?create=1">새 기획서</NavLink>}
+        <NavLink to="/unassigned">미배정</NavLink>
+        {quickLinks.map(({ to, label }) => <NavLink key={to} to={to}>{label}</NavLink>)}
+      </div></Menu>
       <div className="shell-top-tools">
+        {/* 0.6.2: 왼쪽 빠른 도구 줄을 없애고 위쪽에 둔다. 검색·알림함은 위쪽에 이미 있다(알림 → 전체 알림 보기) */}
+        <nav className="shell-quick" aria-label="빠른 도구">
+          {panel && <IconButton label={panelOpen ? '계층 패널 접기' : '계층 패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}>
+            {panelOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+          </IconButton>}
+          {canEdit && <NavLink to="/docs?create=1" aria-label="새 기획서" title="새 기획서"><Plus size={18} /></NavLink>}
+          <NavLink to="/unassigned" aria-label="미배정" title="미배정"><Archive size={17} /></NavLink>
+          {quickLinks.map(({ to, label, Icon }) => <NavLink key={to} to={to} aria-label={label} title={label}><Icon size={17} /></NavLink>)}
+        </nav>
         <Button className="shell-search" onClick={() => setPalette(true)}><Search size={16} /><span>검색</span>{paletteHint && <kbd>{paletteHint}</kbd>}</Button>
         <IconButton label="새로 고침 (F5)" onClick={() => void refresh()}><RefreshCw size={17} /></IconButton>
         <IconButton label="단축키와 제스처 (?)" onClick={() => setHelp(true)}><CircleHelp size={18} /></IconButton>
@@ -200,15 +216,6 @@ export function Layout() {
       {usage && usage !== 'ok' && (isAdminRole || usage !== 'notice') && <div className="banner warn">사용량 {usage === 'danger' ? '위험 · 관리자만 쓸 수 있습니다.' : usage === 'limit' ? '제한 · 새 첨부 업로드가 제한됩니다.' : '주의 · 남은 공간을 확인하세요.'}</div>}
     </div>
     <div className={`shell-body${panelOpen ? ' shell-with-panel' : ''}`}>
-      <nav className="shell-rail" aria-label="빠른 도구">
-        <IconButton label="명령 팔레트 (Ctrl+K)" onClick={() => setPalette(true)}><Search size={19} /></IconButton>
-        <NavLink to="/unassigned" aria-label="미배정" title="미배정"><Archive size={19} /></NavLink>
-        {canEdit && <NavLink to="/docs?create=1" aria-label="새 기획서" title="새 기획서"><Plus size={20} /></NavLink>}
-        {[...laneANav, ...v3Nav.slice(0, 1), ...laneBNav].map(({ to, label, Icon }) => <NavLink key={to} to={to} aria-label={label} title={label}><Icon size={19} /></NavLink>)}
-        {panel && <IconButton label={panelOpen ? '계층 패널 접기' : '계층 패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}>
-          {panelOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
-        </IconButton>}
-      </nav>
       {panelOpen && <TreeBadgeProvider render={treeBadges}><Sidebar /></TreeBadgeProvider>}
       <main className="content"><Outlet context={{ openSearch: () => setPalette(true) }} /></main>
     </div>

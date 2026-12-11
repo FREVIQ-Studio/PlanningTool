@@ -13,13 +13,13 @@
 
 ## B. 서버 배포물 만들기 (이 PC)
 
-- [x] 지금 운영 서버 버전: 0.1.0(`https://14.37.84.73:8443/v1/meta`, 2026-12-11). 새 서버 버전은 0.2.0. 0.1.0은 GitHub 릴리스 없이 `_release/messenger-v0.1.0`을 서버 PC로 복사해 설치했다. 이 PC에서 서버 PC로 원격 접속할 길이 없으므로 C는 오너가 서버 PC에서 한다.
+- [x] 지금 운영 서버 버전: 0.1.0(`https://14.37.84.73:8443/v1/meta`, 2026-12-11). 새 서버 버전은 0.2.0. 0.1.0은 GitHub 릴리스 없이 `_release/messenger-v0.1.0`을 서버 PC로 복사해 설치했다. 이 PC에서 서버 PC로 원격 접속할 길이 없으므로 C는 오너가 서버 PC에서 한다. 오너 결정(2026-12-11): 서버 업데이트는 GitHub 릴리스 `messenger-vX.Y.Z`로 한다(0.2.0부터).
 - [ ] `node messenger/server/scripts/build-sea.mjs` → `folio-messenger.exe`.
 - [ ] LiveKit 1.14.0 Windows 실행 파일을 공식 릴리스에서 받고 sha256을 맞춘다(시험 때 값 `9cb90138…d1e`).
 - [ ] 지난 배포물과 같은 `caddy.exe`·`winsw.exe`·`defaults.json`으로 `New-ReleaseLayout.ps1 -ServerExe … -CaddyExe … -WinswExe … -LivekitExe … -Defaults … -Version <서버 버전> -Zip`.
 - [ ] 앱 업데이트 키(minisign)로 zip에 서명해 `<zip>.minisig`를 만든다. 서버의 `verify-release`는 Tauri 서명기의 base64로 감싼 서명도 받는다.
 - [ ] 새 `folio-messenger.exe verify-release --zip … --sig …`로 서명을 먼저 확인한다.
-- [ ] GitHub 릴리스 `messenger-v<서버 버전>`(latest로 지정하지 않음)에 zip과 `.minisig`를 올린다.
+- [x] GitHub 릴리스 `messenger-v0.2.0`(latest 아님)에 zip·`.minisig`·`SHA256SUMS.txt`를 올렸다.
 
 ## C. 서버 PC 업데이트 (중단 1~3분, 채팅만)
 

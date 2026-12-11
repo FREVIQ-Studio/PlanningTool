@@ -1,6 +1,6 @@
 [package]
 name = "planning-tool"
-version = "0.5.6"
+version = "0.6.0"
 description = "팀 공용 기획툴"
 edition = "2021"
 rust-version = "1.80"

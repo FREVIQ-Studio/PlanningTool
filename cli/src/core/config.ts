@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PtError, usage } from './errors';
+import { registerEndpoint, type ServerEndpoint } from './http';
 
 export interface Profile {
   url: string;
@@ -12,6 +13,8 @@ export interface Profile {
   kind?: 'human' | 'ai';
   read_only?: boolean;
   display_name?: string;
+  /** 서버 PC의 Folio 서버: 연결 정보(주소·루트 인증서, 공개 값). url은 urls[0]의 원본이다 */
+  endpoint?: ServerEndpoint;
 }
 export interface Settings {
   egress_warn_mb?: number;
@@ -93,7 +96,7 @@ export function validateServer(url: string, key: string): { url: string; key: st
   const local = u && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
   const okProto = u && (u.protocol === 'https:' || (local && allowLocalhost() && u.protocol === 'http:'));
   if (!u || !okProto || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) {
-    throw usage('서버 주소는 https://<ref>.supabase.co 형태의 원본 URL이어야 합니다.');
+    throw usage('서버 주소는 https://<ref>.supabase.co 또는 https://<서버 주소>:<포트> 형태의 원본 URL이어야 합니다.');
   }
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key) && !isAnonJwt(key) && !(local && allowLocalhost() && /^[A-Za-z0-9._-]{8,}$/.test(key))) {
     throw usage('Supabase publishable 키(sb_publishable_… 또는 이전 anon 키)를 넣으세요. secret·관리자 키는 쓰지 않습니다.');
@@ -112,14 +115,21 @@ export function profileName(explicit?: string): string {
   return explicit ?? process.env.PT_PROFILE ?? loadConfig().default ?? 'default';
 }
 
+/** 연결 정보가 있는 프로필이면 그 원본으로 가는 요청을 고정 CA로 보내게 등록한다 */
+export function useProfile(p: Profile | undefined): Profile | undefined {
+  if (p?.endpoint) registerEndpoint(p.url, p.endpoint);
+  return p;
+}
+
 export function getProfile(name: string): Profile | undefined {
-  return loadConfig().profiles[name];
+  return useProfile(loadConfig().profiles[name]);
 }
 
 export function putProfile(name: string, p: Profile, makeDefault: boolean): void {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw usage('프로필 이름은 영문·숫자·_·- 40자 이하입니다.');
   const c = loadConfig();
   c.profiles[name] = p;
+  useProfile(p);
   if (makeDefault || !c.default) c.default = name;
   saveConfig(c);
 }

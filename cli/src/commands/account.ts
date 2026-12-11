@@ -1,6 +1,9 @@
 // 8.1 인증·설정·내 정보, 8.2 홈·대시보드·구성원
+import { readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
+import { MessengerEndpoint } from '../../../messenger/protocol/src/node';
 import { parseShareCode, shareCode, shareText, type ShareTarget } from '../../../app/src/lib/shareCode';
+import type { ServerEndpoint } from '../core/http';
 import { allowLocalhost, isLocalUrl, getProfile, loadConfig, putProfile, saveConfig, validateServer, type Profile } from '../core/config';
 import { CLI_VERSION } from '../core/envelope';
 import { bundledServer } from '../core/build';
@@ -16,12 +19,30 @@ import type { Me } from '../core/context';
 
 const loginArgs = z.object({
   url: z.string().optional().describe('서버 원본 URL(첫 로그인, 앱에 들어 있는 pt는 생략하면 앱 서버)'),
-  key: z.string().optional().describe('Supabase publishable 키(첫 로그인)'),
+  key: z.string().optional().describe('Supabase publishable 키 또는 Folio 서버 공개 키(첫 로그인)'),
+  endpoint: z.string().optional().describe('서버 PC의 Folio 서버 연결 정보 파일(endpoint.json: 주소·루트 인증서). --key와 함께'),
   password: z.boolean().optional().describe('비밀번호 로그인(앱 승인 대신)'),
   email: z.string().email().optional().describe('비밀번호 로그인 이메일'),
   password_stdin: z.boolean().optional().describe('비밀번호를 표준 입력 첫 줄에서 읽는다'),
   default: z.boolean().optional().describe('이 프로필을 기본으로'),
 });
+
+/** endpoint.json(서버 설치가 만든 공개 연결 정보)을 읽고 검사한다 */
+function readEndpointFile(path: string): ServerEndpoint {
+  let raw: string;
+  try {
+    if (statSync(path).size > 64 * 1024) throw usage('연결 정보 파일이 너무 큽니다.');
+    raw = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
+  } catch (e) {
+    if (e instanceof PtError) throw e;
+    throw usage(`연결 정보 파일을 읽을 수 없습니다: ${path}`);
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { throw usage('연결 정보 파일이 JSON이 아닙니다.'); }
+  const r = MessengerEndpoint.safeParse(parsed);
+  if (!r.success) throw usage('연결 정보 파일 형식이 틀립니다(urls: https 주소 1~2개, tls: pinned+ca_pem 또는 public).');
+  return { urls: r.data.urls.map((u) => new URL(u).origin), tls: r.data.tls };
+}
 
 function bundledHost(): string | null {
   const s = bundledServer();
@@ -32,12 +53,20 @@ export const accountCommands = [
   cmd({
     name: 'auth.login', summary: '로그인(기본: 앱 승인, --password: 비밀번호). 비밀번호는 argv로 받지 않는다.', risk: 'R', auth: false, mcp: false,
     args: loginArgs,
-    examples: ['pt auth login', 'pt auth login --url https://<ref>.supabase.co --key sb_publishable_…', 'pt auth login --password --profile ai --email ai@example.com --password-stdin < pw.txt'],
+    examples: ['pt auth login', 'pt auth login --url https://<ref>.supabase.co --key sb_publishable_…', 'pt auth login --endpoint endpoint.json --key <Folio 서버 공개 키>', 'pt auth login --password --profile ai --email ai@example.com --password-stdin < pw.txt'],
     async run(ctx, a) {
       const name = ctx.g.profile;
       const existing = getProfile(name);
       let p: Profile;
-      if (a.url || a.key) {
+      if (a.endpoint) {
+        // 서버 PC의 Folio 서버(설계 4.7): 주소는 연결 정보의 첫 주소, 사설 CA를 고정한다
+        if (a.url) throw usage('--endpoint와 --url은 함께 쓰지 않습니다. 주소는 연결 정보에서 읽습니다.');
+        if (!a.key) throw usage('--endpoint에는 --key(Folio 서버 공개 키)가 함께 필요합니다.');
+        const ep = readEndpointFile(a.endpoint);
+        const v = validateServer(ep.urls[0], a.key);
+        p = existing && existing.url === v.url ? { ...existing, key: v.key, endpoint: ep } : { url: v.url, key: v.key, endpoint: ep };
+        putProfile(name, p, !!a.default);
+      } else if (a.url || a.key) {
         if (!a.url || !a.key) throw usage('처음 로그인에는 --url과 --key가 둘 다 필요합니다.');
         const v = validateServer(a.url, a.key);
         p = existing && existing.url === v.url ? { ...existing, key: v.key } : { url: v.url, key: v.key };
@@ -50,7 +79,7 @@ export const accountCommands = [
         // 앱에 들어 있는 pt.exe: 앱과 같은 서버를 기본으로 쓴다
         const s = bundledServer()!;
         const v = validateServer(s.url, s.key);
-        p = { url: v.url, key: v.key };
+        p = { url: v.url, key: v.key, ...(s.endpoint ? { endpoint: s.endpoint } : {}) };
         putProfile(name, p, !!a.default);
       } else {
         throw usage(`프로필 '${name}'이(가) 없습니다. 처음에는 --url과 --key를 함께 주세요.`);

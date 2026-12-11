@@ -1,7 +1,7 @@
 // PostgREST·Storage·Edge 호출. publishable 키 + 사용자 JWT만 쓴다 (docs/DESIGN-ai-cli.md 3·5.1)
 import { CLI_VERSION } from './envelope';
 import { PtError, fromServer } from './errors';
-import { http, parseJson, type HttpResult } from './http';
+import { http, httpBytes, parseJson, type HttpResult } from './http';
 
 export interface ApiOptions {
   url: string;
@@ -110,14 +110,12 @@ export class Api {
     const url = `/storage/v1/object/authenticated/attachments/${path.split('/').map(encodeURIComponent).join('/')}`;
     let force = false;
     for (;;) {
-      const res = await fetch(new URL(url, this.o.url), { headers: await this.headers({}, force), redirect: 'error', signal: AbortSignal.timeout(120_000) })
-        .catch(() => { throw new PtError('NETWORK', '서버에 연결할 수 없습니다.'); });
+      // 등록된 연결 정보(서버 PC의 사설 CA)가 있으면 그것으로 보낸다(http.ts). 전송량은 httpBytes가 센다
+      const res = await httpBytes(this.o.url, url, { headers: await this.headers({}, force), timeoutMs: 120_000 });
       if (res.status === 401 && !force) { force = true; continue; }
       if (res.status === 404 || res.status === 400) throw new PtError('NOT_FOUND', '첨부 파일을 찾을 수 없습니다.');
-      if (!res.ok) throw new PtError('INTERNAL', `첨부 내려받기 실패(${res.status})`);
-      const buf = new Uint8Array(await res.arrayBuffer());
-      (await import('./usage')).egress.add(buf.length);
-      return buf;
+      if (res.status < 200 || res.status >= 300) throw new PtError('INTERNAL', `첨부 내려받기 실패(${res.status})`);
+      return res.body;
     }
   }
 

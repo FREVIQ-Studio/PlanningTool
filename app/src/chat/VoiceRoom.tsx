@@ -1,13 +1,14 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
 // 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·팝아웃 한다.
-import { useState } from 'react';
-import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Volume2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
 import { Button, Dialog, IconButton } from '../components/ui/index';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, type ChatData } from './store';
 import { useVoice, voiceClient, type VoiceClient, type VoiceState } from './voice';
 import { useVoicePrefs } from '../voice/prefs';
+import { latencyLevel, latencyText } from './calls';
 import { comboLabel } from '../voice/ptt';
 import { UserVolumeBadge, useUserVolumeMenu } from '../voice/UserVolumeMenu';
 import { ScreenShareView } from '../voice/ScreenShareView';
@@ -126,6 +127,25 @@ export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data:
   </ul>;
 }
 
+/** 연결 상태 아이콘(0.7.2): 글자 대신 신호 아이콘. 마우스를 올리면 상태와 지연 시간이 보인다 */
+function VoiceSignal({ voice, v }: { voice: VoiceClient; v: VoiceState }) {
+  const [ms, setMs] = useState<number | null>(null);
+  const connected = v.phase === 'connected';
+  useEffect(() => {
+    if (!connected) { setMs(null); return; }
+    let gone = false;
+    const read = () => { void voice.latency().then((x) => { if (!gone) setMs(x); }).catch(() => {}); };
+    read();
+    const t = setInterval(read, 5000);
+    return () => { gone = true; clearInterval(t); };
+  }, [connected, voice]);
+  const level = connected ? (ms === null ? 'good' : latencyLevel(ms)) : v.phase === 'error' ? 'poor' : 'unknown';
+  const text = connected ? `${PHASE_TEXT.connected} · ${latencyText(ms)}` : PHASE_TEXT[v.phase];
+  return <span className={`chat-voice-signal chat-voice-signal-${level}${connected ? '' : ' chat-voice-signal-wait'}`} role="img" aria-label={text} title={text}>
+    <Signal size={15} />
+  </span>;
+}
+
 /** 패널 아래 음성 막대: 들어가 있는 동안만 */
 export function VoiceBar({ ctl, data }: { ctl: ChatController; data: ChatData }) {
   const voice = voiceClient(ctl);
@@ -134,8 +154,8 @@ export function VoiceBar({ ctl, data }: { ctl: ChatController; data: ChatData })
   const c = data.channels[v.channelId];
   const name = c ? channelTitle(c, data.users, data.me?.id) : '음성 채널';
   return <div className="chat-voicebar" role="region" aria-label="음성 연결">
+    <VoiceSignal voice={voice} v={v} />
     <div className="chat-voicebar-info">
-      <strong>{PHASE_TEXT[v.phase]}</strong>
       <span title={v.error ?? name}>{v.phase === 'error' ? v.error : name}</span>
     </div>
     {v.phase !== 'error' && <>

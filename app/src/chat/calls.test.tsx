@@ -195,7 +195,7 @@ describe('call window card', () => {
     expect(screen.queryByRole('button', { name: '화면 공유' })).toBeNull();
     for (const n of ['마이크 켜기', '헤드셋 끄기', 'Folio 열기', '나가기', '접기']) fireEvent.click(screen.getByRole('button', { name: n }));
     expect(sent.map((a) => a.type)).toEqual(['mute', 'deafen', 'open', 'hangup', 'collapse']);
-    fireEvent.click(screen.getByRole('button', { name: '설정' }));
+    fireEvent.click(screen.getByRole('button', { name: '빠른 설정' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Folio 창이 앞에 있으면 숨기기' }));
     expect(sent.at(-1)).toEqual({ type: 'hideWhenFocused' });
     rerender(<CallCard view={{ ...view, screen: { available: true, on: false } }} send={(a) => sent.push(a)} />);

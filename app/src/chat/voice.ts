@@ -64,6 +64,8 @@ export interface RoomLike {
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
   setTalk?(open: boolean): void;
   setScreenShare?(on: boolean): Promise<void>;
+  /** 연결 지연(왕복, ms). 잴 수 없으면 null (0.7.2, 통화 창·음성 막대의 신호 아이콘) */
+  latency?(): Promise<number | null>;
   on(handlers: {
     speaking(ids: string[]): void;
     reconnecting(): void;
@@ -278,6 +280,12 @@ export class VoiceClient {
     if (r?.setScreenShare) await r.setScreenShare(false).catch(() => {});
   }
 
+  /** 연결 지연(왕복, ms). 연결 전이거나 잴 수 없으면 null */
+  async latency(): Promise<number | null> {
+    if (this.state.phase !== 'connected') return null;
+    return (await this.room?.latency?.().catch(() => null)) ?? null;
+  }
+
   async toggleScreenShare(): Promise<void> {
     if (this.state.screenSharing) await this.stopScreenShare();
     else await this.startScreenShare();
@@ -417,6 +425,21 @@ async function liveKitRoom(): Promise<RoomLike> {
         throw e;
       }
       emitScreens();
+    },
+    latency: async () => {
+      // 미디어 연결의 왕복 시간(ICE 후보 쌍). 마이크 트랙이 없으면 받는 소리 트랙으로 잰다
+      const tracks: { getRTCStatsReport(): Promise<RTCStatsReport | undefined> }[] = [];
+      if (micTrack) tracks.push(micTrack);
+      for (const p of room.remoteParticipants.values()) for (const pub of p.audioTrackPublications.values()) if (pub.track) tracks.push(pub.track);
+      for (const t of tracks.slice(0, 3)) {
+        const rep = await t.getRTCStatsReport().catch(() => undefined);
+        let best: number | null = null;
+        rep?.forEach((st: { type?: string; state?: string; currentRoundTripTime?: number; nominated?: boolean }) => {
+          if (st.type === 'candidate-pair' && st.state === 'succeeded' && typeof st.currentRoundTripTime === 'number' && (st.nominated || best === null)) best = st.currentRoundTripTime * 1000;
+        });
+        if (best !== null) return best;
+      }
+      return null;
     },
     on: (x) => {
       h = x;

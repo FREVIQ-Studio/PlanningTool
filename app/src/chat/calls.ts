@@ -215,7 +215,32 @@ export interface CallPerson {
   name: string;
   me: boolean;
   speaking: boolean;
+  /** 내 PC에서 이 사람 음량 %(0~200, 0.7.2) */
+  volume?: number;
+  /** 내 PC에서 이 사람을 음소거함(0.7.2) */
+  userMuted?: boolean;
+  /** 화면을 공유하는 중(0.7.2) */
+  sharing?: boolean;
 }
+
+/** 통화 창의 화면 공유 미리보기 하나(0.7.2). 영상은 본 창이 call://frame으로 그림을 보낸다 */
+export interface CallScreen {
+  id: string;
+  name: string;
+  local: boolean;
+}
+
+/** 통화 창 빠른 설정(0.7.2): voice/prefs의 일부와 장치 목록 */
+export interface CallAudio {
+  inputVolume: number;
+  outputVolume: number;
+  inputDeviceId: string;
+  outputDeviceId: string;
+  inputs: { deviceId: string; label: string }[];
+  outputs: { deviceId: string; label: string }[];
+}
+
+export const NO_AUDIO: CallAudio = { inputVolume: 100, outputVolume: 100, inputDeviceId: '', outputDeviceId: '', inputs: [], outputs: [] };
 
 export interface CallWindowView {
   /** none: 숨김, incoming: 수신 창, float: 플로팅 막대 */
@@ -239,6 +264,10 @@ export interface CallWindowView {
   /** 그룹 통화 수신: 함께 받는 사람 수 */
   groupSize: number;
   openPath: string | null;
+  /** 0.7.2: 화면 공유 미리보기, 빠른 설정, 연결 지연(ms) */
+  screens: CallScreen[];
+  audio: CallAudio;
+  latencyMs: number | null;
 }
 
 export interface ViewInput {
@@ -256,6 +285,10 @@ export interface ViewInput {
   prefs: FloatPrefs;
   /** 본 창이 앞에 있는가 */
   mainFocused: boolean;
+  /** 0.7.2: 음량·장치(없으면 기본값), 사람별 음량, 연결 지연 */
+  audio?: CallAudio;
+  userVolume?(userId: string): { volume: number; muted: boolean };
+  latencyMs?: number | null;
 }
 
 export interface FloatPrefs {
@@ -270,6 +303,7 @@ const PHASE: Record<VoiceState['phase'], string> = {
 export const hiddenView = (prefs: FloatPrefs): CallWindowView => ({
   mode: 'none', kind: 'room', channelId: null, title: '', status: '', since: null, people: [], muted: false, deafened: false,
   screen: { available: false, on: false }, busy: false, collapsed: prefs.collapsed, hideWhenFocused: prefs.hideWhenFocused, groupSize: 0, openPath: null,
+  screens: [], audio: NO_AUDIO, latencyMs: null,
 });
 
 export function callWindowView(i: ViewInput): CallWindowView {
@@ -315,7 +349,17 @@ export function callWindowView(i: ViewInput): CallWindowView {
     title: i.channelName(ch),
     status,
     since,
-    people: ordered.map((u) => ({ id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u) })),
+    people: ordered.map((u) => {
+      const uv = u === i.me ? undefined : i.userVolume?.(u);
+      return {
+        id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u),
+        ...(uv ? { volume: uv.volume, userMuted: uv.muted } : {}),
+        sharing: v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u),
+      };
+    }),
+    screens: v.channelId === ch ? (v.screens ?? []).map((x) => ({ id: x.id, name: name(x.identity), local: x.local })) : [],
+    audio: i.audio ?? NO_AUDIO,
+    latencyMs: v.phase === 'connected' ? i.latencyMs ?? null : null,
     muted: v.muted,
     deafened: v.deafened,
     screen: { available: i.screenFn && !!anyScreen.canScreenShare, on: !!anyScreen.screenSharing },
@@ -344,14 +388,49 @@ export function saveFloatPrefs(p: FloatPrefs): void {
 // ── 통화 창 ↔ 본 창 이벤트 ──────────────────────────
 export const CALL_STATE_EVENT = 'call://state';
 export const CALL_ACTION_EVENT = 'call://action';
+/** 화면 공유 그림(0.7.2): 본 창이 영상을 JPEG로 줄여 보낸다 */
+export const CALL_FRAME_EVENT = 'call://frame';
+export interface CallFrame { id: string; url: string; big: boolean }
+/** 빠른 설정에서 바꿀 수 있는 값 */
+export type AudioPatch = Partial<Pick<CallAudio, 'inputVolume' | 'outputVolume' | 'inputDeviceId' | 'outputDeviceId'>>;
 export type CallAction =
   | { type: 'hello' }
   | { type: 'answer' | 'decline'; channelId: number }
-  | { type: 'hangup' | 'mute' | 'deafen' | 'screen' | 'open' | 'collapse' | 'hideWhenFocused' };
+  | { type: 'hangup' | 'mute' | 'deafen' | 'screen' | 'open' | 'collapse' | 'hideWhenFocused' | 'settings' }
+  /** 크게 볼 화면(null이면 크게 보기를 끔). 본 창이 그 화면만 자주·크게 그린다 */
+  | { type: 'watch'; id: string | null }
+  | { type: 'popout'; id: string }
+  | { type: 'audio'; patch: AudioPatch }
+  | { type: 'userVolume'; userId: string; volume?: number; muted?: boolean };
+
+const vol = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 200;
+const dev = (s: unknown) => typeof s === 'string' && s.length <= 256;
+const shortId = (s: unknown) => typeof s === 'string' && s.length > 0 && s.length <= 128;
 
 export function isCallAction(x: unknown): x is CallAction {
   if (!x || typeof x !== 'object') return false;
-  const t = (x as { type?: unknown }).type;
-  if (t === 'answer' || t === 'decline') return Number.isSafeInteger((x as { channelId?: unknown }).channelId);
-  return ['hello', 'hangup', 'mute', 'deafen', 'screen', 'open', 'collapse', 'hideWhenFocused'].includes(t as string);
+  const o = x as Record<string, unknown>;
+  const t = o.type;
+  if (t === 'answer' || t === 'decline') return Number.isSafeInteger(o.channelId);
+  if (t === 'watch') return o.id === null || shortId(o.id);
+  if (t === 'popout') return shortId(o.id);
+  if (t === 'userVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
+  if (t === 'audio') {
+    const p = o.patch as Record<string, unknown> | null;
+    if (!p || typeof p !== 'object') return false;
+    const keys = Object.keys(p);
+    return keys.length > 0 && keys.every((k) => (k === 'inputVolume' || k === 'outputVolume' ? vol(p[k]) : (k === 'inputDeviceId' || k === 'outputDeviceId') && dev(p[k])));
+  }
+  return ['hello', 'hangup', 'mute', 'deafen', 'screen', 'open', 'collapse', 'hideWhenFocused', 'settings'].includes(t as string);
+}
+
+/** 지연 시간 표시(통화 창·음성 막대의 신호 아이콘 풍선) */
+export function latencyText(ms: number | null): string {
+  if (ms === null) return '연결 품질을 재는 중';
+  const q = ms < 80 ? '좋음' : ms < 200 ? '보통' : '나쁨';
+  return `연결 품질 ${q} · 지연 ${Math.round(ms)}ms`;
+}
+export function latencyLevel(ms: number | null): 'good' | 'fair' | 'poor' | 'unknown' {
+  if (ms === null) return 'unknown';
+  return ms < 80 ? 'good' : ms < 200 ? 'fair' : 'poor';
 }

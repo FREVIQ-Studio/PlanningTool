@@ -1,9 +1,18 @@
-// 통화 창 내용(0.7.1). 수신 창과 플로팅 막대(펼침·접힘). 창 테두리가 없으므로 data-tauri-drag-region 자리를 끌어 옮긴다.
-import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, Phone, PhoneOff, Settings2 } from 'lucide-react';
-import type { CallAction, CallPerson, CallWindowView } from '../chat/calls';
+// 통화 창 내용(0.7.1, 0.7.2 고도화). 수신 창과 플로팅 막대(펼침·접힘).
+// 0.7.2
+// - 머리(이름 자리)나 접힌 막대를 두 번 누르면 Folio 본 창의 그 통화·채널로 간다. 끌면 창이 옮겨진다.
+// - 화면 공유 미리보기: 누르거나 두 번 누르면 통화 창 안에서 크게 보고, 팝아웃 단추로 따로 뜬 창에서 본다.
+// - 톱니: 빠른 설정(마이크·스피커 장치와 음량) → "전체 설정"은 Folio 설정의 음성·비디오로 간다.
+// - 마이크·헤드셋 단추를 오른쪽 클릭하거나 길게 누르면 입력·출력 음량 막대가 열린다. 참여자를 오른쪽 클릭하면 그 사람 음량.
+// - 신호 아이콘에 마우스를 올리면 연결 품질(지연 시간)이 보인다.
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  ChevronDown, ChevronUp, ExternalLink, HeadphoneOff, Headphones, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Phone, PhoneOff, Settings2, Signal,
+} from 'lucide-react';
+import { latencyLevel, latencyText, type AudioPatch, type CallAction, type CallPerson, type CallWindowView } from '../chat/calls';
 
 const MAX_PEOPLE = 6;
+const LONG_PRESS_MS = 500;
 
 function initial(name: string): string {
   return [...name.trim()][0] ?? '?';
@@ -40,26 +49,94 @@ function Avatar({ p, size = 28 }: { p: CallPerson; size?: number }) {
     title={`${p.name}${p.me ? ' (나)' : ''}${p.speaking ? ' · 말하는 중' : ''}`} aria-hidden="true">{initial(p.name)}</span>;
 }
 
-function Btn({ label, onClick, on, danger, ok, disabled, children }: {
-  label: string; onClick: () => void; on?: boolean; danger?: boolean; ok?: boolean; disabled?: boolean; children: React.ReactNode;
+function Btn({ label, onClick, on, danger, ok, disabled, children, onContextMenu, onPointerDown, onPointerUp, hint }: {
+  label: string; onClick: () => void; on?: boolean; danger?: boolean; ok?: boolean; disabled?: boolean; children: ReactNode;
+  onContextMenu?: (e: ReactMouseEvent) => void; onPointerDown?: (e: ReactPointerEvent) => void; onPointerUp?: () => void; hint?: string;
 }) {
   const cls = `cw-btn${on ? ' cw-on' : ''}${danger ? ' cw-danger' : ''}${ok ? ' cw-ok' : ''}`;
-  return <button type="button" className={cls} aria-label={label} title={label} aria-pressed={on} disabled={disabled} onClick={onClick}>{children}</button>;
+  return <button type="button" className={cls} aria-label={label} title={hint ? `${label} (${hint})` : label} aria-pressed={on} disabled={disabled}
+    onClick={onClick} onContextMenu={onContextMenu} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerLeave={onPointerUp}>{children}</button>;
 }
 
-export function CallCard({ view, send }: { view: CallWindowView; send: (a: CallAction) => void }) {
-  const [menu, setMenu] = useState(false);
+/** 오른쪽 클릭·길게 누르기로 여는 단추. 길게 눌렀으면 그 뒤 클릭은 무시한다 */
+function useHold(open: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = useRef(false);
+  const stop = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  useEffect(() => stop, []);
+  return {
+    onContextMenu: (e: ReactMouseEvent) => { e.preventDefault(); open(); },
+    onPointerDown: (e: ReactPointerEvent) => {
+      held.current = false;
+      if (e.button !== 0) return;
+      stop();
+      timer.current = setTimeout(() => { held.current = true; open(); }, LONG_PRESS_MS);
+    },
+    onPointerUp: stop,
+    /** 클릭을 처리할지(길게 누른 뒤의 클릭이면 false) */
+    click: () => { const h = held.current; held.current = false; return !h; },
+  };
+}
+
+function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return <label className="cw-slider">
+    <span>{label}</span>
+    <input type="range" min={0} max={200} step={5} value={value} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} />
+    <output>{value}%</output>
+  </label>;
+}
+
+type Panel = null | 'input' | 'output' | 'settings' | { user: string };
+
+/** 끌기: 단추·입력·그림이 아닌 자리에서 왼쪽 버튼을 누르면 창을 옮긴다. 두 번 누르기는 onOpen */
+function dragProps(drag: (() => void) | undefined, onOpen: () => void) {
+  return {
+    onMouseDown: (e: ReactMouseEvent) => {
+      if (e.button !== 0 || e.detail > 1) return;
+      if ((e.target as HTMLElement).closest('button, input, select, label, .cw-shot')) return;
+      drag?.();
+    },
+    onDoubleClick: (e: ReactMouseEvent) => {
+      if ((e.target as HTMLElement).closest('button, input, select, label, .cw-shot')) return;
+      onOpen();
+    },
+  };
+}
+
+export function CallCard({ view, send, frames = {}, drag }: {
+  view: CallWindowView;
+  send: (a: CallAction) => void;
+  /** 화면 공유 그림(화면 id → JPEG data URL) */
+  frames?: Record<string, string>;
+  /** 창 끌기 시작(Tauri startDragging). 시험에서는 없다 */
+  drag?: () => void;
+}) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const [big, setBig] = useState<string | null>(null);
+  const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (JSON.stringify(cur) === JSON.stringify(p) ? null : p));
+  const mic = useHold(() => toggle('input'));
+  const head = useHold(() => toggle('output'));
+  const audio = (patch: AudioPatch) => send({ type: 'audio', patch });
+  const open = () => send({ type: 'open' });
+
+  // 크게 보던 화면이 끝나면 작게
+  const bigGone = big !== null && !view.screens.some((s) => s.id === big);
+  useEffect(() => {
+    if (bigGone) { setBig(null); send({ type: 'watch', id: null }); }
+  }, [bigGone, send]);
+  const watch = (id: string | null) => { setBig(id); send({ type: 'watch', id }); };
+
   if (view.mode === 'incoming' && view.channelId !== null) {
     const ch = view.channelId;
     const caller = view.people[0];
-    return <section className="cw-card cw-incoming" aria-label={`${view.title} 수신 통화`} role="alertdialog" data-tauri-drag-region>
-      <div className="cw-ring-wrap" data-tauri-drag-region>
+    return <section className="cw-card cw-incoming" aria-label={`${view.title} 수신 통화`} role="alertdialog" {...dragProps(drag, open)}>
+      <div className="cw-ring-wrap">
         {caller && <Avatar p={caller} size={48} />}
         <span className="cw-ring-pulse" aria-hidden="true" />
       </div>
-      <div className="cw-incoming-text" data-tauri-drag-region>
-        <strong className="cw-title" data-tauri-drag-region>{view.title}</strong>
-        <span className="cw-status" data-tauri-drag-region>{view.status}{view.groupSize > 2 ? ` · ${view.groupSize}명` : ''}</span>
+      <div className="cw-incoming-text">
+        <strong className="cw-title">{view.title}</strong>
+        <span className="cw-status">{view.status}{view.groupSize > 2 ? ` · ${view.groupSize}명` : ''}</span>
       </div>
       <div className="cw-incoming-actions">
         <Btn label="거절" danger disabled={view.busy} onClick={() => send({ type: 'decline', channelId: ch })}><PhoneOff size={18} /></Btn>
@@ -70,12 +147,15 @@ export function CallCard({ view, send }: { view: CallWindowView; send: (a: CallA
   if (view.mode !== 'float') return null;
 
   const talking = view.people.filter((p) => p.speaking);
+  const level = latencyLevel(view.latencyMs);
+  const signal = <span className={`cw-signal cw-signal-${level}`} title={latencyText(view.latencyMs)} aria-label={latencyText(view.latencyMs)} role="img"><Signal size={13} /></span>;
+
   if (view.collapsed) {
-    return <section className="cw-card cw-pill" aria-label={`${view.title} 통화 막대(접힘)`} data-tauri-drag-region>
+    return <section className="cw-card cw-pill" aria-label={`${view.title} 통화 막대(접힘)`} {...dragProps(drag, open)} title="두 번 누르면 Folio에서 엽니다">
       <span className={`cw-dot${talking.length ? ' cw-dot-live' : ''}`} aria-hidden="true" />
-      <span className="cw-pill-text" data-tauri-drag-region>
-        <strong className="cw-title" data-tauri-drag-region>{view.title}</strong>
-        <span className="cw-status" data-tauri-drag-region>{talking.length ? `${talking.map((p) => p.name).join(', ')} 말하는 중` : view.status}</span>
+      <span className="cw-pill-text">
+        <strong className="cw-title">{view.title}</strong>
+        <span className="cw-status">{talking.length ? `${talking.map((p) => p.name).join(', ')} 말하는 중` : view.status}</span>
       </span>
       <Elapsed since={view.since} />
       <Btn label={view.muted ? '마이크 켜기' : '마이크 끄기'} on={view.muted} onClick={() => send({ type: 'mute' })}>{view.muted ? <MicOff size={15} /> : <Mic size={15} />}</Btn>
@@ -86,31 +166,93 @@ export function CallCard({ view, send }: { view: CallWindowView; send: (a: CallA
 
   const shown = view.people.slice(0, MAX_PEOPLE);
   const more = view.people.length - shown.length;
-  return <section className="cw-card cw-float" aria-label={`${view.title} 통화 막대`}>
-    <header className="cw-head" data-tauri-drag-region>
+  const bigShot = big ? view.screens.find((s) => s.id === big) : undefined;
+  const userPanel = panel && typeof panel === 'object' ? view.people.find((p) => p.id === panel.user) : undefined;
+  const a = view.audio;
+  return <section className={`cw-card cw-float${bigShot ? ' cw-wide' : ''}`} aria-label={`${view.title} 통화 막대`}>
+    <header className="cw-head" {...dragProps(drag, open)} title="두 번 누르면 Folio에서 엽니다">
       <span className={`cw-dot${talking.length ? ' cw-dot-live' : ''}`} aria-hidden="true" />
-      <span className="cw-head-text" data-tauri-drag-region>
-        <strong className="cw-title" data-tauri-drag-region>{view.title}</strong>
-        <span className="cw-status" data-tauri-drag-region>{view.status}{view.since !== null && <> · <Elapsed since={view.since} /></>}</span>
+      <span className="cw-head-text">
+        <strong className="cw-title">{view.title}</strong>
+        <span className="cw-status">{view.status}{view.since !== null && <> · <Elapsed since={view.since} /></>}</span>
       </span>
-      <Btn label="설정" on={menu} onClick={() => setMenu((m) => !m)}><Settings2 size={14} /></Btn>
+      {signal}
+      <Btn label="빠른 설정" on={panel === 'settings'} onClick={() => toggle('settings')}><Settings2 size={14} /></Btn>
       <Btn label="접기" onClick={() => send({ type: 'collapse' })}><ChevronUp size={14} /></Btn>
     </header>
-    {menu && <label className="cw-pref">
-      <input type="checkbox" checked={view.hideWhenFocused} onChange={() => send({ type: 'hideWhenFocused' })} />
-      <span>Folio 창이 앞에 있으면 숨기기</span>
-    </label>}
+
+    {panel === 'settings' && <div className="cw-panel" role="group" aria-label="빠른 설정">
+      <label className="cw-field"><span>마이크</span>
+        <select value={a.inputDeviceId} onChange={(e) => audio({ inputDeviceId: e.target.value })} aria-label="마이크 장치">
+          <option value="">Windows 기본</option>
+          {a.inputs.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+        </select>
+      </label>
+      <Slider label="마이크 음량" value={a.inputVolume} onChange={(v) => audio({ inputVolume: v })} />
+      <label className="cw-field"><span>스피커</span>
+        <select value={a.outputDeviceId} onChange={(e) => audio({ outputDeviceId: e.target.value })} aria-label="스피커 장치">
+          <option value="">Windows 기본</option>
+          {a.outputs.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+        </select>
+      </label>
+      <Slider label="헤드셋 음량" value={a.outputVolume} onChange={(v) => audio({ outputVolume: v })} />
+      <label className="cw-pref">
+        <input type="checkbox" checked={view.hideWhenFocused} onChange={() => send({ type: 'hideWhenFocused' })} />
+        <span>Folio 창이 앞에 있으면 숨기기</span>
+      </label>
+      <button type="button" className="cw-link" onClick={() => send({ type: 'settings' })}>전체 음성·비디오 설정 열기</button>
+    </div>}
+
+    {view.screens.length > 0 && (bigShot
+      ? <figure className="cw-screen-big" aria-label={`${bigShot.name}의 화면(크게)`}>
+        {frames[bigShot.id] ? <img className="cw-shot" src={frames[bigShot.id]} alt={`${bigShot.name}의 화면`} onDoubleClick={() => watch(null)} /> : <div className="cw-shot cw-shot-wait">화면을 불러오는 중…</div>}
+        <figcaption>
+          <span>{bigShot.name}{bigShot.local ? ' (내 화면)' : ''}</span>
+          <Btn label="작게 보기" onClick={() => watch(null)}><Minimize2 size={14} /></Btn>
+          <Btn label="팝아웃" onClick={() => send({ type: 'popout', id: bigShot.id })}><ExternalLink size={14} /></Btn>
+        </figcaption>
+      </figure>
+      : <ul className="cw-screens" aria-label="화면 공유">
+        {view.screens.map((s) => <li key={s.id}>
+          <button type="button" className="cw-thumb" aria-label={`${s.name}의 화면 크게 보기`} onClick={() => watch(s.id)} onDoubleClick={() => watch(s.id)}>
+            {frames[s.id] ? <img className="cw-shot" src={frames[s.id]} alt="" /> : <span className="cw-shot cw-shot-wait" />}
+            <span className="cw-thumb-name">{s.name}{s.local ? ' (나)' : ''}</span>
+            <Maximize2 size={12} className="cw-thumb-zoom" aria-hidden="true" />
+          </button>
+        </li>)}
+      </ul>)}
+
     {shown.length > 0 && <ul className="cw-people" aria-label="참여자">
-      {shown.map((p) => <li key={p.id} className={p.speaking ? 'cw-speaking-row' : ''}>
+      {shown.map((p) => <li key={p.id} className={p.speaking ? 'cw-speaking-row' : ''}
+        onContextMenu={p.me ? undefined : (e) => { e.preventDefault(); toggle({ user: p.id }); }}
+        title={p.me ? undefined : '오른쪽 클릭: 이 사람 음량'}>
         <Avatar p={p} /><span className="cw-name">{p.name}{p.me ? ' (나)' : ''}</span>
+        {p.sharing && <MonitorUp size={12} aria-label="화면 공유 중" className="cw-share-mark" />}
+        {!p.me && p.userMuted && <span className="cw-vol-mark">음소거</span>}
+        {!p.me && !p.userMuted && p.volume !== undefined && p.volume !== 100 && <span className="cw-vol-mark">{p.volume}%</span>}
       </li>)}
       {more > 0 && <li className="cw-more">외 {more}명</li>}
     </ul>}
+
+    {userPanel && <div className="cw-panel" role="group" aria-label={`${userPanel.name} 음량`}>
+      <Slider label={`${userPanel.name} 음량`} value={userPanel.volume ?? 100} onChange={(v) => send({ type: 'userVolume', userId: userPanel.id, volume: v })} />
+      <label className="cw-pref">
+        <input type="checkbox" checked={!!userPanel.userMuted} onChange={(e) => send({ type: 'userVolume', userId: userPanel.id, muted: e.target.checked })} />
+        <span>음소거 (나에게만)</span>
+      </label>
+    </div>}
+    {panel === 'input' && <div className="cw-panel" role="group" aria-label="마이크 음량"><Slider label="마이크 음량" value={a.inputVolume} onChange={(v) => audio({ inputVolume: v })} /></div>}
+    {panel === 'output' && <div className="cw-panel" role="group" aria-label="헤드셋 음량"><Slider label="헤드셋 음량" value={a.outputVolume} onChange={(v) => audio({ outputVolume: v })} /></div>}
+
     <footer className="cw-controls">
-      <Btn label={view.muted ? '마이크 켜기' : '마이크 끄기'} on={view.muted} onClick={() => send({ type: 'mute' })}>{view.muted ? <MicOff size={17} /> : <Mic size={17} />}</Btn>
-      <Btn label={view.deafened ? '헤드셋 켜기' : '헤드셋 끄기'} on={view.deafened} onClick={() => send({ type: 'deafen' })}>{view.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}</Btn>
+      <Btn label={view.muted ? '마이크 켜기' : '마이크 끄기'} on={view.muted} hint="오른쪽 클릭: 음량"
+        onClick={() => { if (mic.click()) send({ type: 'mute' }); }} onContextMenu={mic.onContextMenu} onPointerDown={mic.onPointerDown} onPointerUp={mic.onPointerUp}>
+        {view.muted ? <MicOff size={17} /> : <Mic size={17} />}</Btn>
+      <Btn label={view.deafened ? '헤드셋 켜기' : '헤드셋 끄기'} on={view.deafened} hint="오른쪽 클릭: 음량"
+        onClick={() => { if (head.click()) send({ type: 'deafen' }); }} onContextMenu={head.onContextMenu} onPointerDown={head.onPointerDown} onPointerUp={head.onPointerUp}>
+        {view.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}</Btn>
       {view.screen.available && <Btn label={view.screen.on ? '화면 공유 멈추기' : '화면 공유'} on={view.screen.on} onClick={() => send({ type: 'screen' })}><MonitorUp size={17} /></Btn>}
-      <Btn label="Folio 열기" onClick={() => send({ type: 'open' })}><ExternalLink size={17} /></Btn>
+      <Btn label="Folio 열기" onClick={open}><ExternalLink size={17} /></Btn>
       <Btn label={view.kind === 'call' ? '통화 끊기' : '나가기'} danger onClick={() => send({ type: 'hangup' })}><PhoneOff size={17} /></Btn>
     </footer>
   </section>;

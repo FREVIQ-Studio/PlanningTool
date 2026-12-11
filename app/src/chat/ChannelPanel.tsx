@@ -196,9 +196,10 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       {dms.map((c) => <Item key={c.id} c={c} title={title(c)} online={dmOnline(c)} onMenu={openMenu} dnd={dnd('dms')} />)}
     </section>
     <VoiceBar ctl={ctl} data={data} />
-    <div className={`chat-conn chat-conn-${data.status.state}`} role="status" title={data.status.detail ?? ''}>
+    {/* 잘 붙어 있을 때(연결됨)는 보이지 않는다(0.7.2). 연결 중·끊김·오류만 알린다 */}
+    {data.status.state !== 'live' && <div className={`chat-conn chat-conn-${data.status.state}`} role="status" title={data.status.detail ?? ''}>
       <span className="chat-conn-dot" />{statusText(data.status)}
-    </div>
+    </div>}
     {dialog === 'browse' && <BrowseDialog ctl={ctl} onClose={() => setDialog(null)} onCreate={canCreate ? () => setDialog('create') : undefined} />}
     {dialog === 'create' && <CreateChannelDialog ctl={ctl} data={data} onClose={() => setDialog(null)} />}
     {dialog === 'dm' && <DmDialog ctl={ctl} data={data} onClose={() => setDialog(null)} />}

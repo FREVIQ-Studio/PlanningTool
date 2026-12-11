@@ -26,6 +26,16 @@ export const FolioConfigSchema = z.object({
     password_min: z.number().int().min(6).max(72).default(8),
     magiclink_ttl_s: z.number().int().min(60).max(3600).default(600),
   }).default({} as never),
+  /** 첨부 저장 폴더(예: C:\FolioServer\data\storage). 버킷별 하위 폴더, .tmp(올리는 중), .quarantine(행 없는 파일) */
+  storage_dir: z.string().min(1),
+  functions: z.object({
+    /** 메신저 티켓 서명(기존 Ed25519 개인 키 파일을 그대로 쓴다). 없으면 messenger-ticket은 500 */
+    messenger_ticket: z.object({
+      private_key_file: z.string().min(1),
+      kid: z.string().regex(/^[A-Za-z0-9._-]{1,32}$/),
+      aud: z.string().min(1),
+    }).nullable().default(null),
+  }).default({ messenger_ticket: null }),
   /** 허용 Origin(앱 WebView, 개발 서버) */
   cors_origins: z.array(z.string()).default(['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost', 'http://localhost:1420']),
   log_dir: z.string().nullable().default(null),
@@ -35,6 +45,8 @@ export type FolioConfig = z.infer<typeof FolioConfigSchema>;
 export interface FolioSecrets {
   jwtSecret: Uint8Array;
   dbUrl: string;
+  /** 메신저 티켓 개인 키(설정했을 때만) */
+  ticketPrivateKey?: string;
 }
 
 export function readSecrets(cfg: FolioConfig, base = process.cwd()): FolioSecrets {
@@ -42,7 +54,14 @@ export function readSecrets(cfg: FolioConfig, base = process.cwd()): FolioSecret
   const jwt = readFileSync(at(cfg.jwt_secret_file), 'utf8').trim();
   if (jwt.length < 32) throw new Error('JWT 비밀이 너무 짧습니다(32자 이상).');
   const dbUrl = readFileSync(at(cfg.db_url_file), 'utf8').trim();
-  return { jwtSecret: new TextEncoder().encode(jwt), dbUrl };
+  const tk = cfg.functions.messenger_ticket;
+  const ticketPrivateKey = tk ? readFileSync(at(tk.private_key_file), 'utf8').trim() : undefined;
+  return { jwtSecret: new TextEncoder().encode(jwt), dbUrl, ticketPrivateKey };
+}
+
+/** 설정 파일 기준 상대 경로를 절대 경로로 */
+export function resolveFrom(base: string, p: string): string {
+  return isAbsolute(p) ? p : resolve(base, p);
 }
 
 export function loadFolioConfig(path: string): { cfg: FolioConfig; base: string } {

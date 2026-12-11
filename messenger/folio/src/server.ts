@@ -4,11 +4,15 @@ import { Db } from './db/pool';
 import { AuthService } from './auth/service';
 import { authRoutes, type AuthRouteOptions } from './auth/routes';
 import { nullLog, startHttp, type LogSink } from './http/server';
+import { Store } from './storage/store';
+import { storageRoutes } from './storage/routes';
+import { functionRoutes } from './functions/routes';
 
 export interface FolioServer {
   port: number;
   db: Db;
   auth: AuthService;
+  store: Store;
   close(): Promise<void>;
 }
 
@@ -26,15 +30,20 @@ export async function startFolioServer(cfg: FolioConfig, secrets: FolioSecrets, 
     magiclinkTtlS: cfg.auth.magiclink_ttl_s,
   });
   const ar = authRoutes(auth, opts.limits);
+  const store = new Store(db, cfg.storage_dir, log);
+  const tk = cfg.functions.messenger_ticket;
+  const fn = functionRoutes(db, auth, { ticket: tk && secrets.ticketPrivateKey ? { privateKey: secrets.ticketPrivateKey, kid: tk.kid, aud: tk.aud } : null, log });
   let http;
   try {
+    await store.init();
+    await store.reconcile();
     http = await startHttp({
       host: cfg.listen.host,
       port: cfg.listen.port,
       anonKey: cfg.anon_key,
       postgrestUrl: cfg.postgrest_url,
       corsOrigins: cfg.cors_origins,
-      routes: { '/auth/v1': ar.handler },
+      routes: { '/auth/v1': ar.handler, '/storage/v1': storageRoutes(store, auth), '/functions/v1': fn },
       log,
     });
   } catch (e) {
@@ -46,13 +55,20 @@ export async function startFolioServer(cfg: FolioConfig, secrets: FolioSecrets, 
     auth.sweep().catch((e: unknown) => log.warn('auth sweep failed', { err: e instanceof Error ? e.message : String(e) }));
   }, 10 * 60_000);
   timer.unref();
+  // 첨부 맞추기: 시작 때와 하루 한 번
+  const daily = setInterval(() => {
+    store.reconcile().catch((e: unknown) => log.warn('storage reconcile failed', { err: e instanceof Error ? e.message : String(e) }));
+  }, 24 * 3600_000);
+  daily.unref();
   log.info('folio server listening', { port: http.port });
   return {
     port: http.port,
     db,
     auth,
+    store,
     async close() {
       clearInterval(timer);
+      clearInterval(daily);
       await http.close();
       await db.close();
     },

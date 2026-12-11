@@ -58,6 +58,11 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 | `restore --config <p> --date <d> --target <빈 폴더> --caddy-data <p> --passphrase-stdin` | `{ok, files, caddy_files}` | 복구. target에 데이터 폴더 구조로 풀고, 해시 대조, `integrity_check`+FTS 검사, `sessions`·`used_tickets` 비우기, `instance_epoch` 새로. 사설 CA는 caddy-data의 `pki\authorities\local\`에 되돌리고, CA를 되돌렸으면 `certificates\local\`(지금 CA가 낸 서버 인증서)을 지운다 |
 | `verify-release --zip <p> --sig <p>` | `{ok}` | 업데이트 서명 검증(minisign 공개 키는 실행 파일 안) |
 | `rollback-info --config <p> --snapshot <db 사본>` | `{ok, messages_since, schema_changed}` | 되돌리기 전 잃을 메시지 수 |
+| `folio-serve --config <folio.json> --exit-with-parent` | (서비스) | Folio 서버(docs/design/folio-server-design.md). 설명은 `messenger/folio/src/ops/cli.ts` |
+| `folio-check-config --config <folio.json>` | `{ok, ticket}` | 설정·비밀 파일·저장 폴더·DB 접속 확인 |
+| `folio-db-passwords --admin-url-file <f> --secrets-dir <d>` | `{ok, roles, created}` | 로그인 역할 4개(postgres, authenticator, folio_server, folio_backup) 비밀번호를 없으면 만들고 정한다. `<d>\<역할>.url`에 접속 주소 |
+| `folio-db-migrate --admin-url-file <f> --owner-url-file <f> --bootstrap <sql> --migrations <dir>` | `{ok, applied, skipped, created}` | DB 만들기 → 부트스트랩(슈퍼유저) → 마이그레이션(postgres) |
+| `folio-restore-db --admin-url-file <f> --pg-bin <d> --dump <p> --bootstrap <sql>` | `{ok, restored, previous, profiles}` | `restore`가 푼 `<target>\folio\folio.dump`로 새 DB를 만들어 바꿔 넣는다. 이전 DB는 `folio_before_<시각>`으로 남는다 |
 
 스크립트와 서버가 주고받는 파일:
 
@@ -94,6 +99,7 @@ Windows PowerShell 5.1에서 돈다(가짜 실행 파일을 `Add-Type`으로 컴
 ```
 
 - 백업은 `cloud_dir\FolioMessenger\`에 쓴다(설계 12.5의 폴더 구조).
+- `folio`(선택): `{pg_bin, backup_db_url_file, storage_dir, config_dir}`. 있으면 백업에 Folio DB(`folio\<stamp>.dump.age`, pg_dump -Fc), 첨부(`files\` 공용 저장소), 설정 폴더(`folio\<stamp>.config.json.age`)를 함께 담는다. `restore`는 `<target>\folio\`에 `folio.dump`, `storage\`, `config\`를 푼다.
 - 서버가 모르는 키는 무시한다(서버 설정 검사는 zod 비엄격). 키를 지우거나 뜻을 바꿀 때는 `schema`를 올린다.
 - `listen`, `aud`, `ticket_public_keys`, `workspace_name`, `limits.files_total_bytes`는 messenger-server 브랜치의 설정 형식이다. 스크립트가 `internal_port`·`ticket`·`workspace`·`limits.storage_max_gb`에서 **설정을 쓸 때마다 다시 만든다**(`Set-FmServerKeys`). 손으로 고치지 않는다.
 - 파일 한 개 상한(25MB)은 서버가 정한다. 설정에 두지 않는다.

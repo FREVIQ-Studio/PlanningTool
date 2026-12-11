@@ -8,10 +8,14 @@ import type { Duplex } from 'node:stream';
 import pg from 'pg';
 import { acceptKey, WsConn } from '../../../server/src/realtime/wsframe';
 import { AuthError, type AuthService } from '../auth/service';
-import type { LogSink } from '../http/server';
+import { clientIp, type LogSink } from '../http/server';
 
 export const RT_LIMITS = {
   maxConnections: 500,
+  /** 한 주소(Caddy가 쓴 X-Forwarded-For)에서 동시에. 공개 키만으로 연결을 채워 팀을 막지 못하게 한다 */
+  maxPerIp: 50,
+  /** 이 안에 로그인한 채널에 들어오지 않으면 닫는다 */
+  joinDeadlineMs: 30_000,
   maxChannelsPerConn: 10,
   maxMessageBytes: 64 * 1024,
   /** 클라이언트 heartbeat는 25초마다. 이만큼 아무것도 안 오면 닫는다 */
@@ -37,6 +41,9 @@ interface Channel {
   joinRef: string | null;
   bindingId: number;
   exp: number;
+  /** 마지막으로 받은 토큰: 점검마다 세션이 살아 있는지 다시 본다(로그아웃·차단·비밀번호 변경) */
+  token: string;
+  checking?: boolean;
 }
 
 interface Conn {
@@ -44,6 +51,10 @@ interface Conn {
   vsn: Vsn;
   channels: Map<string, Channel>;
   lastSeen: number;
+  ip: string;
+  opened: number;
+  /** 한 번이라도 토큰으로 채널에 들어왔는가 */
+  joined: boolean;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -132,13 +143,16 @@ export class RealtimeHub {
       socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
       return;
     }
-    if (this.stopped || this.conns.size >= RT_LIMITS.maxConnections) {
+    const ip = clientIp(req);
+    let fromIp = 0;
+    for (const c of this.conns) if (c.ip === ip) fromIp++;
+    if (this.stopped || this.conns.size >= RT_LIMITS.maxConnections || fromIp >= RT_LIMITS.maxPerIp) {
       socket.end('HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
       return;
     }
     const vsn: Vsn = url.searchParams.get('vsn') === '1.0.0' ? '1.0.0' : '2.0.0';
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: ${acceptKey(key)}\r\n\r\n`);
-    const conn: Conn = { ws: null as unknown as WsConn, vsn, channels: new Map(), lastSeen: Date.now() };
+    const conn: Conn = { ws: null as unknown as WsConn, vsn, channels: new Map(), lastSeen: Date.now(), ip, opened: Date.now(), joined: false };
     conn.ws = new WsConn(socket, {
       onText: (t) => {
         conn.lastSeen = Date.now();
@@ -219,6 +233,7 @@ export class RealtimeHub {
         const exp = await this.checkToken(m.payload.access_token);
         if (exp === null) return this.drop(conn, ch, 'Invalid token');
         ch.exp = exp;
+        ch.token = String(m.payload.access_token);
         return;
       }
       default:
@@ -243,8 +258,9 @@ export class RealtimeHub {
     if (!conn.channels.has(m.topic) && conn.channels.size >= RT_LIMITS.maxChannelsPerConn) {
       return this.reply(conn, m, 'error', { reason: 'Too many channels' });
     }
-    const ch: Channel = { topic: m.topic, joinRef: m.join_ref, bindingId: this.nextBinding++, exp };
+    const ch: Channel = { topic: m.topic, joinRef: m.join_ref, bindingId: this.nextBinding++, exp, token: String(m.payload.access_token) };
     conn.channels.set(m.topic, ch);
+    conn.joined = true;
     // 클라이언트는 받은 바인딩을 자기 것과 그대로 비교한다(filter가 없으면 없게, ''이면 ''로)
     const echo: Record<string, unknown> = { id: ch.bindingId, event: 'INSERT', schema: 'public', table: 'change_log' };
     if ('filter' in only) echo.filter = only.filter;
@@ -264,7 +280,22 @@ export class RealtimeHub {
         conn.ws.close(1000, 'idle');
         continue;
       }
-      for (const ch of [...conn.channels.values()]) if (ch.exp * 1000 <= now) this.drop(conn, ch, 'Token has expired');
+      if (!conn.joined && now - conn.opened > RT_LIMITS.joinDeadlineMs) {
+        conn.ws.close(1008, 'join timeout');
+        continue;
+      }
+      for (const ch of [...conn.channels.values()]) {
+        if (ch.exp * 1000 <= now) {
+          this.drop(conn, ch, 'Token has expired');
+          continue;
+        }
+        if (ch.checking) continue;
+        ch.checking = true;
+        this.checkToken(ch.token)
+          .then((exp) => { if (exp === null && conn.channels.get(ch.topic) === ch) this.drop(conn, ch, 'Session ended'); })
+          .catch((e: unknown) => this.log.warn('realtime.session_check_failed', { err: e instanceof Error ? e.message : String(e) }))
+          .finally(() => { ch.checking = false; });
+      }
     }
   }
 

@@ -199,6 +199,13 @@ pub enum Body {
     Bytes { data: Vec<u8>, content_type: String },
 }
 
+/// 중계 요청 본문: 없음, 다 읽은 것, 흘려 보내는 것(큰 올리기)
+pub enum RelayBody {
+    Empty,
+    Bytes(Vec<u8>),
+    Stream(reqwest::Body),
+}
+
 pub struct Prepared {
     pub method: Method,
     pub path_and_query: String,
@@ -401,6 +408,57 @@ impl Transport {
             return Ok(Value::Object(Map::new()));
         }
         serde_json::from_slice(&bytes).map_err(|_| ChatError::new("network", "메신저 서버 응답을 읽지 못했습니다."))
+    }
+
+    /// 중계(relay.rs)가 넘기는 일반 HTTP 요청. 연결은 reqwest 풀에서 다시 쓴다(요청마다 TLS를 새로 맺지 않는다).
+    /// 본문을 다 가진 요청은 닿지 않으면 다음 주소로 넘기고, 흘려 보내는 본문은 지금 먼저 쓰는 주소로만 보낸다
+    pub async fn forward(
+        &self,
+        method: reqwest::Method,
+        path_and_query: &str,
+        headers: &[(String, String)],
+        body: RelayBody,
+        timeout: Duration,
+    ) -> Result<reqwest::Response, ChatError> {
+        let build = |base: &Base, body: Option<reqwest::Body>| {
+            let url = format!("{}{}", base.url.as_str().trim_end_matches('/'), path_and_query);
+            let mut rb = base.client.request(method.clone(), url).timeout(timeout);
+            if let Some(h) = &base.host {
+                rb = rb.header("host", h);
+            }
+            for (k, v) in headers {
+                rb = rb.header(k.as_str(), v.as_str());
+            }
+            match body {
+                Some(b) => rb.body(b),
+                None => rb,
+            }
+        };
+        let bytes = match body {
+            RelayBody::Stream(b) => {
+                let idx = self.base_order().first().copied().unwrap_or(0);
+                let base = self.bases.get(idx).ok_or_else(|| ChatError::new("config", "메신저 서버 주소가 없습니다."))?;
+                return build(base, Some(b)).send().await.map_err(|e| net_error(&e));
+            }
+            RelayBody::Bytes(v) => Some(v),
+            RelayBody::Empty => None,
+        };
+        let mut last = ChatError::new("config", "메신저 서버 주소가 없습니다.");
+        for idx in self.base_order() {
+            match build(&self.bases[idx], bytes.clone().map(reqwest::Body::from)).send().await {
+                Ok(r) => {
+                    self.mark_good(idx);
+                    return Ok(r);
+                }
+                Err(e) => {
+                    last = net_error(&e);
+                    if !(e.is_connect() || e.is_timeout() || last.kind == "tls") {
+                        return Err(last);
+                    }
+                }
+            }
+        }
+        Err(last)
     }
 
     /// WebSocket: (번호, 붙을 주소 host:port, 요청 주소). 요청 주소는 늘 첫 주소라 TLS 이름과 Host가 첫 주소 것이다

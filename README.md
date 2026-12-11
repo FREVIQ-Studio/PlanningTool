@@ -161,6 +161,15 @@ npm run build
 1. `.env*` 비밀 키 검사 → 2. 앱 빌드 → 3. Tauri 릴리스 빌드 → 4. **설치 파일·번들 비밀 키 검사**.
 결과: `src-tauri\target\release\bundle\nsis\Folio_<버전>_x64-setup.exe` (사용자 단위 설치, 관리자 권한 불필요).
 
+#### 백엔드 빌드 스위치 (Folio 서버)
+
+기본은 cloud(Supabase)다. `VITE_APP_BACKEND=server`로 빌드하면 서버 PC의 Folio 서버에 붙는다(`docs/design/folio-server-design.md` 4.6).
+
+- 필요한 값: `VITE_APP_SERVER_ENDPOINT`(서버의 `endpoint.json` 내용, 한 줄 JSON), `VITE_SUPABASE_PUBLISHABLE_KEY`(Folio 서버 공개 키). 모두 공개 값이다. 없거나 틀리면 `npm run build`가 멈춘다.
+- 앱 화면의 Supabase 호출은 Rust 로컬 중계(127.0.0.1)를 거쳐 고정 CA로 서버에 간다. CSP에 원격 출처를 넣지 않는다.
+- 세션 저장 키와 오프라인 저장 범위가 cloud와 따로라서, 서버 모드 첫 실행에는 모두 다시 로그인한다.
+- 이 PC에 기억한 메신저 연결 정보(설정에서 가져온 `endpoint.json`)가 있으면 빌드 값보다 그것을 쓴다.
+
 ### 배포 및 캔버스 활성화
 
 1. `package.json`·`package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`·`Cargo.lock`, `app/src/lib/native.ts`의 앱 버전을 맞춘 뒤 `npm run build`로 설치 파일을 만든다.

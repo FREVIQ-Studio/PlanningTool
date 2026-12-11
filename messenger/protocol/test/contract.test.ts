@@ -10,7 +10,7 @@ const message = (over: Partial<P.Message> = {}): P.Message => ({
   id: 101, channel_id: 12, seq: 7, thread_root_id: null, user_id: U1, kind: 'user',
   body: `@[김기획](${U2}) DOC-12@v3 확인 부탁드려요`, client_msg_id: U2, via: { route: 'app', agent: null },
   is_ai: false, created_at: TS, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null,
-  mentions: [{ kind: 'user', target: U2 }], files: [], reactions: [], ...over,
+  mentions: [{ kind: 'user', target: U2 }], files: [], reactions: [], title: null, ...over,
 });
 
 describe('route table', () => {
@@ -54,7 +54,7 @@ describe('http schemas', () => {
     expect(P.InboxQuery.parse({ include_dm: 'true' })).toMatchObject({ include_dm: true, include_ai: false });
   });
   it('message send', () => {
-    expect(P.MessageSendRequest.parse({ body: 'hi' })).toEqual({ body: 'hi', thread_root_id: null, file_ids: [] });
+    expect(P.MessageSendRequest.parse({ body: 'hi' })).toEqual({ body: 'hi', thread_root_id: null, file_ids: [], title: null });
     expect(() => P.MessageSendRequest.parse({ body: '   ' })).toThrow();
     expect(() => P.MessageSendRequest.parse({ body: 'x'.repeat(8001) })).toThrow();
     expect(P.MessageResponse.parse({ message: message(), duplicate: true }).duplicate).toBe(true);

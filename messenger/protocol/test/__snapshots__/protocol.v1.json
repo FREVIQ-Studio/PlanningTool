@@ -39,6 +39,10 @@
     "file_not_attachable",
     "channel_archived",
     "dm_target_invalid",
+    "channel_is_voice",
+    "post_title_required",
+    "post_title_too_long",
+    "title_not_allowed",
     "session_missing",
     "session_expired",
     "session_revoked",
@@ -150,6 +154,7 @@
     "messageBodyMax": 8000,
     "channelNameMax": 80,
     "channelTopicMax": 250,
+    "postTitleMax": 100,
     "channelsMax": 500,
     "reactionsPerMessageMax": 50,
     "emojiMax": 64,
@@ -1479,6 +1484,23 @@
                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   }
                 },
+                "mode": {
+                  "default": "chat",
+                  "type": "string",
+                  "enum": [
+                    "chat",
+                    "forum",
+                    "voice"
+                  ]
+                },
+                "voice_user_ids": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
                 "me": {
                   "anyOf": [
                     {
@@ -1556,6 +1578,8 @@
                 "last_seq",
                 "member_count",
                 "dm_user_ids",
+                "mode",
+                "voice_user_ids",
                 "me"
               ],
               "additionalProperties": false
@@ -1840,6 +1864,23 @@
                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                   }
                 },
+                "mode": {
+                  "default": "chat",
+                  "type": "string",
+                  "enum": [
+                    "chat",
+                    "forum",
+                    "voice"
+                  ]
+                },
+                "voice_user_ids": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
                 "me": {
                   "anyOf": [
                     {
@@ -1917,6 +1958,8 @@
                 "last_seq",
                 "member_count",
                 "dm_user_ids",
+                "mode",
+                "voice_user_ids",
                 "me"
               ],
               "additionalProperties": false
@@ -1976,6 +2019,15 @@
               "type": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
+          },
+          "mode": {
+            "default": "chat",
+            "type": "string",
+            "enum": [
+              "chat",
+              "forum",
+              "voice"
+            ]
           }
         },
         "required": [
@@ -2061,6 +2113,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -2138,6 +2207,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -2267,6 +2338,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -2344,6 +2432,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -2467,6 +2557,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -2544,6 +2651,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -2677,6 +2786,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -2754,6 +2880,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -2877,6 +3005,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -2954,6 +3099,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -3077,6 +3224,23 @@
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                 }
               },
+              "mode": {
+                "default": "chat",
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "forum",
+                  "voice"
+                ]
+              },
+              "voice_user_ids": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
               "me": {
                 "anyOf": [
                   {
@@ -3154,6 +3318,8 @@
               "last_seq",
               "member_count",
               "dm_user_ids",
+              "mode",
+              "voice_user_ids",
               "me"
             ],
             "additionalProperties": false
@@ -3963,6 +4129,13 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "title": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -3983,7 +4156,8 @@
                 "last_reply_at",
                 "mentions",
                 "files",
-                "reactions"
+                "reactions",
+                "title"
               ],
               "additionalProperties": false
             }
@@ -4057,6 +4231,19 @@
               "type": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
             }
+          },
+          "title": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4372,6 +4559,13 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "title": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -4392,7 +4586,8 @@
               "last_reply_at",
               "mentions",
               "files",
-              "reactions"
+              "reactions",
+              "title"
             ],
             "additionalProperties": false
           },
@@ -4746,6 +4941,13 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "title": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -4766,7 +4968,8 @@
               "last_reply_at",
               "mentions",
               "files",
-              "reactions"
+              "reactions",
+              "title"
             ],
             "additionalProperties": false
           }
@@ -4810,6 +5013,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 8000
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         },
         "required": [
@@ -5125,6 +5333,13 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "title": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -5145,7 +5360,8 @@
               "last_reply_at",
               "mentions",
               "files",
-              "reactions"
+              "reactions",
+              "title"
             ],
             "additionalProperties": false
           },
@@ -5597,6 +5813,13 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "title": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -5617,7 +5840,8 @@
               "last_reply_at",
               "mentions",
               "files",
-              "reactions"
+              "reactions",
+              "title"
             ],
             "additionalProperties": false
           },
@@ -5928,6 +6152,13 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "title": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -5948,7 +6179,8 @@
                 "last_reply_at",
                 "mentions",
                 "files",
-                "reactions"
+                "reactions",
+                "title"
               ],
               "additionalProperties": false
             }
@@ -6701,6 +6933,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "title": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -6721,7 +6960,8 @@
                     "last_reply_at",
                     "mentions",
                     "files",
-                    "reactions"
+                    "reactions",
+                    "title"
                   ],
                   "additionalProperties": false
                 },
@@ -7313,6 +7553,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "title": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -7333,7 +7580,8 @@
                     "last_reply_at",
                     "mentions",
                     "files",
-                    "reactions"
+                    "reactions",
+                    "title"
                   ],
                   "additionalProperties": false
                 },
@@ -8636,6 +8884,13 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "title": {
+                          "default": null,
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -8656,7 +8911,8 @@
                         "last_reply_at",
                         "mentions",
                         "files",
-                        "reactions"
+                        "reactions",
+                        "title"
                       ],
                       "additionalProperties": false
                     }
@@ -9013,6 +9269,13 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "title": {
+                          "default": null,
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -9033,7 +9296,8 @@
                         "last_reply_at",
                         "mentions",
                         "files",
-                        "reactions"
+                        "reactions",
+                        "title"
                       ],
                       "additionalProperties": false
                     }
@@ -9421,6 +9685,23 @@
                             "type": "string",
                             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                           }
+                        },
+                        "mode": {
+                          "default": "chat",
+                          "type": "string",
+                          "enum": [
+                            "chat",
+                            "forum",
+                            "voice"
+                          ]
+                        },
+                        "voice_user_ids": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          }
                         }
                       },
                       "required": [
@@ -9434,7 +9715,9 @@
                         "is_default",
                         "last_seq",
                         "member_count",
-                        "dm_user_ids"
+                        "dm_user_ids",
+                        "mode",
+                        "voice_user_ids"
                       ],
                       "additionalProperties": false
                     }
@@ -10050,6 +10333,23 @@
                             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
                           }
                         },
+                        "mode": {
+                          "default": "chat",
+                          "type": "string",
+                          "enum": [
+                            "chat",
+                            "forum",
+                            "voice"
+                          ]
+                        },
+                        "voice_user_ids": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          }
+                        },
                         "me": {
                           "anyOf": [
                             {
@@ -10127,6 +10427,8 @@
                         "last_seq",
                         "member_count",
                         "dm_user_ids",
+                        "mode",
+                        "voice_user_ids",
                         "me"
                       ],
                       "additionalProperties": false

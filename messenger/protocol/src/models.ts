@@ -7,6 +7,8 @@ export const LIMITS = {
   messageBodyMax: 8000,
   channelNameMax: 80,
   channelTopicMax: 250,
+  /** 포스트형 채널 글 제목 */
+  postTitleMax: 100,
   channelsMax: 500,
   reactionsPerMessageMax: 50,
   emojiMax: 64,
@@ -49,6 +51,9 @@ export type User = z.infer<typeof User>;
 // ── 채널 ─────────────────────────────────────────
 export const ChannelKind = z.enum(['public', 'private', 'dm', 'group_dm']);
 export type ChannelKind = z.infer<typeof ChannelKind>;
+/** 채널 종류: 일반 채팅형, 포스트형(포럼), 음성. kind(공개 범위)와 따로 간다. DM은 늘 chat */
+export const ChannelMode = z.enum(['chat', 'forum', 'voice']);
+export type ChannelMode = z.infer<typeof ChannelMode>;
 export const NotifyLevel = z.enum(['all', 'mentions', 'none']);
 export type NotifyLevel = z.infer<typeof NotifyLevel>;
 export const MemberRole = z.enum(['owner', 'member']);
@@ -76,6 +81,10 @@ export const Channel = z.object({
   member_count: z.number().int().nonnegative(),
   /** dm·group_dm의 구성원 ID(정렬). 그 밖에는 빈 배열 */
   dm_user_ids: z.array(UserId),
+  /** 0.7.0에 더함. 옛 서버 응답에는 없으므로 기본값 chat */
+  mode: ChannelMode.default('chat'),
+  /** 음성 채널에 지금 들어와 있는 사람(정렬). 그 밖에는 빈 배열 */
+  voice_user_ids: z.array(UserId).default([]),
 });
 export type Channel = z.infer<typeof Channel>;
 
@@ -169,6 +178,8 @@ export const Message = z.object({
   mentions: z.array(Mention),
   files: z.array(FileMeta),
   reactions: z.array(ReactionSummary),
+  /** 포스트형 채널의 글(최상위 메시지) 제목. 그 밖에는 null. 0.7.0에 더함 */
+  title: z.string().nullable().default(null),
 });
 export type Message = z.infer<typeof Message>;
 

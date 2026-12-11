@@ -229,4 +229,14 @@ create table audit_log (
 create virtual table message_fts using fts5(tokens, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 0');
 `,
   },
+  {
+    version: 2,
+    name: 'channel_modes',
+    // 채널 종류(chat·forum·voice)와 포스트형 글 제목 (selfhost-voice-design 5장).
+    // 종류는 만들 때 정하고 바꾸지 않는다. DM은 늘 chat
+    sql: `
+alter table channels add column mode text not null default 'chat' check (mode in ('chat','forum','voice'));
+alter table messages add column title text;
+`,
+  },
 ];

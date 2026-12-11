@@ -42,6 +42,7 @@ export interface ChannelRow {
   last_seq: number;
   dm_key: string | null;
   is_default: number;
+  mode: Channel['mode'];
 }
 
 export interface MemberRow {
@@ -69,6 +70,8 @@ export function channelView(db: Db, c: ChannelRow): Channel {
     last_seq: c.last_seq,
     member_count: count,
     dm_user_ids: c.dm_key ? c.dm_key.split(',') : [],
+    mode: c.mode,
+    voice_user_ids: [],
   };
 }
 
@@ -124,6 +127,7 @@ export interface MessageRow {
   reply_count: number;
   last_reply_at: number | null;
   last_reply_id: number | null;
+  title: string | null;
 }
 
 export interface FileRow {
@@ -209,6 +213,7 @@ export function messageViews(db: Db, rows: MessageRow[]): Message[] {
       reactions: deleted
         ? []
         : [...(rm.get(r.id) ?? new Map<string, string[]>()).entries()].map(([emoji, users]) => ({ emoji, count: users.length, user_ids: users })),
+      title: deleted ? null : r.title,
     };
   });
 }

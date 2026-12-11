@@ -19,6 +19,8 @@ export interface Pending {
   threadRootId: number | null;
   body: string;
   files: FileMeta[];
+  /** 포스트형 채널의 새 글 제목 */
+  title?: string | null;
   createdAt: string;
   state: 'sending' | 'failed';
   error?: string;

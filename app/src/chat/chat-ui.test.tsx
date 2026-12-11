@@ -47,8 +47,8 @@ describe('ChannelPanel', () => {
       me: { id: ME, display_name: '나', role: 'editor', status: 'active', job: null, is_ai: false, delegate_id: null, deleted: false },
       users: [{ id: BOB, display_name: '밥', role: 'viewer', status: 'active', job: null, is_ai: false, delegate_id: null, deleted: false }],
       channels: [
-        { ...base, id: 1, kind: 'public', name: '일반', dm_user_ids: [], me: { ...me, unread_count: 4, mention_count: 2 } },
-        { ...base, id: 2, kind: 'dm', name: null, dm_user_ids: [ME, BOB], me: { ...me, unread_count: 3, mention_count: 0 } },
+        { ...base, id: 1, kind: 'public', name: '일반', dm_user_ids: [], mode: 'chat', voice_user_ids: [], me: { ...me, unread_count: 4, mention_count: 2 } },
+        { ...base, id: 2, kind: 'dm', name: null, dm_user_ids: [ME, BOB], mode: 'chat', voice_user_ids: [], me: { ...me, unread_count: 3, mention_count: 0 } },
       ],
       prefs: { enabled: true, dm: true, mention: true, thread_reply: true },
       online_user_ids: [BOB],

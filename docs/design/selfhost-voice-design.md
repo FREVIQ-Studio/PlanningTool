@@ -118,7 +118,7 @@
 - **Origin·Host 확인**: `Host`가 `127.0.0.1:<포트>`가 아니면 거부한다(DNS 재바인딩). `Origin`이 있으면 앱 자신(`http://tauri.localhost`, 개발 중 `http://localhost:1420`)이어야 한다.
 - **보낼 곳은 고정**: 빌드·설정에 있는 서버 연결 정보(메신저 `Endpoint`: 공인 주소 + 내부 주소 + 루트 CA)와 허용 경로 접두어(`/rtc`, 0.8.0에서 `/rest/v1`, `/auth/v1`, `/storage/v1`, `/realtime/v1`, `/functions/v1`)만 보낸다. 화면이 호스트를 정하지 못한다.
 - **요청 하나씩**: 일반 HTTP 요청은 `Connection: close`로 바꿔 보내 한 연결에 한 요청만 지나가게 한다(뒤따르는 요청이 검사를 건너뛰지 않게). WebSocket 업그레이드는 101 뒤 양방향 복사.
-- **머리글**: `Host`를 서버 주소로 바꾸고, 세션 비밀을 경로에서 뺀다. `Origin`은 지우고 보낸다(서버 쪽 Origin 규칙과 무관하게). 응답의 CORS 머리글은 서버(Kong)가 주는 그대로 둔다. [확인] `supabase-js` 요청이 `http://tauri.localhost` → `http://127.0.0.1:<포트>`로 교차 출처가 되므로 Kong의 CORS 응답(OPTIONS 포함)이 맞는지 리허설에서 본다.
+- **머리글**: `Host`를 서버 주소로 바꾸고, 세션 비밀을 경로에서 뺀다. `Origin`은 그대로 보낸다(검사를 통과한 앱 자신의 출처뿐이다. LiveKit·Kong이 출처를 볼 때 앱 출처를 기준으로 한다). 응답의 CORS 머리글은 서버(Kong)가 주는 그대로 둔다. [확인] `supabase-js` 요청이 `http://tauri.localhost` → `http://127.0.0.1:<포트>`로 교차 출처가 되므로 Kong의 CORS 응답(OPTIONS 포함)이 맞는지 리허설에서 본다.
 - **TLS**: 루트 CA만 믿고 표준 검증(체인·기간·IP 이름). 내부 주소로 붙어도 인증서는 공인 IP 이름으로 검증한다. 검증을 끄지 않는다.
 - **CSP**: `connect-src`에 `http://127.0.0.1:* ws://127.0.0.1:*`를 더한다(0.7.0). 0.8.0에서 클라우드 주소를 뺀다. 첨부·이미지는 지금도 `supabase.storage.download`로 받아 blob으로 보이므로 `img-src`를 넓히지 않는다.
 - **`pt` CLI**: Node에서 직접 서버 PC로 붙는다. `fetch`에 고정 CA를 쓰는 디스패처를 주고 내부 주소 우회는 `pt chat`과 같은 코드를 쓴다.
@@ -170,13 +170,13 @@
 | WS `voice.state` | `{ ch, d: { channel_id, user_ids[] } }`. 공개 채널은 모두, 그 밖에는 구성원에게 |
 | 채널 보기 | `voice_user_ids` |
 
-메신저 설정(`config.json`): `voice: { livekit_url: "http://127.0.0.1:7880", api_key, api_secret_file }`. API 비밀은 메신저 서비스 계정과 LiveKit 서비스 계정만 읽는 파일에 둔다.
+메신저 설정(`config.json`): `voice: { livekit_url: "http://127.0.0.1:7880", api_key, api_secret_file }`. API 비밀은 두 파일에 같은 값으로 둔다: `config\livekit-secret`(메신저 서비스만 읽음), `config\livekit.yaml`의 `keys`(LiveKit 서비스만 읽음). [확인] LiveKit의 `key_file`은 Windows에서 쓸 수 없다(파일 권한 비트 검사가 Windows 파일에서 늘 실패: 1.14.0으로 확인). 그래서 `livekit.yaml` 자체를 비밀 파일로 다룬다.
 
 ### 4.5 기존 운영과 맞추기
 
 - **Caddy·사설 CA**: 새 사이트를 만들지 않는다. 8443 사이트에 `/rtc*` 경로를 더하고 `/v1/voice/webhook`을 막는다. CA·인증서·`default_sni`는 그대로다. 앱의 연결 정보(`app_meta.messenger_endpoint`)도 그대로 쓴다.
-- **설치**: `install.bat`에 LiveKit 단계를 더한다(실행 파일 받기·해시 확인, `livekit.yaml` 생성, API 키·비밀 생성, WinSW 서비스 `FolioLiveKit`, 방화벽 규칙 7881·7882). `messenger.bat status`에 LiveKit 상태를 더한다.
-- **백업**: LiveKit은 저장하는 데이터가 없다. 설정 파일과 API 비밀만 기존 매일 백업의 "설정" 묶음에 넣는다.
+- **설치** [완료]: 배포물 `bin\livekit-server.exe`가 있으면 `install.bat`이 음성까지 설치한다(`New-ReleaseLayout.ps1 -LivekitExe`). 비밀은 없을 때만 만들고, `livekit.yaml`을 쓰고, WinSW 서비스 `FolioLiveKit`(가상 계정, 자동(지연)), 방화벽 규칙 `FolioLiveKit-In-TCP`(7881)·`FolioLiveKit-In-UDP`(7882, 프로그램 기준)를 만든다. 시작 순서는 메신저 → LiveKit → Caddy → 백업. `status`·`verify`·`update`·`config`·`uninstall`이 음성 서비스를 함께 다룬다. 실제 LiveKit 1.14.0과 Caddy 2.11.9로 생성 설정을 띄워 `/rtc`(WebSocket 포함)가 LiveKit에, 웹훅 경로가 404로 가는 것을 확인했다.
+- **백업**: LiveKit은 저장하는 데이터가 없다. 비밀도 백업하지 않는다(백업 서비스는 읽지 못한다). 복구·새 PC에서는 `install.bat`이 새 비밀을 만들고, 지나간 입장 토큰만 무효가 된다(10분).
 
 ---
 

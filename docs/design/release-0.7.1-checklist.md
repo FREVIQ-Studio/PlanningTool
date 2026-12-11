@@ -24,14 +24,14 @@
 
 ## D. 서버 PC 업데이트 (오너, 중단 1~3분, 채팅만)
 
-- [ ] `messenger.bat backup` 성공 확인 → `messenger.bat update`(0.2.0 → 0.3.0) → `status`(서비스 넷 Running, 버전 0.3.0) → `verify`.
-- [ ] 바깥 확인(이 PC): `https://14.37.84.73:8443/v1/meta`가 0.3.0.
+- [x] (오너, 2026-12-11) `messenger.bat backup` 성공 확인 → `messenger.bat update`(0.2.0 → 0.3.0) → `status`(서비스 넷 Running, 버전 0.3.0) → `verify`.
+- [x] 바깥 확인(이 PC): `https://14.37.84.73:8443/v1/meta`가 0.3.0, `/rtc/validate` 401(LiveKit), TCP 7881 열림.
 
 ## E. 앱 릴리스 (서버 0.3.0 확인 뒤)
 
-- [ ] **서버를 먼저 올린다.** 0.7.1 앱이 옛 서버(0.2.0)를 만나면 채팅·음성 채널은 되지만, 통화·화면 공유·초대가 "서버 업데이트 필요"로 보이고 채널 순서는 이 PC에만 저장된다. '고른 사람만' 초대로 만든 공개 채널은 아무도 초대되지 않는다.
-- [ ] `npm run release:build -- --notes "…"`(서명, CSP 주입) → `node scripts/release-latest-json.mjs --notes …` → GitHub 릴리스 `v0.7.1`(latest).
-- [ ] `app_meta.latest_app_version` = 0.7.1. `min_app_version`은 그대로(0.6.0).
+- [x] **서버를 먼저 올린다.** 0.7.1 앱이 옛 서버(0.2.0)를 만나면 채팅·음성 채널은 되지만, 통화·화면 공유·초대가 "서버 업데이트 필요"로 보이고 채널 순서는 이 PC에만 저장된다. '고른 사람만' 초대로 만든 공개 채널은 아무도 초대되지 않는다.
+- [x] `npm run release:build -- --notes "…"`(서명, CSP 주입) → `node scripts/release-latest-json.mjs --notes …` → GitHub 릴리스 `v0.7.1`(latest).
+- [x] `app_meta.latest_app_version` = 0.7.1. `min_app_version`은 그대로(0.6.0).
 
 ## F. 동작 확인 (오너, 설치본)
 

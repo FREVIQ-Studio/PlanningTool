@@ -47,12 +47,14 @@ export interface ComposerProps {
   submitLabel?: string;
   autoFocus?: boolean;
   compact?: boolean;
+  /** 0.6.2 메신저: 한글 조합 중 Enter도 확정 뒤 보낸다(MentionInput imeEnterSends) */
+  imeEnterSends?: boolean;
 }
 
 export function Composer(props: ComposerProps) {
   const {
     value, onChange, onSubmit, members, picked, onPick, label, placeholder, maxLength = 4000, pending = false,
-    onAttach, attachAccept, attachBusy = false, drop, extra, header, onCancel, submitLabel, autoFocus, compact, onAttachClick, canSendEmpty,
+    onAttach, attachAccept, attachBusy = false, drop, extra, header, onCancel, submitLabel, autoFocus, compact, onAttachClick, canSendEmpty, imeEnterSends,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -145,7 +147,7 @@ export function Composer(props: ComposerProps) {
       {fmt('코드', <Code size={15} />, () => wrap('`'))}
     </div>}
     <MentionInput label={label} rows={1} maxLength={maxLength} value={value} onChange={onChange} members={members}
-      picked={picked} onPick={onPick} onSubmit={() => { if (canSend) onSubmit(); }} enterSends placeholder={placeholder} />
+      picked={picked} onPick={onPick} onSubmit={() => { if (canSend) onSubmit(); }} enterSends imeEnterSends={imeEnterSends} placeholder={placeholder} />
     <div className="v055-toolbar">
       <div className="v055-tools">
         {(onAttach || onAttachClick) && <>

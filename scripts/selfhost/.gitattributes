@@ -1,0 +1,2 @@
+# 서버(WSL/Linux)에서 bash로 실행한다. Windows 체크아웃에서도 LF를 유지한다
+*.sh text eol=lf

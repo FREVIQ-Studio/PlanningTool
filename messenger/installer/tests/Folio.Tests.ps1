@@ -431,3 +431,51 @@ Describe 'Folio 서버: 처음 설치에 PostgreSQL이 없을 때, dry-run' {
         } finally { Remove-FmTestDir $E.Root }
     }
 }
+
+Describe '메신저만 있던 서버에 Folio 더하기 (test 방식, 실제 이전 1단계)' {
+    BeforeAll {
+        . (Join-Path $PSScriptRoot 'TestHelpers.ps1')
+        # 지금 서버 PC와 같은 모양: 메신저 + 음성, Folio 없음
+        $script:E = New-FmTestEnv -Version '0.3.0' -Voice
+        $script:KeyFile = Join-Path $script:E.Root 'ticket.pem'
+        [System.IO.File]::WriteAllText($script:KeyFile, "-----BEGIN PRIVATE KEY-----`nTICKETKEYSTUB0123456789`n-----END PRIVATE KEY-----`n")
+    }
+    AfterAll { Remove-FmTestDir $script:E.Root }
+
+    It 'Folio가 든 배포물로 install.bat을 다시 돌리면 Folio만 더하고 메신저 설정·비밀·데이터·백업 키는 그대로다' {
+        $r = Invoke-FmInstall $script:E -WithPassword
+        Assert-Equal 0 $r.Code $r.Out
+        $root = $script:E.InstallRoot
+        $marker = Join-Path $script:E.Data 'messenger-data-marker.txt'
+        [System.IO.File]::WriteAllText($marker, 'messages')
+        $keep = @('config\config.json', 'caddy\Caddyfile') | ForEach-Object { Join-Path $root $_ }
+        $secretFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'config') -File | Where-Object { $_.Name -ne 'config.json' } | ForEach-Object { $_.FullName })
+        $before = @{}
+        foreach ($f in $secretFiles + @($marker, (Join-Path $script:E.CloudBackup 'recovery-key.age'))) { $before[$f] = Get-FmFileHashHex $f }
+        $s0 = Read-FmFakeState $script:E
+        Assert-Equal 4 @($s0.services.PSObject.Properties).Count '메신저·Caddy·백업·LiveKit'
+
+        # Folio가 든 새 배포물(첫 설치용: pgsql 포함)
+        $rel = Get-FmStubRelease '0.4.0' -Voice -Folio
+        $src = Join-Path $script:E.Root '받은 파일\folio messenger 0.4.0'
+        Copy-Item -LiteralPath $rel.Layout -Destination $src -Recurse
+        $a = Get-Content -LiteralPath $script:E.Answers -Raw -Encoding UTF8 | ConvertFrom-Json
+        $a | Add-Member -NotePropertyName folio_ticket_key_file -NotePropertyValue $script:KeyFile
+        [System.IO.File]::WriteAllText($script:E.Answers, ($a | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+        $r = Invoke-FmChild -Env $script:E -Script (Join-Path $src 'ops\install.ps1') -Arguments @('--source', $src, '--root', $root, '--answers', $script:E.Answers, '--non-interactive')
+        Assert-Equal 0 $r.Code $r.Out
+        Assert-Match $r.Out '== 4b\. Folio 서버'
+        Assert-Match $r.Out '\[통과\] Folio 서버'
+        Assert-NotMatch $r.Out '백업 암호' '다시 돌릴 때는 백업 암호를 묻지 않는다'
+        $s = Read-FmFakeState $script:E
+        Assert-Equal 7 @($s.services.PSObject.Properties).Count '메신저 넷 + Folio 셋'
+        foreach ($n in @('FolioMessenger', 'FolioMessengerCaddy', 'FolioMessengerBackup', 'FolioLiveKit', 'FolioPostgres', 'FolioPostgREST', 'FolioServer')) { Assert-Equal 'Running' $s.services.$n.status $n }
+        Assert-True (Test-Path -LiteralPath (Join-Path $script:E.Data 'folio\pg\PG_VERSION')) 'Folio DB 클러스터'
+        Assert-Match ([System.IO.File]::ReadAllText((Join-Path $root 'caddy\Caddyfile'))) 'handle @folio'
+        foreach ($f in $before.Keys) { Assert-Equal $before[$f] (Get-FmFileHashHex $f) "그대로여야 함: $f" }
+        $cfg = Get-Content -LiteralPath (Join-Path $root 'config\config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        Assert-Equal '203.0.113.10' $cfg.public_ip
+        Assert-Equal 8443 ([int]$cfg.external_port)
+        Assert-Equal '0.4.0' ([string]((Get-Content -LiteralPath (Join-Path $root 'bin\versions.json') -Raw -Encoding UTF8 | ConvertFrom-Json).server_version))
+    }
+}

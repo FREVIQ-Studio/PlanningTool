@@ -148,7 +148,7 @@ describe('채널·DM 오른쪽 클릭 메뉴', () => {
     expect(rightClick('전투')).toBe(false);
     const menu = screen.getByRole('menu', { name: '#전투 메뉴' });
     const labels = [...menu.querySelectorAll(':scope > [role="menuitem"], :scope > .chat-cm-parent > [role="menuitem"]')].map((b) => b.textContent);
-    expect(labels).toEqual(['읽음으로 표시', '채널 알림 끄기', '알림 받기', '즐겨찾기에 추가', '채널 링크 복사', '채널 나가기']);
+    expect(labels).toEqual(['읽음으로 표시', '채널 알림 끄기', '알림 받기', '즐겨찾기에 추가', '채널 링크 복사', '위로 이동', '아래로 이동', '채널 나가기']);
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
   });

@@ -1,5 +1,5 @@
 // DB 행 → 응답 모양(protocol/src/models.ts). 권한 판정은 하지 않는다: 부르는 쪽이 이미 행위자 조건으로 읽은 행만 넘긴다.
-import type { Channel, ChannelView, FileMeta, Message, MyMembership, NotificationPrefs, User } from '@folio/messenger-protocol';
+import type { Channel, ChannelInvite, ChannelView, FileMeta, Message, MyMembership, NotificationPrefs, User } from '@folio/messenger-protocol';
 import type { Db } from '../db/db';
 import { bool, iso, isoOrNull, qs } from '../util/misc';
 import { voiceUserIds } from './voice';
@@ -44,6 +44,7 @@ export interface ChannelRow {
   dm_key: string | null;
   is_default: number;
   mode: Channel['mode'];
+  invite_all: number;
 }
 
 export interface MemberRow {
@@ -105,9 +106,25 @@ export function membershipView(db: Db, c: ChannelRow, m: MemberRow): MyMembershi
   };
 }
 
+export interface InviteRow {
+  channel_id: number;
+  user_id: string;
+  invited_by: string | null;
+  invited_at: number;
+  state: 'pending' | 'declined';
+}
+
+/** 참여 전 초대(구성원이 아닐 때만 부른다). 보관된 채널·공개가 아닌 채널·거절한 초대는 null */
+export function inviteFor(db: Db, c: ChannelRow, userId: string): ChannelInvite | null {
+  if (c.kind !== 'public' || c.archived_at != null || c.is_default) return null;
+  const i = db.get<InviteRow>('select * from channel_invites where channel_id = ? and user_id = ?', c.id, userId);
+  if (i) return i.state === 'pending' ? { invited_by: i.invited_by, invited_at: iso(i.invited_at) } : null;
+  return c.invite_all ? { invited_by: c.created_by, invited_at: iso(c.created_at) } : null;
+}
+
 export function channelViewFor(db: Db, c: ChannelRow, userId: string): ChannelView {
   const m = db.get<MemberRow>('select * from channel_members where channel_id = ? and user_id = ?', c.id, userId);
-  return { ...channelView(db, c), me: m ? membershipView(db, c, m) : null };
+  return { ...channelView(db, c), me: m ? membershipView(db, c, m) : null, invite: m ? null : inviteFor(db, c, userId) };
 }
 
 export interface MessageRow {

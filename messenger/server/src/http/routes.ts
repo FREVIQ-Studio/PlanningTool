@@ -150,6 +150,8 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           prefs: prefsOf(db, c.actor.id),
           server_time: iso(c.ctx.clock.now()),
           online_user_ids: c.ctx.sink.onlineUserIds(),
+          invites: ch.listInvites(c.ctx, c.actor),
+          channel_order: ch.channelOrder(c.ctx, c.actor.id),
         };
       }),
   },
@@ -247,6 +249,25 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
       return { result: { me: ch.setMyPrefs(c.ctx, c.actor, id, B(c)) }, ref: String(id) };
     },
     replay: (c, ref) => ({ me: ch.channelViewById(c.ctx, c.actor, Number(ref)).me }),
+  },
+  channelDecline: {
+    policy: 'channel.visible',
+    kind: 'write',
+    write: (c) => {
+      const id = P<number>(c, 'channel_id');
+      ch.declineInvite(c.ctx, c.actor, id);
+      return { result: { channel_id: id }, ref: String(id) };
+    },
+    replay: (_c, ref) => ({ channel_id: Number(ref) }),
+  },
+  channelOrder: {
+    policy: 'self',
+    kind: 'write',
+    write: (c) => {
+      const ids = ch.setChannelOrder(c.ctx, c.actor, B<{ channel_ids: number[] }>(c).channel_ids);
+      return { result: { channel_ids: ids }, ref: JSON.stringify(ids) };
+    },
+    replay: (_c, ref) => ({ channel_ids: JSON.parse(ref) as number[] }),
   },
   voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
   markRead: {

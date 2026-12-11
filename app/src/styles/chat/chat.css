@@ -214,3 +214,18 @@
 .chat-voicebar-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .chat-voicebar .on { color: var(--danger); }
 .chat-voice-error { color: var(--danger); text-align: center; max-width: 420px; }
+/* 0.8.0: 참여 전 초대된 채널(흐리게, 참여·거절 단추)과 채널 순서 끌어 옮기기 */
+.chat-ch-invited { cursor: default; }
+.chat-ch-invited .chat-ch-icon, .chat-ch-invited .chat-ch-name { opacity: .55; }
+.chat-ch-invited-tag { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.chat-ch-join { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--accent); font-size: 12px; cursor: pointer; }
+.chat-ch-join:hover { background: var(--accent-weak); }
+.chat-ch-decline { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.chat-ch-decline:hover { background: var(--line); color: var(--text); }
+.chat-ch-join:disabled, .chat-ch-decline:disabled { opacity: .5; cursor: default; }
+.chat-ch[draggable="true"] { -webkit-user-drag: element; }
+.chat-ch-dragging { opacity: .4; }
+.chat-ch-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.chat-ch-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.chat-invite-prompt { flex-direction: column; gap: 6px; text-align: center; }
+.chat-invite-actions { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }

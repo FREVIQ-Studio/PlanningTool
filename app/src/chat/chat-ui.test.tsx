@@ -41,7 +41,7 @@ describe('ChatText', () => {
 describe('ChannelPanel', () => {
   it('채널 멘션 수와 DM 안 읽은 수를 배지로, 안 읽은 채널은 굵게', () => {
     const me = { role: 'member' as const, joined_at: TS, last_read_seq: 1, notify_level: 'all' as const, muted: false, starred: false };
-    const base = { topic: '', created_by: ME, created_at: TS, archived_at: null, is_default: false, last_seq: 5, member_count: 2 };
+    const base = { topic: '', created_by: ME, created_at: TS, archived_at: null, is_default: false, last_seq: 5, member_count: 2, invite: null };
     const data = applySync(emptyData(), {
       epoch: 'ep1', sync_event_id: 1,
       me: { id: ME, display_name: '나', role: 'editor', status: 'active', job: null, is_ai: false, delegate_id: null, deleted: false },

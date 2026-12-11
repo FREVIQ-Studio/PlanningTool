@@ -16,7 +16,7 @@ import {
   ChannelId, Epoch, EventId, FileId, MessageId, PageCursor, Seq, SessionId, Timestamp, UserId,
 } from './ids';
 import {
-  ChannelKind, ChannelMember, ChannelMode, ChannelName, ChannelView, ClientKind, Emoji, FileMeta, LIMITS,
+  CallInfo, ChannelKind, ChannelMember, ChannelMode, ChannelName, ChannelView, ClientKind, Emoji, FileMeta, LIMITS,
   Message, MyMembership, NotificationItem, NotificationPrefs, NotifyLevel, SessionInfo, User,
 } from './models';
 
@@ -287,6 +287,8 @@ export const SearchResponse = z.object({ hits: z.array(SearchHit), next_cursor: 
 // ── 파일 (설계 6.5, 11.4) ───────────────────────
 // POST /v1/files: 본문은 파일 바이트 그대로. 헤더 content-type, content-length,
 // x-pt-file-name(encodeURIComponent), x-pt-file-sha256. 파일 ID는 요청 ID에서 만든다(fileIdFromRequestId).
+/** DM 통화(0.7.1). 끝났거나 없으면 call: null */
+export const CallResponse = z.object({ call: CallInfo.nullable() });
 // GET /v1/files/{id}: 바이트. Content-Disposition: attachment, X-Content-Type-Options: nosniff.
 export const FileUploadHeaders = z.object({
   name: z.string().min(1).max(LIMITS.fileNameMax),
@@ -380,6 +382,10 @@ export const ROUTES = {
   channelKick: P('channels.kick', 'DELETE', '/v1/channels/{channel_id}/members/{user_id}', { auth: 'session', write: true, aiCap: 'chat.manage', phase: 2, ...N, params: ChannelKickParams, response: z.object({ channel_id: ChannelId, user_id: UserId, ...Dup }) }),
   channelMyPrefs: P('channels.my_prefs', 'PATCH', '/v1/channels/{channel_id}/me', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, body: MyChannelPrefsRequest, response: MyChannelPrefsResponse }),
   voiceJoin: P('voice.join', 'POST', '/v1/channels/{channel_id}/voice/join', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: VoiceJoinResponse }),
+  callStart: P('calls.start', 'POST', '/v1/channels/{channel_id}/call', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
+  callAnswer: P('calls.answer', 'POST', '/v1/channels/{channel_id}/call/answer', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
+  callDecline: P('calls.decline', 'POST', '/v1/channels/{channel_id}/call/decline', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
+  callEnd: P('calls.end', 'POST', '/v1/channels/{channel_id}/call/end', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
   markRead: P('channels.mark_read', 'POST', '/v1/channels/{channel_id}/read', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, body: MarkReadRequest, response: MarkReadResponse }),
 
   messageList: P('messages.list', 'GET', '/v1/channels/{channel_id}/messages', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, params: ChannelParams, query: MessageListQuery, response: MessageListResponse }),

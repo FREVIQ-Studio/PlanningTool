@@ -95,6 +95,13 @@ const SOUNDS = {
     }
     return o;
   },
+  /** 통화 벨(0.7.1, 알림 소리 선택지에는 없다): 두 음을 빠르게 번갈아 두 번 울린다. 통화 창이 2.5초마다 되풀이한다 */
+  ring() {
+    const o = buf(1.25);
+    const p = [[1, 1, 0.09], [2, 0.3, 0.05], [3, 0.1, 0.03]];
+    for (const burst of [0, 0.55]) for (let k = 0; k < 6; k++) tone(o, burst + k * 0.06, k % 2 ? 1318.5 : 1046.5, p, 0.003);
+    return o;
+  },
 };
 
 export const SOUND_IDS = Object.keys(SOUNDS);

@@ -74,7 +74,22 @@ function setRoom(ctx: AppContext, channelId: number, userIds: Iterable<string>):
   if (next.length) m.set(channelId, next);
   else m.delete(channelId);
   ctx.sink.voiceState?.(channelId, next);
+  for (const w of roomWatchers) w(ctx, channelId, prev, next);
 }
+
+// ── DM 통화(0.7.1, services/calls.ts)가 붙는 자리 ──────────
+type RoomWatcher = (ctx: AppContext, channelId: number, prev: string[], next: string[]) => void;
+const roomWatchers: RoomWatcher[] = [];
+/** 방 참여자가 바뀔 때 부른다(DM 통화가 끝났는지 본다) */
+export function watchVoiceRooms(fn: RoomWatcher): void {
+  roomWatchers.push(fn);
+}
+let dmCallOpen: (ctx: AppContext, channelId: number) => boolean = () => false;
+/** DM·그룹 DM의 음성 입장은 진행 중인 통화가 있을 때만(calls.ts가 정한다) */
+export function setDmCallCheck(fn: (ctx: AppContext, channelId: number) => boolean): void {
+  dmCallOpen = fn;
+}
+const isDm = (kind: string) => kind === 'dm' || kind === 'group_dm';
 
 // ── 입장 토큰 ──────────────────────────────────────
 export interface VoiceJoin {
@@ -94,7 +109,10 @@ function voiceConfig(ctx: AppContext) {
 function checkAccess(ctx: AppContext, actor: Actor, channelId: number) {
   if (actor.isAi) throw E.forbidden('forbidden', 'AI 계정은 음성 채널에 들어갈 수 없습니다.');
   const a = channelFor(ctx.db, actor, channelId);
-  if (a.channel.mode !== 'voice') throw E.invalid('not_voice_channel', '음성 채널이 아닙니다.');
+  if (isDm(a.channel.kind)) {
+    if (!a.member) throw E.forbidden('not_member', '채널에 먼저 참여하세요.');
+    if (!dmCallOpen(ctx, channelId)) throw E.invalid('no_call', '진행 중인 통화가 없습니다.');
+  } else if (a.channel.mode !== 'voice') throw E.invalid('not_voice_channel', '음성 채널이 아닙니다.');
   if (a.channel.archived_at != null) throw E.invalid('channel_archived', '보관된 채널입니다.');
   if (!a.member) throw E.forbidden('not_member', '채널에 먼저 참여하세요.');
   return a;
@@ -167,7 +185,7 @@ function stillAllowed(ctx: AppContext, channelId: number, userId: string): boole
   const row = ctx.db.get<{ ok: number }>(
     `select 1 as ok from channels c join channel_members m on m.channel_id = c.id and m.user_id = ?
        join users u on u.id = m.user_id
-     where c.id = ? and c.mode = 'voice' and c.archived_at is null and u.status = 'active' and u.is_ai = 0 and u.deleted = 0 and u.temp_password = 0`,
+     where c.id = ? and (c.mode = 'voice' or c.kind in ('dm', 'group_dm')) and c.archived_at is null and u.status = 'active' and u.is_ai = 0 and u.deleted = 0 and u.temp_password = 0`,
     userId, channelId,
   );
   return !!row;

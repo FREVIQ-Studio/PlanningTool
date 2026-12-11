@@ -1,5 +1,5 @@
 // 서버 한 개의 공유 상태. 처리기·허브·작업이 이것을 받는다.
-import type { Role } from '@folio/messenger-protocol';
+import type { CallEndReason, CallInfo, Role } from '@folio/messenger-protocol';
 import type { ResolvedConfig } from './config';
 import type { Db } from './db/db';
 import type { Logger } from './util/logger';
@@ -23,6 +23,8 @@ export interface EventSink {
   stats(): { authed: number; unauthed: number };
   /** 음성 채널 참여자가 바뀌었다(일시 이벤트, 채널을 볼 수 있는 사람에게) */
   voiceState?(channelId: number, userIds: string[]): void;
+  /** DM 통화 상태가 바뀌었다(0.7.1, 일시 이벤트, 그 DM 구성원에게). call이 null이면 끝났다 */
+  callState?(channelId: number, call: CallInfo | null, reason: CallEndReason | null): void;
 }
 
 export interface AppContext {

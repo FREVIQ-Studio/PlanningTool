@@ -72,7 +72,7 @@ export function channelView(db: Db, c: ChannelRow): Channel {
     member_count: count,
     dm_user_ids: c.dm_key ? c.dm_key.split(',') : [],
     mode: c.mode,
-    voice_user_ids: c.mode === 'voice' ? voiceUserIds(db, c.id) : [],
+    voice_user_ids: c.mode === 'voice' || c.kind === 'dm' || c.kind === 'group_dm' ? voiceUserIds(db, c.id) : [],
   };
 }
 

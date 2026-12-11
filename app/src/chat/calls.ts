@@ -1,0 +1,357 @@
+// DM 통화와 통화 창 (0.7.1).
+// - 서버 신호(call.state 일시 이벤트, callStart·callAnswer·callDecline·callEnd)로 통화 상태를 알고, 음성 연결은 VoiceClient를 그대로 쓴다.
+// - 통화 창(call.html, 항상 위 별도 창)에 보일 내용을 만든다: 전화가 오면 수신 창, 음성 채널이나 통화에 들어가 있으면 플로팅 막대.
+// - React 밖에 두어 시험할 수 있게 한다. CallHost가 이 상태를 통화 창으로 보내고 통화 창의 버튼을 여기로 돌린다.
+import type { CallEndReason, CallInfo } from './protocol';
+import type { VoiceState } from './voice';
+import { errorReason, errorText, isChatError } from './transport';
+
+export type CallRoute = 'callStart' | 'callAnswer' | 'callDecline' | 'callEnd';
+
+/** VoiceClient에서 쓰는 만큼(화면 공유 함수는 (A)가 더한다. 없으면 버튼을 숨긴다) */
+export interface VoiceLike {
+  get(): VoiceState;
+  subscribe(fn: () => void): () => void;
+  join(channelId: number): Promise<void>;
+  leave(): Promise<void>;
+  toggleMute(): Promise<void>;
+  toggleDeafen(): Promise<void>;
+  startScreenShare?: () => Promise<void>;
+  stopScreenShare?: () => Promise<void>;
+  toggleScreenShare?: () => Promise<void>;
+}
+
+export interface CallDeps {
+  me(): string | undefined;
+  request(route: CallRoute, channelId: number): Promise<{ call: CallInfo | null }>;
+  voice: VoiceLike;
+  /** 화면에 보일 한 줄 알림 */
+  notify?(text: string, tone?: 'info' | 'err'): void;
+  now?(): number;
+}
+
+/** 벨이 울리는 시간(서버와 같다). 접속이 끊겨 끝을 못 받았어도 이 시간이 지나면 벨을 멈춘다 */
+export const RING_MS = 45_000;
+
+export const END_TEXT: Record<CallEndReason, string> = {
+  ended: '통화가 끝났습니다.',
+  declined: '상대가 통화를 거절했습니다.',
+  missed: '상대가 받지 않았습니다.',
+  canceled: '통화가 취소되었습니다.',
+};
+
+export function callErrorText(e: unknown): string {
+  // 옛 메신저 서버에는 통화 경로가 없다(404 not_found)
+  if (isChatError(e) && e.status === 404 && /없는 경로|route|not found/i.test(e.message)) {
+    return '메신저 서버를 업데이트해야 통화를 쓸 수 있습니다.';
+  }
+  const r = errorReason(e);
+  if (r === 'voice_unavailable') return '이 서버에는 음성 기능이 아직 켜져 있지 않습니다.';
+  if (r === 'call_not_found') return '통화가 이미 끝났습니다.';
+  if (r === 'no_one_to_call') return '통화할 상대가 없습니다.';
+  return errorText(e) || '통화를 처리하지 못했습니다.';
+}
+
+export interface CallsState {
+  /** 채널별 진행 중인 통화(서버가 알린 것) */
+  calls: Record<number, CallInfo>;
+  /** 내가 거절했거나 닫은 수신 통화 ID */
+  dismissed: string[];
+  /** 내가 건 통화의 채널(받기 전) */
+  outgoing: number | null;
+  /** 처리 중인 일(버튼 막기) */
+  busy: boolean;
+}
+
+const initial: CallsState = { calls: {}, dismissed: [], outgoing: null, busy: false };
+
+export class CallManager {
+  private state: CallsState = initial;
+  private listeners = new Set<() => void>();
+  private stopVoice: () => void;
+  private lastVoiceChannel: number | null = null;
+
+  constructor(private deps: CallDeps) {
+    this.stopVoice = deps.voice.subscribe(() => this.onVoice());
+    this.lastVoiceChannel = this.activeVoiceChannel();
+  }
+
+  get = (): CallsState => this.state;
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+  private set(patch: Partial<CallsState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const f of this.listeners) f();
+  }
+  /** 화면 알림을 붙인다. 떼는 함수를 돌려준다 */
+  setNotify(fn: CallDeps['notify']): () => void {
+    this.deps.notify = fn;
+    return () => { if (this.deps.notify === fn) this.deps.notify = undefined; };
+  }
+  dispose(): void {
+    this.stopVoice();
+    this.listeners.clear();
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  private activeVoiceChannel(): number | null {
+    const v = this.deps.voice.get();
+    return v.phase === 'idle' || v.phase === 'error' ? null : v.channelId;
+  }
+
+  /** 서버의 call.state 프레임 */
+  onCallState(channelId: number, call: CallInfo | null, reason: CallEndReason | null): void {
+    const calls = { ...this.state.calls };
+    const prev = calls[channelId];
+    if (call) calls[channelId] = call;
+    else delete calls[channelId];
+    const patch: Partial<CallsState> = { calls };
+    if (!call) {
+      const mine = this.state.outgoing === channelId || this.activeVoiceChannel() === channelId;
+      if (this.state.outgoing === channelId) patch.outgoing = null;
+      if (prev) patch.dismissed = this.state.dismissed.filter((d) => d !== prev.id);
+      if (mine && this.activeVoiceChannel() === channelId) void this.deps.voice.leave();
+      if (mine && reason && reason !== 'ended') this.deps.notify?.(END_TEXT[reason]);
+    } else if (call.state === 'active' && this.state.outgoing === channelId) {
+      patch.outgoing = null;
+    }
+    this.set(patch);
+  }
+
+  /** 지금 울리는 통화(내가 받을 차례). 여럿이면 먼저 온 것 */
+  incoming(): CallInfo | null {
+    const me = this.deps.me();
+    if (!me) return null;
+    const inVoice = this.activeVoiceChannel();
+    const now = this.now();
+    const list = Object.values(this.state.calls).filter((c) => {
+      if (c.caller_id === me || !c.invited_ids.includes(me) || c.declined_ids.includes(me)) return false;
+      if (this.state.dismissed.includes(c.id) || inVoice === c.channel_id) return false;
+      // 1:1 통화가 이미 연결됐으면 내 다른 PC가 받은 것이다
+      if (c.state === 'active' && c.invited_ids.length === 1) return false;
+      return now - Date.parse(c.started_at) < RING_MS;
+    });
+    list.sort((a, b) => a.started_at.localeCompare(b.started_at));
+    return list[0] ?? null;
+  }
+
+  private async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    this.set({ busy: true });
+    try {
+      return await fn();
+    } catch (e) {
+      this.deps.notify?.(callErrorText(e), 'err');
+      return undefined;
+    } finally {
+      this.set({ busy: false });
+    }
+  }
+
+  /** 걸기: 신호를 보내고 바로 음성 방에 들어가 기다린다 */
+  async start(channelId: number): Promise<void> {
+    await this.run(async () => {
+      const r = await this.deps.request('callStart', channelId);
+      if (!r.call) return;
+      this.onCallState(channelId, r.call, null);
+      if (r.call.state === 'ringing' && r.call.caller_id === this.deps.me()) this.set({ outgoing: channelId });
+      await this.deps.voice.join(channelId);
+    });
+  }
+
+  async answer(channelId: number): Promise<void> {
+    await this.run(async () => {
+      const call = this.state.calls[channelId];
+      if (call) this.set({ dismissed: [...this.state.dismissed, call.id] });
+      const r = await this.deps.request('callAnswer', channelId);
+      if (r.call) this.onCallState(channelId, r.call, null);
+      await this.deps.voice.join(channelId);
+    });
+  }
+
+  async decline(channelId: number): Promise<void> {
+    const call = this.state.calls[channelId];
+    if (call) this.set({ dismissed: [...this.state.dismissed, call.id] });
+    await this.deps.request('callDecline', channelId).catch(() => {});
+  }
+
+  /** 끊기(통화 창·음성 막대의 나가기). DM 통화면 서버에도 알린다 */
+  async hangup(): Promise<void> {
+    const ch = this.state.outgoing ?? this.activeVoiceChannel();
+    const isCall = ch !== null && !!this.state.calls[ch];
+    if (this.state.outgoing !== null) this.set({ outgoing: null });
+    await this.deps.voice.leave();
+    if (isCall && ch !== null) await this.deps.request('callEnd', ch).catch(() => {});
+  }
+
+  /** 음성 막대 등에서 음성 연결을 끊으면 진행 중인 DM 통화도 끝낸다 */
+  private onVoice(): void {
+    const cur = this.activeVoiceChannel();
+    const was = this.lastVoiceChannel;
+    this.lastVoiceChannel = cur;
+    if (was !== null && cur !== was && this.state.calls[was]) {
+      if (this.state.outgoing === was) this.set({ outgoing: null });
+      void this.deps.request('callEnd', was).catch(() => {});
+    }
+    // 연결 실패: 건 통화를 거둔다
+    const v = this.deps.voice.get();
+    if (v.phase === 'error' && v.channelId !== null && this.state.outgoing === v.channelId) {
+      const ch = v.channelId;
+      this.set({ outgoing: null });
+      void this.deps.request('callEnd', ch).catch(() => {});
+    }
+    for (const f of this.listeners) f();
+  }
+}
+
+// ── 통화 창에 보낼 내용 ─────────────────────────────
+
+export interface CallPerson {
+  id: string;
+  name: string;
+  me: boolean;
+  speaking: boolean;
+}
+
+export interface CallWindowView {
+  /** none: 숨김, incoming: 수신 창, float: 플로팅 막대 */
+  mode: 'none' | 'incoming' | 'float';
+  /** 음성 채널이면 room, DM 통화면 call */
+  kind: 'room' | 'call';
+  channelId: number | null;
+  title: string;
+  /** 연결 중·전화 거는 중·통화 중 같은 한 줄 */
+  status: string;
+  /** 통화 시간을 셀 기준(ms). 없으면 시계를 보이지 않는다 */
+  since: number | null;
+  people: CallPerson[];
+  muted: boolean;
+  deafened: boolean;
+  /** 화면 공유 버튼: (A)의 함수가 있고 서버가 허락할 때만 */
+  screen: { available: boolean; on: boolean };
+  busy: boolean;
+  collapsed: boolean;
+  hideWhenFocused: boolean;
+  /** 그룹 통화 수신: 함께 받는 사람 수 */
+  groupSize: number;
+  openPath: string | null;
+}
+
+export interface ViewInput {
+  calls: CallsState;
+  incoming: CallInfo | null;
+  voice: VoiceState;
+  /** (A)가 화면 공유 함수를 더했는가 */
+  screenFn: boolean;
+  me: string | undefined;
+  names: Record<string, string>;
+  /** 채널 이름(DM이면 상대 이름) */
+  channelName(channelId: number): string;
+  /** 음성 방에 지금 있는 사람(서버가 알린 목록) */
+  voiceUsers(channelId: number): string[];
+  prefs: FloatPrefs;
+  /** 본 창이 앞에 있는가 */
+  mainFocused: boolean;
+}
+
+export interface FloatPrefs {
+  collapsed: boolean;
+  hideWhenFocused: boolean;
+}
+
+const PHASE: Record<VoiceState['phase'], string> = {
+  idle: '', connecting: '연결 중…', connected: '연결됨', reconnecting: '다시 연결하는 중…', error: '연결 실패',
+};
+
+export const hiddenView = (prefs: FloatPrefs): CallWindowView => ({
+  mode: 'none', kind: 'room', channelId: null, title: '', status: '', since: null, people: [], muted: false, deafened: false,
+  screen: { available: false, on: false }, busy: false, collapsed: prefs.collapsed, hideWhenFocused: prefs.hideWhenFocused, groupSize: 0, openPath: null,
+});
+
+export function callWindowView(i: ViewInput): CallWindowView {
+  const base = hiddenView(i.prefs);
+  const name = (u: string) => i.names[u] ?? '알 수 없음';
+  if (i.incoming) {
+    const c = i.incoming;
+    return {
+      ...base,
+      mode: 'incoming',
+      kind: 'call',
+      channelId: c.channel_id,
+      title: c.invited_ids.length > 1 ? i.channelName(c.channel_id) : name(c.caller_id),
+      status: c.invited_ids.length > 1 ? `${name(c.caller_id)}님이 그룹 통화를 겁니다` : '음성 통화가 왔습니다',
+      people: [{ id: c.caller_id, name: name(c.caller_id), me: false, speaking: false }],
+      groupSize: c.invited_ids.length + 1,
+      busy: i.calls.busy,
+      openPath: `/chat/c/${c.channel_id}`,
+    };
+  }
+  const v = i.voice;
+  const ch = v.phase === 'idle' ? i.calls.outgoing : v.channelId;
+  if (ch === null) return base;
+  const call = i.calls.calls[ch] ?? null;
+  const outgoing = i.calls.outgoing === ch && call?.state !== 'active';
+  // 본 창이 앞에 있으면 숨김(설정). 수신 창은 늘 보인다
+  if (i.prefs.hideWhenFocused && i.mainFocused) return base;
+  const here = i.voiceUsers(ch);
+  const ids = [...here];
+  if (i.me && v.channelId === ch && v.phase === 'connected' && !ids.includes(i.me)) ids.unshift(i.me);
+  const ordered = i.me && ids.includes(i.me) ? [i.me, ...ids.filter((u) => u !== i.me)] : ids;
+  const anyScreen = v as VoiceState & { screenSharing?: boolean; canScreenShare?: boolean };
+  let status = v.phase === 'error' ? v.error ?? PHASE.error : PHASE[v.phase];
+  if (call && outgoing) status = '전화 거는 중…';
+  else if (call && v.phase === 'connected') status = '통화 중';
+  else if (!call && v.phase === 'connected') status = '음성 채널';
+  const since = call?.answered_at && v.phase === 'connected' ? Date.parse(call.answered_at) : null;
+  return {
+    ...base,
+    mode: 'float',
+    kind: call ? 'call' : 'room',
+    channelId: ch,
+    title: i.channelName(ch),
+    status,
+    since,
+    people: ordered.map((u) => ({ id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u) })),
+    muted: v.muted,
+    deafened: v.deafened,
+    screen: { available: i.screenFn && !!anyScreen.canScreenShare, on: !!anyScreen.screenSharing },
+    busy: i.calls.busy,
+    openPath: `/chat/c/${ch}`,
+  };
+}
+
+// ── 플로팅 막대 설정(이 PC) ─────────────────────────
+const PREFS_KEY = 'folio.call.float';
+export const DEFAULT_FLOAT: FloatPrefs = { collapsed: false, hideWhenFocused: false };
+
+export function readFloatPrefs(): FloatPrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<FloatPrefs> | null;
+    return { collapsed: raw?.collapsed === true, hideWhenFocused: raw?.hideWhenFocused === true };
+  } catch {
+    return DEFAULT_FLOAT;
+  }
+}
+
+export function saveFloatPrefs(p: FloatPrefs): void {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* 기억하지 못해도 동작 */ }
+}
+
+// ── 통화 창 ↔ 본 창 이벤트 ──────────────────────────
+export const CALL_STATE_EVENT = 'call://state';
+export const CALL_ACTION_EVENT = 'call://action';
+export type CallAction =
+  | { type: 'hello' }
+  | { type: 'answer' | 'decline'; channelId: number }
+  | { type: 'hangup' | 'mute' | 'deafen' | 'screen' | 'open' | 'collapse' | 'hideWhenFocused' };
+
+export function isCallAction(x: unknown): x is CallAction {
+  if (!x || typeof x !== 'object') return false;
+  const t = (x as { type?: unknown }).type;
+  if (t === 'answer' || t === 'decline') return Number.isSafeInteger((x as { channelId?: unknown }).channelId);
+  return ['hello', 'hangup', 'mute', 'deafen', 'screen', 'open', 'collapse', 'hideWhenFocused'].includes(t as string);
+}

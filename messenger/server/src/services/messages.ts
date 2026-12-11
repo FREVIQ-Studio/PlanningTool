@@ -459,3 +459,57 @@ export function inbox(ctx: AppContext, actor: Actor, q: { cursor?: string; limit
   const last = page[page.length - 1];
   return { items, next_cursor: rows.length > q.limit && last ? String(last.id) : null };
 }
+
+/**
+ * 시스템 메시지(DM 통화 기록, 0.7.1). author는 그 일을 한 사람(통화를 건 사람)이고 kind는 system이다.
+ * readBy는 이 메시지까지 읽은 것으로 둔다. notifyIds에는 DM 알림(토스트·알림함)을 보낸다.
+ */
+export function postSystemMessage(ctx: AppContext, channelId: number, authorId: string, body: string, opts: { readBy?: string[]; notifyIds?: string[] } = {}): number | null {
+  const { db } = ctx;
+  return db.tx(() => {
+    const c = db.get<ChannelRow>('select * from channels where id = ?', channelId);
+    if (!c || c.archived_at != null) return null;
+    const now = ctx.clock.now();
+    const seq = c.last_seq + 1;
+    db.run('update channels set last_seq = ? where id = ?', seq, channelId);
+    const text = body.slice(0, LIMITS.messageBodyMax);
+    const id = db.run(
+      `insert into messages (channel_id, seq, thread_root_id, user_id, body, client_msg_id, kind, via_route, via_agent, is_ai, created_at, title)
+       values (?, ?, null, ?, ?, null, 'system', null, null, 0, ?, null)`,
+      channelId, seq, authorId, text, now,
+    ).lastInsertRowid;
+    indexMessage(ctx, id, text);
+    for (const u of new Set([authorId, ...(opts.readBy ?? [])])) {
+      db.run('update channel_members set last_read_seq = max(last_read_seq, ?) where channel_id = ? and user_id = ?', seq, channelId, u);
+    }
+    const row = getRow(ctx, id);
+    emit(ctx, 'message.created', channelId, null, { message: messageView(db, row) });
+    const author = db.get<{ display_name: string }>('select display_name from users where id = ?', authorId);
+    for (const u of new Set(opts.notifyIds ?? [])) {
+      const m = db.get<MemberRow>('select * from channel_members where channel_id = ? and user_id = ?', channelId, u);
+      if (!m || u === authorId) continue;
+      const r = db.run(
+        'insert into notifications (user_id, message_id, kind, channel_id, created_at) values (?, ?, ?, ?, ?) on conflict do nothing',
+        u, id, 'dm', channelId, now,
+      );
+      if (r.changes === 0) continue;
+      const prefs = prefsOf(db, u);
+      if (!prefs.enabled || !prefs.dm || m.notify_level === 'none') continue;
+      const item: NotificationItem = {
+        kind: 'dm',
+        channel_id: channelId,
+        channel_kind: c.kind,
+        channel_name: c.name,
+        message_id: id,
+        thread_root_id: null,
+        author_id: authorId,
+        author_name: author?.display_name ?? '',
+        author_is_ai: false,
+        preview: preview(text, LIMITS.notificationPreviewMax),
+        created_at: iso(now),
+      };
+      emit(ctx, 'notification', channelId, u, { item });
+    }
+    return id;
+  });
+}

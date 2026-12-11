@@ -1,0 +1,84 @@
+/* Folio 통화 창 (0.7.1). 창 배경은 투명하고 카드만 보인다.
+   다른 프로그램 위에 떠 있으므로 바탕과 상관없이 잘 보이게 늘 어두운 유리 모양으로 둔다.
+   창 크기는 .cw-root 크기를 Rust에 알려 맞춘다(바깥 여백 4px은 테두리 빛이 잘리지 않게). */
+html, body.cw-body {
+  margin: 0; background: transparent; overflow: hidden; user-select: none;
+  font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; color: #f1f5f9; font-size: 13px;
+}
+* { box-sizing: border-box; }
+.cw-root { display: inline-block; padding: 4px; }
+
+.cw-card {
+  border-radius: 14px; background: rgba(17, 20, 31, .94);
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+  animation: cw-in .28s cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes cw-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+.cw-title { display: block; font-weight: 700; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-status { display: block; font-size: 11.5px; color: rgba(203, 213, 225, .78); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-time { font-variant-numeric: tabular-nums; color: rgba(203, 213, 225, .9); font-size: 11.5px; }
+
+/* 버튼 */
+.cw-btn {
+  flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 0; padding: 0;
+  color: #e2e8f0; background: rgba(255, 255, 255, .07); cursor: pointer; transition: background-color .15s, color .15s, transform .1s;
+}
+.cw-btn:hover { background: rgba(255, 255, 255, .14); }
+.cw-btn:active { transform: scale(.94); }
+.cw-btn:focus-visible { outline: 2px solid #7dd3c0; outline-offset: 1px; }
+.cw-btn:disabled { opacity: .5; cursor: default; }
+.cw-btn.cw-on { background: rgba(244, 63, 94, .2); color: #fda4af; }
+.cw-btn.cw-danger { background: #e11d48; color: #fff; }
+.cw-btn.cw-danger:hover { background: #f43f5e; }
+.cw-btn.cw-ok { background: #16a34a; color: #fff; }
+.cw-btn.cw-ok:hover { background: #22c55e; }
+
+/* 아바타: 말하는 사람은 초록 테두리 */
+.cw-avatar {
+  flex: none; display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; font-size: 12px; color: #fff;
+  background: hsl(var(--cw-h, 200) 45% 42%); box-shadow: 0 0 0 2px rgba(17, 20, 31, .94);
+  transition: box-shadow .15s;
+}
+.cw-avatar.cw-speaking { box-shadow: 0 0 0 2px rgba(17, 20, 31, .94), 0 0 0 4px #22c55e; }
+
+.cw-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; opacity: .7; }
+.cw-dot-live { opacity: 1; box-shadow: 0 0 0 3px rgba(34, 197, 94, .25); }
+
+/* 수신 창 */
+.cw-incoming { width: 312px; display: flex; align-items: center; gap: 12px; padding: 14px; cursor: default; }
+.cw-ring-wrap { position: relative; flex: none; display: grid; place-items: center; width: 56px; height: 56px; }
+.cw-ring-wrap .cw-avatar { font-size: 18px; position: relative; z-index: 1; }
+.cw-ring-pulse { position: absolute; inset: 4px; border-radius: 50%; border: 2px solid #22c55e; animation: cw-pulse 1.4s ease-out infinite; }
+@keyframes cw-pulse { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+.cw-incoming-text { flex: 1; min-width: 0; }
+.cw-incoming-actions { flex: none; display: flex; gap: 8px; }
+.cw-incoming-actions .cw-btn { width: 40px; height: 40px; border-radius: 50%; }
+
+/* 플로팅 막대(펼침) */
+.cw-float { width: 272px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cw-head { display: flex; align-items: center; gap: 8px; cursor: grab; }
+.cw-head .cw-btn { width: 26px; height: 26px; border-radius: 8px; background: transparent; color: rgba(203, 213, 225, .8); }
+.cw-head .cw-btn:hover, .cw-head .cw-btn.cw-on { background: rgba(255, 255, 255, .1); color: #fff; }
+.cw-head-text { flex: 1; min-width: 0; }
+.cw-pref { display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(226, 232, 240, .9); padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .05); cursor: pointer; }
+.cw-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 196px; overflow: auto; }
+.cw-people li { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 8px; }
+.cw-people li.cw-speaking-row { background: rgba(34, 197, 94, .08); }
+.cw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.cw-more { color: rgba(203, 213, 225, .7); font-size: 12px; padding-left: 40px !important; }
+.cw-controls { display: flex; gap: 6px; justify-content: space-between; }
+.cw-controls .cw-btn { flex: 1; height: 34px; }
+
+/* 플로팅 막대(접힘) */
+.cw-pill { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; width: 300px; cursor: grab; border-radius: 999px; }
+.cw-pill-text { flex: 1; min-width: 0; }
+.cw-pill .cw-title { font-size: 12.5px; }
+.cw-pill .cw-status { font-size: 11px; }
+.cw-pill .cw-btn { width: 28px; height: 28px; border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-card, .cw-ring-pulse { animation: none; }
+}

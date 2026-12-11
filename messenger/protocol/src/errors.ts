@@ -43,6 +43,7 @@ export const ERROR_REASONS = [
   'post_title_required', // 포스트형 채널의 새 글에는 제목이 필요하다
   'post_title_too_long', // 제목 100자 초과
   'title_not_allowed', // 포스트형 채널의 글이 아닌데 제목을 줬다
+  'not_voice_channel', // 음성 입장은 음성 채널에서만
   // 401 인증
   'session_missing',
   'session_expired',
@@ -87,6 +88,7 @@ export const ERROR_REASONS = [
   // 500·503
   'internal',
   'unavailable',
+  'voice_unavailable', // 서버에 음성(LiveKit)이 설정되지 않음
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const ErrorReasonSchema = z.enum(ERROR_REASONS);

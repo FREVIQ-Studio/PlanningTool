@@ -1,6 +1,7 @@
 // 채널·구성원·읽음 (설계 6.2, 6.3, 5.6, 9.1)
 import { LIMITS, type ChannelMode, type ChannelView, type MyChannelPrefsRequest } from '@folio/messenger-protocol';
 import type { z } from 'zod';
+import { kickFromVoice } from './voice';
 import type { Actor, AppContext } from '../context';
 import { authorize, channelFor, readableChannelFor } from '../authz';
 import { E } from '../util/errors';
@@ -158,6 +159,7 @@ export function leaveChannel(ctx: AppContext, actor: Actor, id: number): boolean
   authorize(actor, 'channel.leave', a);
   db.run('delete from channel_members where channel_id = ? and user_id = ?', id, actor.id);
   emit(ctx, 'member.left', id, actor.id, { channel_id: id, user_id: actor.id, reason: 'left' });
+  kickFromVoice(ctx, id, actor.id);
   return true;
 }
 
@@ -194,6 +196,7 @@ export function kick(ctx: AppContext, actor: Actor, id: number, userId: string):
   if (r.changes === 0) return;
   audit(ctx, actor, 'channel.kick', `${id}:${target}`, 'channels.kick');
   emit(ctx, 'member.left', id, target, { channel_id: id, user_id: target, reason: 'kicked' });
+  kickFromVoice(ctx, id, target);
 }
 
 export function setMyPrefs(ctx: AppContext, actor: Actor, id: number, body: z.infer<typeof MyChannelPrefsRequest>) {

@@ -189,6 +189,15 @@ export const MessageSendRequest = z.object({
 export const MessageResponse = z.object({ message: Message, ...Dup });
 
 export const MessageGetResponse = z.object({ message: Message });
+
+/** 음성 채널 입장(0.7.0): LiveKit 입장 토큰. 앱은 로컬 중계의 /rtc로 붙는다 */
+export const VoiceJoinResponse = z.object({
+  token: z.string().min(1).max(8192),
+  /** LiveKit 방 이름(ch-<채널 ID>) */
+  room: z.string().min(1).max(64),
+  /** 토큰 만료(입장에만 쓴다) */
+  expires_at: Timestamp,
+});
 export const MessageEditRequest = z.object({
   body: z.string().min(1).max(LIMITS.messageBodyMax),
   /** 포스트형 채널 글의 제목을 함께 바꿀 때만 */
@@ -370,6 +379,7 @@ export const ROUTES = {
   channelInvite: P('channels.invite', 'POST', '/v1/channels/{channel_id}/members', { auth: 'session', write: true, aiCap: 'chat.manage', phase: 1, ...N, params: ChannelParams, body: ChannelInviteRequest, response: ChannelInviteResponse }),
   channelKick: P('channels.kick', 'DELETE', '/v1/channels/{channel_id}/members/{user_id}', { auth: 'session', write: true, aiCap: 'chat.manage', phase: 2, ...N, params: ChannelKickParams, response: z.object({ channel_id: ChannelId, user_id: UserId, ...Dup }) }),
   channelMyPrefs: P('channels.my_prefs', 'PATCH', '/v1/channels/{channel_id}/me', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, body: MyChannelPrefsRequest, response: MyChannelPrefsResponse }),
+  voiceJoin: P('voice.join', 'POST', '/v1/channels/{channel_id}/voice/join', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: VoiceJoinResponse }),
   markRead: P('channels.mark_read', 'POST', '/v1/channels/{channel_id}/read', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, body: MarkReadRequest, response: MarkReadResponse }),
 
   messageList: P('messages.list', 'GET', '/v1/channels/{channel_id}/messages', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, params: ChannelParams, query: MessageListQuery, response: MessageListResponse }),

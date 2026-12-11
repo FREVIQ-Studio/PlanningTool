@@ -7,12 +7,14 @@ import { nullLog, startHttp, type LogSink } from './http/server';
 import { Store } from './storage/store';
 import { storageRoutes } from './storage/routes';
 import { functionRoutes } from './functions/routes';
+import { RealtimeHub } from './realtime/hub';
 
 export interface FolioServer {
   port: number;
   db: Db;
   auth: AuthService;
   store: Store;
+  realtime: RealtimeHub;
   close(): Promise<void>;
 }
 
@@ -33,10 +35,12 @@ export async function startFolioServer(cfg: FolioConfig, secrets: FolioSecrets, 
   const store = new Store(db, cfg.storage_dir, log);
   const tk = cfg.functions.messenger_ticket;
   const fn = functionRoutes(db, auth, { ticket: tk && secrets.ticketPrivateKey ? { privateKey: secrets.ticketPrivateKey, kid: tk.kid, aud: tk.aud } : null, log });
+  const realtime = new RealtimeHub(secrets.dbUrl, auth, log);
   let http;
   try {
     await store.init();
     await store.reconcile();
+    await realtime.start();
     http = await startHttp({
       host: cfg.listen.host,
       port: cfg.listen.port,
@@ -44,9 +48,11 @@ export async function startFolioServer(cfg: FolioConfig, secrets: FolioSecrets, 
       postgrestUrl: cfg.postgrest_url,
       corsOrigins: cfg.cors_origins,
       routes: { '/auth/v1': ar.handler, '/storage/v1': storageRoutes(store, auth), '/functions/v1': fn },
+      upgrades: { '/realtime/v1/websocket': (req, socket, url) => realtime.upgrade(req, socket, url) },
       log,
     });
   } catch (e) {
+    await realtime.close();
     await db.close();
     throw e;
   }
@@ -66,9 +72,11 @@ export async function startFolioServer(cfg: FolioConfig, secrets: FolioSecrets, 
     db,
     auth,
     store,
+    realtime,
     async close() {
       clearInterval(timer);
       clearInterval(daily);
+      await realtime.close();
       await http.close();
       await db.close();
     },

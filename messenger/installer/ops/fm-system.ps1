@@ -449,12 +449,14 @@ function Get-FmCertIpAddresses($Cert) {
     return $ips
 }
 
-function Test-FmCertChain($Cert, $RootCerts) {
+function Test-FmCertChain($Cert, $RootCerts, $Intermediates = @()) {
     # 고정한 루트로 표준 검증을 한다: 체인, 유효 기간. 신뢰 루트만 등록된 것으로 바꾼다.
+    # Intermediates: 서버가 TLS로 보낸 중간 인증서(Caddy 사설 CA는 잎 + 중간을 보낸다). 없으면 PartialChain이 된다.
     $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
     $chain.ChainPolicy.RevocationMode = 'NoCheck'
     $chain.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
     foreach ($r in $RootCerts) { [void]$chain.ChainPolicy.ExtraStore.Add($r) }
+    foreach ($i in @($Intermediates)) { if ($i) { [void]$chain.ChainPolicy.ExtraStore.Add($i) } }
     $built = $chain.Build($Cert)
     $last = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
     $pinned = @($RootCerts | ForEach-Object { $_.Thumbprint })
@@ -474,7 +476,13 @@ function Invoke-FmTlsProbe {
         $tcp.EndConnect($iar)
         $res.Connected = $true
         $tcp.ReceiveTimeout = $TimeoutMs; $tcp.SendTimeout = $TimeoutMs
-        $cb = [System.Net.Security.RemoteCertificateValidationCallback] { param($s, $c, $ch, $e) return $true }
+        # 검증은 아래에서 고정 루트로 한다. 여기서는 서버가 보낸 중간 인증서만 모은다(시스템이 만든 체인의 잎 다음 요소들).
+        $peer = New-Object System.Collections.ArrayList
+        $cb = [System.Net.Security.RemoteCertificateValidationCallback] {
+            param($s, $c, $ch, $e)
+            if ($ch) { for ($k = 1; $k -lt $ch.ChainElements.Count; $k++) { [void]$peer.Add((New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($ch.ChainElements[$k].Certificate))) } }
+            return $true
+        }.GetNewClosure()
         $ssl = New-Object System.Net.Security.SslStream($tcp.GetStream(), $false, $cb)
         $protocols = [System.Security.Authentication.SslProtocols]::Tls12
         try { $protocols = $protocols -bor [System.Security.Authentication.SslProtocols]'Tls13' } catch { }
@@ -488,7 +496,7 @@ function Invoke-FmTlsProbe {
             $res.ChainOk = $chain.Build($cert)
         } else {
             $roots = @($RootPems | ForEach-Object { ConvertFrom-FmPem $_ })
-            $v = Test-FmCertChain $cert $roots
+            $v = Test-FmCertChain $cert $roots @($peer)
             $res.ChainOk = $v.Ok
             $res.RootNotAfter = $v.Root.NotAfter
             if (-not $v.Ok) { $res.Error = '등록될 루트로 검증되지 않음: ' + ($v.Problems -join ',') }

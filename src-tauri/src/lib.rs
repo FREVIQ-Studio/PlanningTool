@@ -14,9 +14,12 @@ use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+// 메신저 전송 계층(설계 4.6, 9.3). 여기에는 등록만 둔다
+mod chat;
+
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 // 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
-const SERVICE: &str = match option_env!("PLANNINGTOOL_KEYRING_SERVICE") {
+pub(crate) const SERVICE: &str = match option_env!("PLANNINGTOOL_KEYRING_SERVICE") {
     Some(s) => s,
     None => "PlanningTool",
 };
@@ -386,13 +389,13 @@ fn show_main(app: &AppHandle) {
 }
 
 /// 토스트 글자: 제어 문자를 빼고 길이를 줄인다
-fn clean_text(s: &str, max: usize) -> String {
+pub(crate) fn clean_text(s: &str, max: usize) -> String {
     let t: String = s.chars().filter(|c| !c.is_control()).take(max).collect();
     t.trim().to_string()
 }
 
 /// 앱 안 경로만 허용한다(예: /docs/12?tab=draft, /issues/3, /notifications)
-fn app_path_ok(p: &str) -> bool {
+pub(crate) fn app_path_ok(p: &str) -> bool {
     p.len() <= 300
         && p.starts_with('/')
         && !p.starts_with("//")
@@ -411,7 +414,7 @@ fn toast_app_id(app: &AppHandle) -> String {
 }
 
 #[cfg(windows)]
-fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
+pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
     let handle = app.clone();
     Toast::new(&toast_app_id(app))
@@ -429,7 +432,7 @@ fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) ->
 }
 
 #[cfg(not(windows))]
-fn show_toast(_app: &AppHandle, _title: &str, _body: &str, _path: Option<String>) -> Result<(), String> {
+pub(crate) fn show_toast(_app: &AppHandle, _title: &str, _body: &str, _path: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
@@ -689,6 +692,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .manage(PreviewStore::default())
+        .manage(chat::ChatState::default())
         .register_uri_scheme_protocol("ptpreview", |ctx, request| {
             let store = ctx.app_handle().state::<PreviewStore>();
             preview_response(&store, request.uri().path())
@@ -734,6 +738,7 @@ pub fn run() {
             }
             _app.manage(UpdaterEnabled(enabled));
             _app.manage(QuickBugShortcut(std::sync::Mutex::new(None)));
+            chat::init(_app.handle());
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
             {
@@ -747,7 +752,11 @@ pub fn run() {
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
             set_unread_badge, set_quick_bug_shortcut,
-            preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info
+            preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info,
+            chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
+            chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
+            chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
+            chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image
         ])
         .run(tauri::generate_context!())
         .expect("Folio를 시작하지 못했습니다");

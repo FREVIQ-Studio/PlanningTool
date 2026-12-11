@@ -23,6 +23,9 @@
 // 출력은 JSON 한 줄이다(운영 스크립트가 읽는다). 실패면 {ok:false, error}와 0 아닌 종료 코드. 비밀은 출력하지 않는다.
 import { loadConfigFile } from './config';
 import { KeyRing } from './auth/signed';
+
+// 프록시 비밀은 serve(메신저 서비스 계정)와 check-config(관리자)만 읽는다
+const NO_SECRET = { proxySecret: false } as const;
 import { openDb } from './db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot } from './ops/maintenance';
 import { SERVER_VERSION } from './version';
@@ -71,18 +74,18 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'backup-list': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       out({ ok: true, ...listBackups(cfg) });
       return 0;
     }
     case 'backup-verify': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       const pass = passphrase(args);
       out({ ok: true, ...verifyBackup(cfg, pass, arg(args, '--date') ?? 'latest') });
       return 0;
     }
     case 'restore': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       const pass = passphrase(args);
       out({ ok: true, ...restore(cfg, {
         date: need(arg(args, '--date'), '--date'), target: need(arg(args, '--target'), '--target'),
@@ -91,7 +94,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'rollback-info': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       out({ ok: true, ...rollbackInfo(cfg, need(arg(args, '--snapshot'), '--snapshot')) });
       return 0;
     }
@@ -102,7 +105,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'backup-service': {
       const configPath = need(arg(args, '--config'), '--config');
-      const cfg = loadConfigFile(configPath);
+      const cfg = loadConfigFile(configPath, NO_SECRET);
       // --once는 표준 출력에 결과 JSON 한 개만 쓰므로 콘솔 로그를 끈다
       const log = createLogger({ dir: cfg.paths.backupLogs, prefix: 'backup', console: cfg.log_console && !args.includes('--once') });
       const ac = new AbortController();
@@ -130,7 +133,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'migrate': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       const db = openDb(cfg.paths.db, cfg.workspace_name);
       const v = db.get<{ v: number }>('select max(version) as v from schema_migrations')!.v;
       db.close();
@@ -138,7 +141,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'snapshot': {
-      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'));
+      const cfg = loadConfigFile(need(arg(args, '--config'), '--config'), NO_SECRET);
       const db = openDb(cfg.paths.db, cfg.workspace_name);
       try {
         const dest = arg(args, '--out') ?? cfg.paths.backupsLocal;

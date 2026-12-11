@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { extractMentions, extractRefs, indexTokens, likeEscape, planSearch, preview, sanitizeFileName, toSearchText } from '../src/services/text';
 import { FrameParser, OP, acceptKey, closePayload, encodeFrame } from '../src/realtime/wsframe';
 import { checkName, classify, sniff, usageLevel } from '../src/services/files';
-import { ConfigSchema, resolveConfig } from '../src/config';
+import { ConfigSchema, loadConfigFile, resolveConfig } from '../src/config';
 import { Db, migrate, openDb, schemaVersion } from '../src/db/db';
 import { integrity, prepareRestore, pruneSnapshots, snapshot, stamp } from '../src/ops/maintenance';
 import { FixedWindow, TokenBucket, AuthFailureGuard } from '../src/ratelimit';
@@ -189,6 +189,15 @@ describe('config', () => {
   it('reads the proxy secret through the injected reader', () => {
     const c = resolveConfig({ ...base, proxy_secret_file: 'secret' }, tmp(), () => '  s3cr3t-value-long-enough-0123456789\n');
     expect(c.proxySecret).toBe('s3cr3t-value-long-enough-0123456789');
+  });
+  it('loadConfigFile: 프록시 비밀이 필요 없는 하위 명령은 그 파일을 열지 않는다(백업 서비스 계정은 읽지 못한다)', () => {
+    const d = tmp();
+    const p = join(d, 'config.json');
+    writeFileSync(p, JSON.stringify({ ...base, proxy_secret_file: join(d, 'no-such-secret') }));
+    expect(() => loadConfigFile(p)).toThrow(/ENOENT/);
+    const c = loadConfigFile(p, { proxySecret: false });
+    expect(c.proxySecret).toBeNull();
+    expect(c.paths.db).toBe(join(d, 'data', 'db', 'messenger.db'));
   });
   it('refuses bad shapes', () => {
     const ok = { ...base, proxy_secret_file: null };

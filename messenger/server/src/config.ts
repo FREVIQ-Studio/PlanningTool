@@ -126,8 +126,14 @@ export function resolveConfig(raw: unknown, baseDir = process.cwd(), readSecret 
   return { ...cfg, paths: resolvePaths(cfg, baseDir), proxySecret };
 }
 
-/** config.json을 읽는다. 상대 경로는 설정 파일 위치 기준이다 */
-export function loadConfigFile(path: string): ResolvedConfig {
+/** config.json을 읽는다. 상대 경로는 설정 파일 위치 기준이다.
+ *  proxySecret: false는 프록시 비밀이 필요 없는 하위 명령용이다(백업 서비스 계정은 그 파일을 읽을 권한이 없다, 설치 3단계).
+ *  그때 proxySecret은 null이고, 이 값으로 serve를 띄우지 않는다 */
+export function loadConfigFile(path: string, opts: { proxySecret?: boolean } = {}): ResolvedConfig {
   const raw = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''));
+  if (opts.proxySecret === false) {
+    const cfg = ConfigSchema.parse(raw);
+    return { ...cfg, paths: resolvePaths(cfg, dirname(resolve(path))), proxySecret: null };
+  }
   return resolveConfig(raw, dirname(resolve(path)));
 }

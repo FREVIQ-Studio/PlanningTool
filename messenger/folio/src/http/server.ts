@@ -6,6 +6,7 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 
 export type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>;
 
@@ -24,6 +25,8 @@ export interface HttpOptions {
   corsOrigins: string[];
   /** 접두어(/auth/v1 등) → 처리기. /rest/v1은 프록시가 맡는다 */
   routes: Record<string, Handler>;
+  /** WebSocket 업그레이드 경로(정확히 같은 경로) → 처리기. apikey·Origin 검사 뒤에 부른다 */
+  upgrades?: Record<string, (req: IncomingMessage, socket: Duplex, url: URL) => void>;
   log?: LogSink;
 }
 
@@ -158,6 +161,26 @@ export function startHttp(o: HttpOptions): Promise<{ server: Server; port: numbe
       if (!res.headersSent) sendJson(res, 500, { code: 500, error_code: 'unexpected_failure', msg: 'Unexpected failure' });
       else res.destroy();
     });
+  });
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex) => {
+    const deny = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
+    socket.on('error', () => socket.destroy());
+    try {
+      const url = new URL(req.url ?? '/', 'http://folio.local');
+      const h = o.upgrades?.[url.pathname];
+      if (!h || (req.headers.upgrade ?? '').toLowerCase() !== 'websocket') return deny('404 Not Found');
+      if (!sameText(url.searchParams.get('apikey') ?? (req.headers.apikey as string | undefined) ?? '', o.anonKey)) return deny('401 Unauthorized');
+      // 브라우저(WebView)에서 온 연결은 허용 Origin만
+      const origin = req.headers.origin;
+      if (origin && !o.corsOrigins.includes(origin)) return deny('403 Forbidden');
+      h(req, socket, url);
+    } catch (e) {
+      log.error('upgrade failed', { err: e instanceof Error ? e.message : String(e) });
+      deny('500 Internal Server Error');
+    }
+  });
+  server.on('clientError', (_e, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nconnection: close\r\n\r\n');
   });
   server.requestTimeout = 120_000;
   server.headersTimeout = 30_000;

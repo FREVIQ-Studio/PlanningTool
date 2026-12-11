@@ -134,10 +134,11 @@ function Invoke-Logs {
     if (-not $file) { Write-FmWarn "메신저 로그가 아직 없습니다: $($P.LogsMessenger)"; return 0 }
     Write-FmInfo "로그: $($file.FullName) (대화 내용은 로그에 없습니다)"
     if ($script:Opt.NoFollow -or $ctx.NonInteractive) {
-        Get-Content -LiteralPath $file.FullName -Tail 100 -Encoding UTF8
+        # 화면으로 바로 보낸다. 파이프라인으로 내보내면 명령의 반환값(종료 코드)에 섞여 버려지고 아무것도 보이지 않았다
+        Get-Content -LiteralPath $file.FullName -Tail 100 -Encoding UTF8 | Out-Host
     } else {
         Write-Host '  이어서 따라갑니다. 멈추려면 Ctrl+C.'
-        Get-Content -LiteralPath $file.FullName -Tail 100 -Wait -Encoding UTF8
+        Get-Content -LiteralPath $file.FullName -Tail 100 -Wait -Encoding UTF8 | Out-Host
     }
     return 0
 }

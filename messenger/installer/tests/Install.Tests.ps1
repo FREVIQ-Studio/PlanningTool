@@ -113,8 +113,12 @@ Describe 'install.ps1과 messenger.ps1 (test 방식)' {
         $r = Invoke-FmMessenger $script:E @('backup')
         Assert-Equal 0 $r.Code $r.Out
         Assert-Match $r.Out '백업 완료'
+        $logDir = Join-Path $script:E.InstallRoot 'logs\messenger'
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $logDir 'messenger-2099-01-01.log'), "{`"msg`":`"log-marker-7f3a`"}`n", (New-Object System.Text.UTF8Encoding($false)))
         $r = Invoke-FmMessenger $script:E @('logs', '--no-follow')
         Assert-Equal 0 $r.Code $r.Out
+        Assert-Match $r.Out 'log-marker-7f3a'   # 줄이 화면에 나온다(반환값에 섞여 사라지지 않는다)
     }
 
     It 'config: 443 거부, 다른 프로그램이 쓰는 포트 거부, 바꾸면 Caddyfile·방화벽·endpoint가 따라온다' {

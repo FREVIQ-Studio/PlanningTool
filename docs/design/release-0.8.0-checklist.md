@@ -24,14 +24,29 @@
 
 ## C. 앱 빌드 (이 PC)
 
-- [ ] 0.8.0 서버 모드: `VITE_APP_BACKEND=server`, `VITE_APP_SERVER_ENDPOINT`, `VITE_SUPABASE_PUBLISHABLE_KEY`=서버 anon_key.
-- [ ] 0.8.1 클라우드 모드(롤백용)를 미리 빌드·서명해 둔다.
-- [ ] 시험 설치로 서버 접속(빈 DB)을 확인한다: 로그인 화면, `/auth/v1/health`, 실시간 연결.
+- [x] 0.8.0 서버 모드: `VITE_APP_BACKEND=server`, `VITE_APP_SERVER_ENDPOINT`(서버 `endpoint.json`, 주소 `https://14.37.84.73:8443`, 사설 루트 1개 고정), `VITE_SUPABASE_PUBLISHABLE_KEY`=서버 anon_key. `.env.local`은 읽지 않아 클라우드 주소가 번들에 없다. 업데이트 서명 확인, 번들 비밀 검사 통과.
+- [x] 0.8.1 클라우드 모드(롤백용)를 빌드·서명해 두었다(브랜치 `rollback/0.8.1-cloud`, 머지하지 않음).
+- [x] 빈 서버 접속(이 PC, 루트 고정): `/auth/v1/health` 200, REST는 익명 거절(42501), 실시간은 익명 구독을 `Unauthorized`로 거절. 앱 설치는 D 6번에서 했다(이 PC의 0.7.2가 쓰이고 있었다).
+- 메모: `release:build -- --notes "<문장>"`은 셸에서 첫 낱말만 남는다. 만든 뒤 `latest.json`의 `notes`를 고친다(서명 대상이 아니다).
 
-## D. 전환 (시작 전에 코디네이터에게 알린다)
+## D. 전환 (2026-12-12 04:05~04:16, 약 11분)
 
-설계 6.3의 1~7, 중단 기준 그대로.
+| 순서 | 결과 |
+| --- | --- |
+| 1 | 클라우드 `min_app_version`·`latest_app_version` 0.8.0(`update_app_meta_v2`, 관리자 클레임 트랜잭션). 이전 값 0.6.0·0.7.2 |
+| 2 | 메인 체크아웃에서 `npm run backup` 완료 |
+| 3 | 읽기 전용 내보내기 79초(표 37, 2132행, 첨부 213개) → 이 PC 시험 DB 마이그레이션 45개 → 넣기·점검 문제 0 → 서버 백업 공개 키로 묶음(29MB). 0.4.0 배포물의 실행 파일·pg 도구를 썼다 |
+| 4 | 덤프 뒤 쓰기 없음(`change_log` 최대 id 32218 그대로) |
+| 5 | 오너가 USB로 옮겨 메뉴 13(가져오기) 완료 |
+| 6 | 원격 점검 통과: 옮긴 비밀번호로 로그인, 프로필(RLS), 행 수(profiles 9, documents 39), 첨부 해시, 세션 갱신, 실시간, 로그아웃, 서버 app_meta 0.8.0, 메신저 티켓(kid `freviq-2026-12-folio`). 이 PC에 0.8.0을 설치해 오너가 로그인·문서·첨부·메신저를 확인 |
+| 7 | GitHub 릴리스 v0.8.0(Latest). 받은 `latest.json`이 0.8.0, 받은 설치 파일 해시가 빌드와 같다 |
+
+이 PC의 평문 내보내기, 시험 DB, 티켓 개인 키 사본(`usb`, `usb.zip`)은 전환 직후 지웠다.
 
 ## E. 확인과 뒷정리
 
-- [ ] 동작 확인, 백업에 Folio DB·첨부가 들어갔는지 확인, 복구 리허설 결과 기록, 클라우드는 2주 뒤 종료.
+- [ ] 동작 확인(전환 1시간 뒤 원격 점검 다시, 클라우드에 새 쓰기 없음).
+- [ ] 백업 확인과 복구 리허설: 서버 PC 관리자 PowerShell에서 `messenger/installer/tools/Test-FolioRestoreDrill.ps1`. 지금 백업 → 최신 백업 검사 → 임시 폴더에 풀기(사설 CA도 임시 폴더로) → Folio DB를 별도 이름 `folio_drill_<시각>`으로 되살리기 → 표 목록·행 수·첨부 수·루트 CA 대조 → 임시 DB·폴더 지우기. 결과는 `C:\FolioMessenger\logs\restore-drill-<시각>.txt`.
+  - 이 PC에서 0.4.0 실행 파일로 만든 진짜 백업(가짜 설치 폴더, 개발 PostgreSQL)에 돌려 통과, 틀린 암호는 멈춤, 백업 뒤 쓰기는 "참고"로만 보이는 것을 확인했다.
+- [ ] 서버 PC `C:\FolioMigration`과 USB의 묶음·키 파일 지우기(오너).
+- [ ] 클라우드는 2026-12-26 이후 종료(오너).

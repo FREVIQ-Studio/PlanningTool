@@ -24,13 +24,13 @@
 .fn-style-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); max-width: 420px; }
 .fn-style-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .fn-style-tab:hover:not(:disabled) { color: var(--text); }
-.fn-style-tab.is-on { background: var(--surface); color: var(--text); font-weight: 600; border-color: var(--line); box-shadow: 0 1px 2px rgba(16, 24, 40, .08); }
+.fn-style-tab.is-on { background: var(--surface); color: var(--text); font-weight: 600; border-color: var(--line); box-shadow: var(--shadow-card); }
 .fn-style-tab:focus-visible, .fn-style-preview:focus-visible { outline: var(--focus); outline-offset: 1px; }
 .fn-style-tab:disabled { opacity: .5; cursor: default; }
-.fn-style-swatch { width: 12px; height: 12px; border-radius: 4px; border: 1px solid rgba(15, 23, 42, .15); flex: none; }
-.fn-swatch-glass { background: linear-gradient(135deg, rgba(255, 255, 255, .9), rgba(148, 163, 184, .5)); }
-.fn-swatch-soft { background: #fff; border-radius: 50%; }
-.fn-swatch-minimal { background: radial-gradient(circle at 25% 25%, #f43f5e 0, #13151b 70%); }
+.fn-style-swatch { width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--line-strong); flex: none; }
+.fn-swatch-glass { background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--muted) 50%, transparent)); }
+.fn-swatch-soft { background: var(--surface); border-radius: 50%; }
+.fn-swatch-minimal { background: radial-gradient(circle at 25% 25%, var(--danger) 0, var(--navy) 70%); }
 .fn-style-hint { margin: 0; font-size: 12px; color: var(--muted); }
 .fn-style-preview { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .fn-style-preview:hover:not(:disabled) { background: var(--surface-2); }

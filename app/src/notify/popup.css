@@ -10,33 +10,30 @@ html, body.fn-popup-body {
 }
 * { box-sizing: border-box; }
 
+/* 색은 앱 테마 토큰(theme/engine.ts)에서 온다. 여기서는 카드에 맞게 섞기만 한다 */
 html {
-  --fn-text: #0f172a; --fn-body: #475569; --fn-muted: #94a3b8;
-  --fn-pill-bg: rgba(15, 23, 42, .05); --fn-pill-fg: #475569; --fn-pill-line: rgba(15, 23, 42, .05);
-  --fn-close-fg: #94a3b8; --fn-close-hover-fg: #1e293b; --fn-close-hover-bg: rgba(15, 23, 42, .05);
-  --fn-chip-bg: #e0e7ff; --fn-chip-fg: #4338ca;
-  --fn-ring: #ffffff;
-  --fn-act-bg: #f1f5f9; --fn-act-hover: rgba(226, 232, 240, .8); --fn-act-fg: #334155; --fn-act-quiet: #64748b;
-  --fn-sep: rgba(15, 23, 42, .07);
-  --fn-input-bg: #f8fafc; --fn-input-line: #e2e8f0;
-  --fn-track: rgba(15, 23, 42, .06);
+  --fn-text: var(--text); --fn-body: color-mix(in srgb, var(--text) 80%, var(--surface)); --fn-muted: var(--muted);
+  --fn-pill-bg: color-mix(in srgb, var(--text) 6%, transparent); --fn-pill-fg: var(--fn-body); --fn-pill-line: color-mix(in srgb, var(--text) 6%, transparent);
+  --fn-close-fg: var(--muted); --fn-close-hover-fg: var(--text); --fn-close-hover-bg: color-mix(in srgb, var(--text) 8%, transparent);
+  --fn-chip-bg: var(--selection); --fn-chip-fg: var(--link);
+  --fn-ring: var(--surface);
+  --fn-act-bg: var(--surface-2); --fn-act-hover: color-mix(in srgb, var(--text) 10%, var(--surface-2)); --fn-act-fg: var(--text); --fn-act-quiet: var(--muted);
+  --fn-sep: color-mix(in srgb, var(--text) 8%, transparent);
+  --fn-input-bg: var(--surface-2); --fn-input-line: var(--line);
+  --fn-track: color-mix(in srgb, var(--text) 7%, transparent);
+  --fn-glint: color-mix(in srgb, var(--surface) 85%, transparent);
+  --fn-edge: color-mix(in srgb, var(--text) 9%, transparent);
 }
 html[data-theme='dark'] {
-  --fn-text: #f1f5f9; --fn-body: rgba(203, 213, 225, .95); --fn-muted: rgba(148, 163, 184, .8);
-  --fn-pill-bg: rgba(255, 255, 255, .07); --fn-pill-fg: rgba(203, 213, 225, .9); --fn-pill-line: rgba(255, 255, 255, .06);
-  --fn-close-fg: #94a3b8; --fn-close-hover-fg: #ffffff; --fn-close-hover-bg: rgba(255, 255, 255, .1);
-  --fn-chip-bg: rgba(99, 102, 241, .25); --fn-chip-fg: #c7d2fe;
-  --fn-act-bg: rgba(255, 255, 255, .06); --fn-act-hover: rgba(255, 255, 255, .11); --fn-act-fg: #e2e8f0; --fn-act-quiet: #94a3b8;
-  --fn-sep: rgba(255, 255, 255, .07);
-  --fn-input-bg: rgba(0, 0, 0, .3); --fn-input-line: rgba(255, 255, 255, .15);
-  --fn-track: rgba(255, 255, 255, .06);
+  --fn-glint: color-mix(in srgb, var(--text) 12%, transparent);
+  --fn-edge: color-mix(in srgb, var(--text) 11%, transparent);
 }
 
 /* 쌓기: 최신이 맨 아래, 창 아래 끝에 붙는다(창이 커지기 전 잠깐은 위쪽이 잘린다). 여백은 들어오는 움직임 자리만 둔다 */
 body.fn-popup-body { display: flex; flex-direction: column; justify-content: flex-end; }
 .fn-stack { position: relative; flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 8px; }
 .fn-slot {
-  --fn-accent: #64748b; --fn-glow-c: rgba(100, 116, 139, .16);
+  --fn-accent: var(--muted); --fn-glow-c: color-mix(in srgb, var(--fn-accent) 16%, transparent);
   position: relative; cursor: pointer;
   /* --fn-dy: 넣고 뺄 때 예전 자리에서 미끄러져 오는 거리(FLIP) */
   transform: translate3d(0, var(--fn-dy, 0px), 0) scale(var(--fn-depth, 1)); opacity: var(--fn-fade, 1); transform-origin: 50% 100%;
@@ -45,11 +42,11 @@ body.fn-popup-body { display: flex; flex-direction: column; justify-content: fle
 }
 /* 마우스를 올리면 오래된 카드도 또렷하게 읽힌다 */
 .fn-stack.fn-hover .fn-slot:not(.fn-out) { opacity: 1; }
-.fn-kind-mention { --fn-accent: #f43f5e; --fn-glow-c: rgba(244, 63, 94, .16); }
-.fn-kind-dm { --fn-accent: #6366f1; --fn-glow-c: rgba(99, 102, 241, .16); }
-.fn-kind-reply { --fn-accent: #10b981; --fn-glow-c: rgba(16, 185, 129, .16); }
-.fn-kind-message { --fn-accent: #0ea5e9; --fn-glow-c: rgba(14, 165, 233, .14); }
-.fn-kind-folio { --fn-accent: #8b5cf6; --fn-glow-c: rgba(139, 92, 246, .16); }
+.fn-kind-mention { --fn-accent: var(--danger); }
+.fn-kind-dm { --fn-accent: var(--accent); }
+.fn-kind-reply { --fn-accent: var(--ok); }
+.fn-kind-message { --fn-accent: var(--info); }
+.fn-kind-folio { --fn-accent: var(--planning); }
 
 /* 들어오고 나가기(스프링) */
 .fn-card {
@@ -71,44 +68,35 @@ body.fn-popup-body { display: flex; flex-direction: column; justify-content: fle
 
 /* ── 모양: 글래스 ───────────────────────────── */
 html[data-style='glass'] .fn-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .9), rgba(255, 255, 255, .84)), rgba(255, 255, 255, .86);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 90%, transparent), color-mix(in srgb, var(--surface) 84%, transparent)), color-mix(in srgb, var(--surface) 86%, transparent);
   backdrop-filter: blur(24px) saturate(180%);
-  border-color: rgba(15, 23, 42, .08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85);
+  border-color: var(--fn-edge);
+  box-shadow: inset 0 1px 0 var(--fn-glint);
 }
 html[data-style='glass'][data-theme='dark'] .fn-card {
-  background: linear-gradient(180deg, rgba(40, 45, 58, .9), rgba(24, 27, 36, .9)), rgba(24, 27, 36, .9);
+  background: linear-gradient(180deg, color-mix(in srgb, color-mix(in srgb, var(--surface) 88%, var(--text)) 90%, transparent), color-mix(in srgb, var(--surface) 90%, transparent)), color-mix(in srgb, var(--surface) 90%, transparent);
   backdrop-filter: blur(24px) saturate(160%);
-  border-color: rgba(255, 255, 255, .1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
-  --fn-ring: #1c202b;
 }
 html[data-style='glass'] .fn-inner { padding: 14px; }
 
 /* ── 모양: 소프트 모던 ─────────────────────── */
 html[data-style='soft'] .fn-card {
-  background: #ffffff; border-color: rgba(15, 23, 42, .12);
+  background: var(--surface); border-color: color-mix(in srgb, var(--text) 12%, transparent);
   box-shadow: none;
 }
-html[data-style='soft'][data-theme='dark'] .fn-card {
-  background: #1a1d24; border-color: rgba(255, 255, 255, .1);
-  box-shadow: none;
-  --fn-ring: #1a1d24;
-}
+html[data-style='soft'][data-theme='dark'] .fn-card { border-color: var(--fn-edge); }
 html[data-style='soft'] .fn-inner { padding: 16px; }
 html[data-style='soft'] .fn-avatar { border-radius: 50%; }
-html[data-style='soft'] { --fn-chip-bg: #fef3c7; --fn-chip-fg: #92400e; }
-html[data-style='soft'][data-theme='dark'] { --fn-chip-bg: rgba(245, 158, 11, .2); --fn-chip-fg: #fde68a; }
+html[data-style='soft'] { --fn-chip-bg: var(--warn-bg); --fn-chip-fg: var(--warn); }
 
 /* ── 모양: 미니멀 슬릭 ─────────────────────── */
 html[data-style='minimal'] .fn-card {
-  background: #fcfcfd; border-color: rgba(15, 23, 42, .1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
+  background: color-mix(in srgb, var(--surface) 97%, var(--bg)); border-color: color-mix(in srgb, var(--text) 10%, transparent);
+  box-shadow: inset 0 1px 0 var(--fn-glint);
 }
 html[data-style='minimal'][data-theme='dark'] .fn-card {
-  background: #13151b; border-color: rgba(255, 255, 255, .09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
-  --fn-ring: #13151b;
+  background: color-mix(in srgb, var(--surface) 55%, var(--bg)); border-color: var(--fn-edge);
+  --fn-ring: color-mix(in srgb, var(--surface) 55%, var(--bg));
 }
 html[data-style='minimal'] .fn-inner { padding: 12px 14px; }
 .fn-glow { display: none; }
@@ -131,13 +119,13 @@ html[data-style='minimal'] .fn-progress { display: block; position: relative; he
 .fn-face { position: relative; flex: none; margin-top: 2px; }
 .fn-avatar {
   width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
-  color: #fff; font-weight: 700; font-size: 14px;
+  color: var(--on-vivid); font-weight: 700; font-size: 14px;
   background: linear-gradient(135deg, hsl(var(--fn-hue, 250) 72% 58%), hsl(calc(var(--fn-hue, 250) + 40) 70% 52%));
 }
-.fn-avatar-app { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+.fn-avatar-app { background: var(--accent-grad); color: var(--hero-text); }
 .fn-badge {
   position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--fn-accent); color: #fff;
+  display: grid; place-items: center; background: var(--fn-accent); color: var(--surface);
   box-shadow: 0 0 0 2px var(--fn-ring);
   font-size: 10px; font-weight: 700; line-height: 1;
 }
@@ -185,7 +173,7 @@ html[data-style='soft'] .fn-actions { display: block; margin-top: 10px; padding-
 .fn-act-read { padding: 6px 12px; background: transparent; color: var(--fn-act-quiet); }
 .fn-act-read:hover { background: var(--fn-act-bg); color: var(--fn-act-fg); }
 .fn-act:disabled { opacity: .5; cursor: default; }
-.fn-act:focus-visible, .fn-reply-send:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
+.fn-act:focus-visible, .fn-reply-send:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .fn-act-icon { width: 14px; height: 14px; flex: none; }
 .fn-act-reply .fn-act-icon { opacity: .75; }
 .fn-reply { display: flex; align-items: center; gap: 6px; }
@@ -194,15 +182,15 @@ html[data-style='soft'] .fn-actions { display: block; margin-top: 10px; padding-
   background: var(--fn-input-bg); color: var(--fn-text); border: 1px solid var(--fn-input-line); user-select: text;
 }
 .fn-reply-input::placeholder { color: var(--fn-muted); }
-.fn-reply-input:focus { border-color: #6366f1; }
+.fn-reply-input:focus { border-color: var(--accent); }
 .fn-reply-send {
   flex: none; padding: 6px 10px; border: 0; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600;
-  background: #6366f1; color: #fff; cursor: pointer;
+  background: var(--primary-bg); color: var(--on-primary); cursor: pointer;
 }
-.fn-reply-send:hover:not(:disabled) { background: #818cf8; }
+.fn-reply-send:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-bg) 85%, var(--on-primary)); }
 .fn-reply-send:disabled, .fn-reply-input:disabled { opacity: .6; }
-.fn-note { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; font-weight: 500; color: #10b981; }
-.fn-note.fn-note-err { color: #f43f5e; }
+.fn-note { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; font-weight: 500; color: var(--ok); }
+.fn-note.fn-note-err { color: var(--danger); }
 .fn-reply + .fn-note:not([hidden]) { margin-top: 6px; }
 
 /* Windows "애니메이션 효과"가 꺼져 있으면 튀는 움직임은 빼고 짧게 미끄러진다(쌓인 카드가 올라가는 움직임은 남긴다) */

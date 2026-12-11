@@ -1,15 +1,9 @@
 /* v0.5.4 확인 이후 수정된 부분 노란 강조 */
 :root {
-  --v054-hl-bg: rgba(250, 204, 21, 0.24);
-  --v054-hl-focus: rgba(250, 204, 21, 0.45);
-  --v054-hl-line: #CA8A04;
-  --v054-hl-text: #713F12;
-}
-:root[data-theme="dark"] {
-  --v054-hl-bg: rgba(250, 204, 21, 0.13);
-  --v054-hl-focus: rgba(250, 204, 21, 0.28);
-  --v054-hl-line: #FACC15;
-  --v054-hl-text: #FDE68A;
+  --v054-hl-bg: var(--hl-bg);
+  --v054-hl-focus: var(--hl-focus);
+  --v054-hl-line: var(--hl-line);
+  --v054-hl-text: var(--hl-text);
 }
 
 /* 위쪽 요약 막대: 읽는 동안 이전/다음을 누를 수 있게 위에 붙는다 */

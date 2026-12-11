@@ -1,0 +1,11 @@
+{
+  "name": "@folio/messenger-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Folio messenger server (docs/design/messenger-design.md 3, 5-7, 11, 12)",
+  "main": "./src/main.ts",
+  "scripts": {
+    "build:sea": "node scripts/build-sea.mjs"
+  }
+}

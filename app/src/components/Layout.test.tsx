@@ -57,20 +57,35 @@ describe('왼쪽 빠른 도구 줄 없애기 (0.6.2)', () => {
     return router;
   };
 
-  it('왼쪽 줄이 없고, 위쪽에 없던 항목(새 기획서·미배정·내 할 일·내 이슈)이 위쪽 막대에 있다', () => {
+  it('왼쪽 줄이 없고, 위쪽 빠른 도구에는 탭과 겹치지 않는 새 기획서만 남는다(0.7.1)', () => {
     renderAt('/');
     expect(document.querySelector('.shell-rail')).toBeNull();
     const quick = screen.getByRole('navigation', { name: '빠른 도구' });
     expect(quick.closest('header.shell-topbar')).not.toBeNull();
     expect(quick.querySelector('a[href="/docs?create=1"]')?.getAttribute('aria-label')).toBe('새 기획서');
-    expect(quick.querySelector('a[href="/unassigned"]')?.getAttribute('aria-label')).toBe('미배정');
-    expect(quick.querySelector('a[href="/my-tasks"]')?.getAttribute('aria-label')).toBe('내 할 일');
-    expect(quick.querySelector('a[href="/issues?assignee=me"]')?.getAttribute('aria-label')).toBe('내 이슈');
-    // 검색과 알림은 위쪽에 이미 있어 빠른 도구에 다시 넣지 않는다
-    expect(quick.querySelector('a[href="/notifications"]')).toBeNull();
+    for (const href of ['/unassigned', '/my-tasks', '/issues?assignee=me', '/notifications']) expect(quick.querySelector(`a[href="${href}"]`)).toBeNull();
     expect(screen.getByRole('button', { name: /검색/ }).closest('header')).not.toBeNull();
-    fireEvent.click(quick.querySelector('a[href="/unassigned"]')!);
+  });
+
+  it('미배정·내 할 일·내 이슈는 각 탭 안의 보기 줄로 가고, 그 보기에서도 탭이 켜져 있다', () => {
+    const router = renderAt('/');
+    const tab = (name: string) => screen.getByRole('navigation', { name: '주요 화면' }).querySelector(`a[title="${name}"]`)!;
+    fireEvent.click(screen.getByRole('navigation', { name: '홈 보기' }).querySelector('a[href="/my-tasks"]')!);
+    expect(screen.getByText('내 할 일 화면')).toBeTruthy();
+    expect(tab('홈').classList.contains('active')).toBe(true);
+    fireEvent.click(tab('빌드'));
+    fireEvent.click(screen.getByRole('link', { name: '미배정' }));
     expect(screen.getByText('미배정 화면')).toBeTruthy();
+    expect(tab('빌드').classList.contains('active')).toBe(true);
+    expect(tab('홈').classList.contains('active')).toBe(false);
+    fireEvent.click(tab('보드'));
+    fireEvent.click(screen.getByRole('link', { name: '내 이슈' }));
+    expect(router.state.location.pathname + router.state.location.search).toBe('/issues?assignee=me');
+    expect(screen.getByRole('link', { name: '내 이슈' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: '전체 이슈' }).getAttribute('aria-current')).toBeNull();
+    // 보기 줄이 없는 화면
+    fireEvent.click(tab('캘린더'));
+    expect(document.querySelector('.shell-subviews')).toBeNull();
   });
 
   it('계층 패널 접기·열기는 위쪽 막대에서 한다', () => {

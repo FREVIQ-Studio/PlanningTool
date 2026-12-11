@@ -11,6 +11,8 @@ const PAGES = [
   { path: '/settings?c=profile', label: '내 프로필', words: ['내 프로필', '프로필', '내 정보', '비밀번호'] },
   { path: '/notifications', label: '알림함', words: ['알림함', '알림'] },
   { path: '/my-tasks', label: '내 할 일·검토함', words: ['내 할 일', '할 일', '검토함', '검토'] },
+  { path: '/unassigned', label: '미배정 (빌드)', words: ['미배정', '백로그', '빌드에서 빠진'] },
+  { path: '/issues?assignee=me', label: '내 이슈 (보드)', words: ['내 이슈', '이슈', '내 작업'] },
 ];
 // v0.4.0 검색 범위: 종류 하나만 고르거나 전체
 const KIND_FILTERS: { value: '' | SearchKind; label: string }[] = [

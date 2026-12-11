@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   DndContext,
@@ -59,6 +59,20 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
     : (search.get('build') ?? (search.get('assignee') ? 'all' : '')));
   const [q, setQ] = useState(search.get('q') ?? '');
   const [assignee, setAssignee] = useState(search.get('assignee') ?? '');
+  // 0.7.1: 위쪽 "전체 이슈·내 이슈" 보기 줄이 주소(?assignee=)를 바꾸면 필터를 따라간다
+  const urlAssignee = search.get('assignee') ?? '';
+  const seenUrlAssignee = useRef(urlAssignee);
+  useEffect(() => {
+    if (urlAssignee === seenUrlAssignee.current) return;
+    seenUrlAssignee.current = urlAssignee;
+    setAssignee(urlAssignee);
+    if (urlAssignee && !routeBuildId) setSelectedBuild('all');
+  }, [urlAssignee, routeBuildId]);
+  const changeAssignee = (value: string) => {
+    setAssignee(value);
+    seenUrlAssignee.current = value;
+    setSearch((p) => { const n = new URLSearchParams(p); if (value) n.set('assignee', value); else n.delete('assignee'); return n; }, { replace: true });
+  };
   const [priority, setPriority] = useState(search.get('priority') ?? '');
   const [type, setType] = useState(search.get('type') ?? '');
   const [discipline, setDiscipline] = useState(search.get('discipline') ?? '');
@@ -194,7 +208,7 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
           </select>
         )}
         <input placeholder="제목 또는 ISSUE-번호 검색" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="담당자 필터" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+        <select aria-label="담당자 필터" value={assignee} onChange={(e) => changeAssignee(e.target.value)}>
           <option value="">모든 담당자</option>
           <option value="me">내 이슈</option>
           <option value="unassigned">미배정</option>

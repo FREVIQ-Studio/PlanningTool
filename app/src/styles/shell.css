@@ -15,6 +15,12 @@
 .shell-quick { display: flex; align-items: center; gap: 2px; padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--line); }
 .shell-quick a { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-pill); color: var(--muted); }
 .shell-quick a:is(:hover,.active) { background: var(--accent-weak); color: var(--link); text-decoration: none; }
+/* 0.7.1: 탭 안의 보기 줄(홈: 개요·내 할 일, 빌드: 목록·미배정, 보드: 전체·내 이슈) */
+.shell-subviews { max-width: 1280px; margin: 16px auto 0; padding: 0 28px; }
+.shell-subviews .ui-segmented { width: fit-content; max-width: 100%; overflow-x: auto; }
+.shell-subviews a { padding: 5px 12px; border-radius: var(--r-pill); color: var(--muted); font-weight: 650; white-space: nowrap; }
+.shell-subviews a:hover { text-decoration: none; color: var(--link); }
+.shell-subviews a:is(.active,[aria-current="page"]) { background: var(--navy); color: var(--on-navy); }
 .shell-statusbar { font-size: 11px; color: var(--muted); padding: 4px 16px; text-align: right; border-top: 1px solid var(--line); background: var(--surface); }
 .shell-dashboard { max-width: 1440px; margin-inline: auto; padding: 28px 30px 40px; }
 .shell-dashboard .page-head { align-items: center; margin-bottom: 20px; }
@@ -48,6 +54,7 @@
   .shell-search span { display: none; }
   .shell-body.shell-with-panel { grid-template-columns: 195px minmax(0,1fr); }
   .shell-dashboard { padding-inline: 15px; }
+  .shell-subviews { padding-inline: 15px; }
   .shell-dashboard-grid > * { grid-column: 1 / -1; }
 }
 

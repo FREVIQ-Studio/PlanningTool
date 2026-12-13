@@ -5,7 +5,7 @@ import { Mic, Square } from 'lucide-react';
 import { Button } from '../components/ui/index';
 import { askMicPermission, useAudioDevices } from './devices';
 import { dbToBar, MicPipeline, type MicLevel } from './micPipeline';
-import { DEFAULT_PREFS, getUserVolumes, setUserVolume, setVoicePrefs, useVoicePrefs } from './prefs';
+import { changedPeople, DEFAULT_PREFS, resetPersonVolumes, setVoicePrefs, useVoicePrefs } from './prefs';
 import { comboFromEvent, comboLabel, pttKeyProblem } from './ptt';
 import './voice.css';
 
@@ -109,7 +109,7 @@ export function VoiceSettingsPanel() {
   const p = useVoicePrefs();
   const [devices, reload] = useAudioDevices();
   const test = useMicTest();
-  const [userCount, setUserCount] = useState(() => Object.keys(getUserVolumes()).length);
+  const [userCount, setUserCount] = useState(changedPeople);
   const hasOutputSelect = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
   const devicePick = (kind: 'input' | 'output') => {
     const list = kind === 'input' ? devices.inputs : devices.outputs;
@@ -172,8 +172,8 @@ export function VoiceSettingsPanel() {
       <h4>소리와 사람별 음량</h4>
       <label className="chat-check"><input type="checkbox" checked={p.sounds} onChange={(e) => setVoicePrefs({ sounds: e.target.checked })} /> 입장·퇴장·음소거 소리</label>
       <div className="voice-row">
-        <span className="muted small">사람별 음량·음소거 {userCount}명 저장됨 (참여자를 오른쪽 클릭해 바꿉니다)</span>
-        <Button disabled={!userCount} onClick={() => { for (const id of Object.keys(getUserVolumes())) setUserVolume(id, { volume: 100, muted: false }); setUserCount(0); }}>모두 되돌리기</Button>
+        <span className="muted small">사람별 목소리·공유 소리 음량 {userCount}명 저장됨 (참여자를 오른쪽 클릭해 바꿉니다)</span>
+        <Button disabled={!userCount} onClick={() => { resetPersonVolumes(); setUserCount(0); }}>모두 되돌리기</Button>
       </div>
       <Button onClick={() => setVoicePrefs({ ...DEFAULT_PREFS, inputDeviceId: p.inputDeviceId, outputDeviceId: p.outputDeviceId, pttKey: p.pttKey })}>기본값으로</Button>
     </section>

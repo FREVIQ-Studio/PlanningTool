@@ -16,9 +16,15 @@
 .voice-key { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-sm, 4px); background: var(--surface-2); font-size: 12.5px; min-width: 80px; text-align: center; }
 .voice-problem { color: var(--danger); font-size: 12.5px; margin: 0; flex-basis: 100%; }
 
-.voice-user-menu { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 8px; width: 260px; padding: 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: 12.5px; }
-.voice-user-menu .voice-slider { grid-template-columns: 36px 1fr 44px; }
+.voice-user-menu { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 8px; width: 300px; padding: 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-pop); font-size: 12.5px; }
+.voice-user-menu .voice-slider { flex: 1; min-width: 0; grid-template-columns: 52px 1fr 40px; }
+.voice-sound-row { display: flex; align-items: center; gap: 6px; }
+.voice-sound-row .ui-icon-button { flex: none; width: 28px; height: 28px; min-height: 0; }
+.voice-sound-row .ui-icon-button[aria-pressed='true'] { color: var(--danger); }
+.voice-sound-row.blocked { opacity: .5; }
 .voice-user-menu p { margin: 0; }
+/* 자리를 늘 남겨 둔다: 나중에 생기면 창 아래 끝에서 메뉴가 잘린다 */
+.voice-user-menu .voice-link:disabled { visibility: hidden; }
 .voice-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent, var(--ok)); cursor: pointer; font-size: 12.5px; }
 .voice-user-muted { color: var(--danger); flex: none; }
 .voice-user-vol { font-size: 11px; color: var(--muted); }

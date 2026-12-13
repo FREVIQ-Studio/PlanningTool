@@ -136,9 +136,14 @@ describe('voice client 0.7.x', () => {
     const { v, r } = rich(jwt({ canPublish: true }));
     await v.join(1);
     setVoicePrefs({ outputVolume: 50 });
-    setUserVolume('u2', { muted: true });
+    setUserVolume('u2', { volume: 0 });
     setStreamVolume('u2', { volume: 60 });
     expect(r.vol('u2')).toBe(0);
+    expect(r.streamVol('u2')).toBeCloseTo(0.3);
+    // 나에게만 음소거는 공유 소리에도 앞선다. 풀면 정해 둔 값으로 돌아온다
+    setUserVolume('u2', { muted: true });
+    expect(r.streamVol('u2')).toBe(0);
+    setUserVolume('u2', { muted: false });
     expect(r.streamVol('u2')).toBeCloseTo(0.3);
     await v.toggleDeafen();
     expect(r.streamVol('u2')).toBe(0);

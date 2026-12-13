@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenShare } from '../chat/voice';
-import { getStreamVolume, resetVoicePrefsCache } from './prefs';
+import { getStreamVolume, resetVoicePrefsCache, setUserVolume } from './prefs';
 
 const invoke = vi.hoisted(() => vi.fn((_cmd: string, _args?: unknown) => Promise.resolve()));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -49,6 +49,15 @@ afterEach(() => {
 });
 
 describe('screen share in the call view', () => {
+  it('shows the stream as silent and locked when I muted that person for me', () => {
+    setUserVolume('user-a', { muted: true });
+    render(<App screens={[share('a')]} voice={{ setWatching: vi.fn() }} />);
+    expect(within(tile()).getByRole<HTMLInputElement>('slider', { name: '공유 소리 음량' })).toMatchObject({ disabled: true, value: '0' });
+    expect(within(tile()).getByRole<HTMLButtonElement>('button', { name: '나에게만 음소거한 사람' }).disabled).toBe(true);
+    act(() => setUserVolume('user-a', { muted: false }));
+    expect(within(tile()).getByRole('slider', { name: '공유 소리 음량' })).toMatchObject({ disabled: false, value: '100' });
+  });
+
   it('goes full screen on double click without resizing the tile first, and back on double click or Esc', () => {
     render(<App screens={[share('a'), share('b')]} voice={{ setWatching: vi.fn() }} />);
     dbl(tile());
@@ -109,11 +118,11 @@ describe('screen share in the call view', () => {
 
   it('changes the stream volume from the bar, only for that person', () => {
     render(<App screens={[share('a'), share('b')]} voice={{ setWatching: vi.fn() }} />);
-    fireEvent.change(within(tile()).getByRole('slider', { name: '방송 소리 음량' }), { target: { value: '40' } });
+    fireEvent.change(within(tile()).getByRole('slider', { name: '공유 소리 음량' }), { target: { value: '40' } });
     expect(getStreamVolume('user-a')).toEqual({ volume: 40, muted: false });
-    fireEvent.click(within(tile()).getByRole('button', { name: '방송 소리 끄기' }));
+    fireEvent.click(within(tile()).getByRole('button', { name: '공유 소리 끄기' }));
     expect(getStreamVolume('user-a')).toEqual({ volume: 40, muted: true });
-    fireEvent.click(within(tile()).getByRole('button', { name: '방송 소리 켜기' }));
+    fireEvent.click(within(tile()).getByRole('button', { name: '공유 소리 켜기' }));
     expect(getStreamVolume('user-a')).toEqual({ volume: 40, muted: false });
     expect(getStreamVolume('user-b')).toEqual({ volume: 100, muted: false });
   });
@@ -135,8 +144,8 @@ describe('screen share in the call view', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.contextMenu(tile(), { clientX: 50, clientY: 50 });
     const menu = screen.getByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['방송 소리 끄기', '보기 중지', '크게 보기', '팝업창으로 빼기', '전체화면']);
-    expect(within(menu).getByRole('slider', { name: '방송 소리 음량' })).toBeTruthy();
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['공유 소리 끄기', '보기 중지', '크게 보기', '팝업창으로 빼기', '전체화면']);
+    expect(within(menu).getByRole('slider', { name: '공유 소리 음량' })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: '보기 중지' }));
     expect(setWatching).toHaveBeenCalledWith('a', false);
     expect(screen.queryByRole('menu')).toBeNull();

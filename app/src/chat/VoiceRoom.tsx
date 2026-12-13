@@ -72,7 +72,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
   const toast = useToast();
-  const [onMenu, menu] = useUserVolumeMenu();
+  const [onMenu, menu] = useUserVolumeMenu(v.screens);
   const name = channelTitle(channel, data.users, data.me?.id);
   const here = v.channelId === channel.id;
   const inRoom = here && (v.phase === 'connected' || v.phase === 'reconnecting');
@@ -117,7 +117,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
           : <Button variant="primary" disabled={busy} onClick={() => void voice.join(channel.id)}>{busy ? '연결 중…' : <><Volume2 size={14} /> 참여</>}</Button>}
         <VoiceSettingsButton />
       </div>
-      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 음량을 내 PC에서만 바꿉니다.</p>
+      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 목소리와 공유 소리를 내 PC에서만 바꿉니다.</p>
     </div>
     {menu}
   </section>;
@@ -126,7 +126,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
 /** 사이드바: 음성 채널 아래 지금 있는 사람 */
 export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
   const v = useVoice(voiceClient(ctl));
-  const [onMenu, menu] = useUserVolumeMenu();
+  const [onMenu, menu] = useUserVolumeMenu(v.channelId === channel.id ? v.screens : []);
   const list = people(channel, data, v);
   if (!list.length) return null;
   const me = data.me?.id;

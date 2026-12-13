@@ -80,10 +80,10 @@ function useHold(open: () => void) {
   };
 }
 
-function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+function Slider({ label, text = label, value, onChange, disabled }: { label: string; /** 보이는 글자(label은 접근성 이름) */ text?: string; value: number; onChange: (v: number) => void; disabled?: boolean }) {
   return <label className="cw-slider">
-    <span>{label}</span>
-    <input type="range" min={0} max={200} step={5} value={value} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} />
+    <span>{text}</span>
+    <input type="range" min={0} max={200} step={5} value={value} disabled={disabled} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} />
     <output>{value}%</output>
   </label>;
 }
@@ -248,10 +248,13 @@ export function CallCard({ view, send, frames = {}, drag }: {
     </ul>}
 
     {userPanel && <div className="cw-panel" role="group" aria-label={`${userPanel.name} 음량`}>
-      <Slider label={`${userPanel.name} 음량`} value={userPanel.volume ?? 100} onChange={(v) => send({ type: 'userVolume', userId: userPanel.id, volume: v })} />
+      <strong className="cw-panel-name">{userPanel.name}</strong>
+      <Slider label={`${userPanel.name} 목소리 음량`} text="목소리" value={userPanel.volume ?? 100} disabled={userPanel.userMuted} onChange={(v) => send({ type: 'userVolume', userId: userPanel.id, volume: v })} />
+      {userPanel.stream && <Slider label={`${userPanel.name} 공유 소리 음량`} text="공유 소리" value={userPanel.stream.muted ? 0 : userPanel.stream.volume} disabled={userPanel.userMuted}
+        onChange={(v) => send({ type: 'streamVolume', userId: userPanel.id, volume: v, muted: false })} />}
       <label className="cw-pref">
         <input type="checkbox" checked={!!userPanel.userMuted} onChange={(e) => send({ type: 'userVolume', userId: userPanel.id, muted: e.target.checked })} />
-        <span>음소거 (나에게만)</span>
+        <span>나에게만 음소거</span>
       </label>
     </div>}
     {panel === 'input' && <div className="cw-panel" role="group" aria-label="마이크 음량"><Slider label="마이크 음량" value={a.inputVolume} onChange={(v) => audio({ inputVolume: v })} /></div>}

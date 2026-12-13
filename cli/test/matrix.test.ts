@@ -17,6 +17,7 @@ type Exp = number | 'empty';
 const EXPECT: Array<[string, (ctx: Fx) => string[], Exp[]]> = [
   ['doc.list', () => ['doc', 'list', '--limit', '5'], [0, 0, 0, 0, 0, 'empty', 0]],
   ['doc.get', (f) => ['doc', 'get', '--target', f.doc], [0, 0, 0, 0, 0, 5, 0]],
+  ['studio.source', (f) => ['studio', 'source', f.doc, '--rev', 'r1'], [0, 0, 0, 0, 0, 5, 0]],
   ['doc.create', () => ['doc', 'create', '--title', 'm', '--discipline', 'dev', '--reason', '행렬 시험'], [4, 0, 0, 0, 4, 4, 0]],
   ['build.create', (f) => ['build', 'create', '--name', `9.${f.n()}.0`, '--title', 'm'], [4, 0, 0, 0, 4, 4, 0]],
   ['issue.create', () => ['issue', 'create', '--title', 'm', '--type', 'task', '--priority', 'p3', '--discipline', 'dev'], [0, 0, 0, 0, 4, 4, 0]],

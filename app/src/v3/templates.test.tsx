@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { decodeBook } from '../scenario/model';
 import type { DocTemplate } from '../lib/types';
 
 const h = vi.hoisted(() => ({
@@ -96,6 +97,20 @@ describe('새 기획서 창', () => {
     expect(screen.getByRole('button', { name: /^퀘스트/ }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('목표')).toBeTruthy();
     expect(screen.getByText('보상')).toBeTruthy();
+  });
+
+  it('시나리오는 제목과 무관하게 첫 회차를 저장하고 생성된 문서의 편집 경로로 이동한다', async () => {
+    h.templates.data = [];
+    h.rpc.mockResolvedValue(73);
+    render(<CreateDocumentModal parent={null} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^시나리오/ }));
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: '빈 항구' } });
+    fireEvent.click(screen.getByRole('button', { name: '만들기' }));
+    await waitFor(() => expect(h.nav).toHaveBeenCalledWith('/docs/73/edit'));
+    const [name, args] = h.rpc.mock.calls[0];
+    expect(name).toBe('create_document');
+    expect(args.p_title).toBe('빈 항구');
+    expect(decodeBook(args.p_content)?.chapters[0].scenes[0].body).toBe('');
   });
 
   it('템플릿 본문·기본 직군으로 만든다 (기존 create_document RPC 그대로)', async () => {

@@ -1,0 +1,54 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font-family: 'Pretendard Variable', 'Malgun Gothic', sans-serif;
+  background: var(--bg);
+}
+.ais {
+  height: 100dvh;
+  padding: 18px;
+  gap: 16px;
+}
+.ais > .ais-row {
+  padding: 6px 10px;
+}
+.ais > .ais-row strong {
+  font-size: 20px;
+}
+.ais > .ais-row span {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.ais-pane {
+  box-shadow: 0 4px 18px #25385908;
+}
+.ais .ais-pad pre {
+  line-height: 2.1;
+}
+.ais-hit {
+  border-radius: 4px;
+  padding: 4px;
+}
+.folio-search .welcome {
+  background: #153e40;
+  color: white;
+  padding: 20px 22px;
+  border-radius: 12px;
+  margin: 0 0 18px;
+  display: block;
+}
+.welcome h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.welcome p {
+  color: #cef3ed;
+}
+.welcome button {
+  margin: 8px 0 0;
+  font-weight: 650;
+}
+button {
+  cursor: pointer;
+}

@@ -1,0 +1,118 @@
+.folio-knowledge {
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  padding: 14px;
+  height: 100%;
+  overflow: auto;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.folio-knowledge :is(header, nav, .fk-row, .fk-links) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.folio-knowledge header strong {
+  font-size: 18px;
+  margin-right: auto;
+}
+.folio-knowledge :is(fieldset, article) {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.folio-knowledge article {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 12px;
+  padding: 14px;
+}
+.folio-knowledge :is(h3, h4, p) {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+.folio-knowledge :is(small, p) {
+  color: var(--muted);
+}
+.folio-knowledge :is(button, input, textarea, select) {
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 6px 9px;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  max-width: 100%;
+  margin: 2px;
+}
+.folio-knowledge button {
+  cursor: pointer;
+  white-space: normal;
+}
+.folio-knowledge button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.folio-knowledge :is(button:hover, button[aria-pressed='true']) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-weak);
+}
+.folio-knowledge button.primary {
+  background: var(--primary-bg);
+  color: var(--on-primary);
+}
+.folio-knowledge label {
+  display: block;
+  padding: 4px;
+}
+.folio-knowledge label:has(input:checked) {
+  background: var(--accent-weak);
+}
+.folio-knowledge :is(textarea, label input:not([type='checkbox'])) {
+  display: block;
+  width: 100%;
+}
+.folio-knowledge .fk-scroll {
+  max-height: 32vh;
+  overflow: auto;
+}
+.folio-knowledge .fk-ref {
+  margin: 6px 0;
+  font-size: 13px;
+}
+.folio-knowledge .fk-tree {
+  margin-left: 8px;
+  border-left: 2px solid var(--accent);
+}
+.folio-knowledge .fk-tree > div {
+  padding-left: 16px;
+  position: relative;
+}
+.folio-knowledge .fk-tree > div:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20px;
+  width: 16px;
+  border-top: 2px solid var(--accent);
+}
+.folio-knowledge a {
+  color: var(--link);
+}
+.folio-knowledge pre {
+  max-height: 48vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.folio-knowledge [role='alert'] {
+  border-left: 3px solid var(--accent);
+  padding: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+}

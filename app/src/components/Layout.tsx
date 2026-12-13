@@ -34,6 +34,7 @@ import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
 import { chatTab, ChatShellEffects, ChatStatusItem, ChatTabBadge } from '../nav/chat';
 import { WhatsNewHost } from '../whatsnew/WhatsNewHost';
 import logo from '../assets/logo.svg';
+import { Sparkles } from 'lucide-react';
 
 const areas: { to: string; label: string; Icon: typeof House; short: string; disabled?: boolean }[] = [
   { to: '/', label: '홈', Icon: House, short: '홈' },
@@ -58,7 +59,8 @@ export function Layout() {
   const offlineSince = useSyncExternalStore(onOfflineState, offlineState);
   // 메신저가 켜진 워크스페이스에만 7번째 탭(설계 9.1)
   const messenger = useMessengerEnabled().enabled;
-  const tabs: typeof areas = messenger ? [...areas, chatTab] : areas;
+  const tabs: typeof areas = [...areas, ...(messenger ? [chatTab] : []),
+    { to: '/studio', label: 'AI 스튜디오', short: 'AI', Icon: Sparkles }];
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {

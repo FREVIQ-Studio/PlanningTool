@@ -1,0 +1,74 @@
+.folio-search {
+  color: var(--text);
+  padding: 16px;
+  overflow: auto;
+  height: 100%;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.folio-search :is(input, select, button) {
+  max-width: 100%;
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.folio-search button {
+  cursor: pointer;
+  text-align: left;
+  white-space: normal;
+  margin: 3px;
+  color: var(--link);
+}
+.folio-search button:hover {
+  background: var(--accent-weak);
+}
+.folio-search button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.folio-search .fs-primary {
+  background: var(--primary-bg);
+  color: var(--on-primary);
+}
+.folio-search :is(form, div) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.folio-search input {
+  flex: 1;
+  min-width: 10ch;
+}
+.folio-search small {
+  color: var(--muted);
+}
+.folio-search .fs-results {
+  align-items: flex-start;
+  gap: 16px;
+}
+.fs-results section {
+  flex: 1 1 275px;
+  min-width: 0;
+}
+.folio-search article {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.folio-search p {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+.folio-search aside {
+  background: var(--accent-weak);
+  padding: 12px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.folio-search summary {
+  cursor: pointer;
+}

@@ -11,6 +11,7 @@ import { paged } from '../registry/paging';
 import { A, cmd } from '../registry/types';
 import { plainText } from '../edit/plain';
 import { uploadAttachment } from './attach';
+import { studioSearch } from './studioSearch';
 
 const revArg = z.union([z.string(), z.number()]).optional().describe('rev_no, vN, head, published');
 
@@ -54,6 +55,7 @@ function bodyOf(a: { body?: string; body_file?: string }): string {
 }
 
 export const collabCommands = [
+  studioSearch,
   // ── 리비전 검토 ──
   cmd({
     name: 'review.list', summary: '검토 요청 목록', risk: 'R',

@@ -1,0 +1,110 @@
+.folio-story {
+  color: var(--text);
+  background: var(--bg);
+  padding: 16px;
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.folio-story :is(article, section, details, .fs-graph) {
+  display: block;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.folio-story fieldset {
+  display: block;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+.folio-story label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+  margin: 10px 0;
+  min-width: 0;
+}
+.folio-story :is(input, select, textarea, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  font-weight: 400;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+.folio-story :is(input, textarea) {
+  width: 100%;
+}
+.folio-story textarea {
+  resize: vertical;
+}
+.folio-story :is(button, summary, svg g) {
+  cursor: pointer;
+}
+.folio-story button {
+  margin: 2px;
+}
+.folio-story button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.folio-story button:enabled:hover {
+  border-color: var(--accent);
+}
+.folio-story :is(button[aria-pressed='true'], .fs-save button:enabled) {
+  background: var(--primary-bg);
+  color: var(--on-primary);
+}
+.folio-story .fs-row,
+.folio-story .fs-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.folio-story .fs-line {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin: 10px 0;
+}
+.folio-story .fs-line label {
+  flex: 1 1 140px;
+}
+.folio-story .fs-save {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  padding: 8px;
+  border-radius: 8px;
+}
+.folio-story :is(p, pre) {
+  white-space: pre-wrap;
+  font-family: inherit;
+  color: var(--muted);
+}
+.folio-story [role='alert'] {
+  color: var(--danger);
+}
+.folio-story img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+}
+.folio-story .fs-graph {
+  overflow: auto;
+  max-height: 380px;
+}
+.folio-story svg {
+  max-width: none;
+}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { isScenario } from '../scenario/model';
 import { useMarkSeen } from '../lib/seenMarks';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
@@ -81,6 +82,10 @@ function DocumentDetail() {
   if (doc.isLoading) return <Loading />;
   if (doc.error || !d) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
 
+  if (!version && !search.size && canEdit && !offline && !d.deleted_at && d.kind !== 'canvas' &&
+    head.data?.document_id === docId && isScenario(head.data.content)) {
+    return <Navigate replace to={`/docs/${docId}/edit`} />;
+  }
   const effectiveTab = offline && selectedTab === 'draft' ? 'published' : selectedTab === 'published' && !d.latest_published_rev_id && !version && !offline ? 'draft' : selectedTab;
   const draft = specificDraftId ? specificDraft.data?.document_id === d.id ? specificDraft.data : undefined : head.data;
   const rev = version ? byVer.data : effectiveTab === 'draft' ? draft : published.data;

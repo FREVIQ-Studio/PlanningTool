@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio",
+  "description": "분리된 편집 창의 미저장 변경 확인 후 닫기",
+  "windows": ["studio-story", "studio-knowledge"],
+  "permissions": ["core:event:default", "core:window:allow-destroy"]
+}

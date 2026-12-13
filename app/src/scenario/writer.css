@@ -1,0 +1,370 @@
+.shell-body.shell-with-panel:has(.sw-writer) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.shell-body:has(.sw-writer) > :not(main),
+.content:has(.sw-writer) > .shell-subviews {
+  display: none;
+}
+.content:has(.sw-writer) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.sw-writer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sw-writer.sw-focus {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.sw-writer :is(button, a) {
+  border: 0;
+  background: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  gap: 6px;
+  cursor: pointer;
+  padding: 7px 9px;
+  border-radius: 7px;
+  font: inherit;
+  line-height: 1.4;
+}
+.sw-writer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sw-writer :is(button:hover:not(:disabled), a:hover, button[aria-pressed='true']) {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+.sw-writer svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.sw-writer :is(input, textarea, select) {
+  font: inherit;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: inherit;
+  border-radius: 7px;
+  padding: 7px 9px;
+  max-width: 100%;
+}
+.sw-writer textarea {
+  resize: vertical;
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+}
+.sw-writer .sw-bar,
+.sw-line,
+.sw-alert,
+.sw-binder h3,
+.sw-row,
+.sw-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sw-bar {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 15px;
+  white-space: nowrap;
+  background: var(--surface);
+}
+.sw-bar .sw-title {
+  flex: 1;
+  border: 1px solid transparent;
+  font-weight: 650;
+  font-size: 16px;
+}
+.sw-bar .sw-title:hover {
+  border-color: var(--line);
+}
+.sw-writer small,
+.sw-tools p,
+.sw-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sw-bar small {
+  margin-right: 14px;
+}
+.sw-writer button.sw-save {
+  background: var(--primary-bg, var(--accent));
+  color: var(--on-primary, white);
+  padding: 8px 15px;
+}
+.sw-alert {
+  padding: 6px 18px;
+  background: var(--accent-weak);
+  flex-wrap: wrap;
+}
+.sw-alert button {
+  text-decoration: underline;
+  font-weight: bold;
+}
+.sw-desk {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.sw-binder,
+.sw-tools {
+  flex: 0 0 clamp(204px, 17vw, 270px);
+  overflow: auto;
+  padding: 16px 12px;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 13px;
+}
+.sw-binder h3 {
+  font-size: 15px;
+  margin: 0 0 16px;
+  padding-left: 8px;
+}
+.sw-binder h3 button {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--accent-strong);
+}
+.sw-row {
+  margin: 3px 0;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.sw-row.current {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+.sw-row .sw-jump {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 9px 11px;
+}
+.sw-row span {
+  display: none;
+}
+.sw-row:is(:hover, :focus-within) span {
+  display: flex;
+}
+.sw-row span button {
+  padding: 5px;
+}
+.sw-scenes {
+  border-left: 1px solid var(--line-strong);
+  margin: 5px 0 12px 17px;
+  padding-left: 9px;
+  color: var(--muted);
+}
+.sw-scenes .sw-row {
+  font-weight: 400;
+}
+.sw-scenes .current {
+  background: var(--surface);
+}
+.sw-center {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.sw-paper {
+  overflow: auto;
+  flex: 1;
+  scroll-padding-top: 110px;
+}
+.sw-paper article {
+  width: min(100%, 810px);
+  margin: auto;
+  padding: clamp(32px, 6vh, 80px) clamp(22px, 4vw, 68px) 25vh;
+}
+.sw-paper h1 {
+  font:
+    700 29px/1.45 'Batang',
+    '바탕',
+    serif;
+  margin: 6px 0 27px;
+  letter-spacing: -0.04em;
+}
+.sw-paper small {
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+.sw-writer textarea.sw-body {
+  font:
+    18px/2.05 'Batang',
+    '바탕',
+    serif;
+  letter-spacing: 0.008em;
+  word-break: normal;
+  overflow: hidden;
+  resize: none;
+  outline: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  margin: 0;
+  caret-color: var(--accent-strong);
+}
+.sw-body::selection {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+.sw-divider {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 16px;
+  margin: 24px 0;
+}
+.sw-divider:before,
+.sw-divider:after {
+  content: '';
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.sw-count {
+  text-align: center;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+.sw-tools {
+  flex-basis: clamp(285px, 23vw, 370px);
+  padding: 0;
+  border-left: 1px solid var(--line);
+  border-right: none;
+  display: flex;
+  flex-direction: column;
+}
+.sw-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sw-tabs button {
+  padding: 8px 1px;
+  white-space: nowrap;
+}
+.sw-tools-body {
+  padding: 18px;
+  overflow: auto;
+}
+.sw-tools :is(h4, label) {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  margin: 19px 0 9px;
+}
+.sw-tools textarea {
+  font-weight: 400;
+  font-size: 14px;
+}
+.sw-tools input {
+  width: 100%;
+}
+.sw-line {
+  justify-content: space-between;
+}
+.sw-card {
+  padding: 13px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 10px;
+}
+.sw-writer .sw-edge,
+.sw-writer .sw-result {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.sw-edge b {
+  border-radius: 18px;
+  padding: 6px 12px;
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+  max-width: 44%;
+}
+.sw-edge i {
+  flex: 1;
+  border-bottom: 1px dashed var(--accent-strong);
+}
+.sw-path {
+  border-left: 2px solid var(--accent-strong);
+  padding: 4px 8px;
+  margin: 12px 0;
+}
+.sw-path button {
+  display: block;
+  text-align: left;
+}
+.sw-tools .folio-story {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  max-height: none;
+}
+.sw-tools .folio-story button[hidden] {
+  display: none;
+}
+@media (max-width: 999px) {
+  .sw-writer .sw-bar {
+    padding: 7px;
+    gap: 2px;
+    font-size: 13px;
+  }
+  .sw-bar small {
+    display: none;
+  }
+  .sw-binder,
+  .sw-tools {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 2;
+    width: min(300px, 85vw);
+    box-shadow: 0 6px 28px #0001;
+  }
+  .sw-tools {
+    inset: 0 0 0 auto;
+  }
+}
+@media (max-width: 600px) {
+  .sw-writer .sw-bar {
+    flex-wrap: wrap;
+  }
+  .sw-bar .sw-title {
+    flex-basis: calc(100% - 50px);
+  }
+  .sw-writer .sw-bar small {
+    display: block;
+    flex: 1;
+    white-space: normal;
+  }
+}

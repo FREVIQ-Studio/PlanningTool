@@ -20,6 +20,8 @@ import { ensureKoreanFontsLoaded } from './canvasFonts';
 import { hydrateScene, stripScene, syncAndReuploadImages } from './canvasCodec';
 import { SupabaseAttachmentStore } from './supabaseAttachmentStore';
 import { useDocTheme } from './useDocTheme';
+import { useCanvasAutosave } from './canvasDraft';
+import { OtherDrafts } from '../docs/OtherDrafts';
 import type { AttRef, HydratedScene } from './types';
 
 interface LeaseState {
@@ -69,6 +71,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
   if (!storeRef.current) storeRef.current = new SupabaseAttachmentStore(uid);
 
   const draftKey = `canvas-draft:${uid}:${doc.id}:${baseRev}`;
+  const autosave = useCanvasAutosave({ api, stage: stageRef, draftKey, docId: doc.id, title, savedTitle: head.data?.title, ptFiles: ptFilesRef, onStatus: setStatus });
 
   // 1. 초기 장면 hydrate + 한글 폰트 선로드
   useEffect(() => {
@@ -192,9 +195,11 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
     if (!api || !lease.acquired || !leaseTokenRef.current || saving) return null;
     setSaving(true);
     setStatus('저장 중…');
+    const sign = autosave.snapshot();
     try {
       const json = await buildStrippedJson();
-      try { localStorage.setItem(draftKey, JSON.stringify({ title, json, at: Date.now() })); } catch { /* 무시 */ }
+      const mine = autosave.claim();
+      if (mine) try { localStorage.setItem(draftKey, JSON.stringify({ title, json, at: Date.now() })); } catch { /* 무시 */ }
       const res = await rpc<{ rev_no: number; unchanged: boolean }>('save_document_v2', {
         p: {
           id: doc.id,
@@ -205,7 +210,8 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
           lease_token: leaseTokenRef.current,
         },
       });
-      try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
+      if (mine) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
+      autosave.saved(sign);
       setBaseRev(res.rev_no);
       setDirty(false);
       setNote('');
@@ -227,7 +233,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
     } finally {
       setSaving(false);
     }
-  }, [api, lease.acquired, saving, buildStrippedJson, draftKey, title, doc.id, baseRev, note, toast, refresh]);
+  }, [api, lease.acquired, saving, buildStrippedJson, autosave.snapshot, autosave.saved, autosave.claim, draftKey, title, doc.id, baseRev, note, toast, refresh]);
 
   const saveAndPublish = async () => {
     const rev = dirty ? await save() : baseRev;
@@ -261,7 +267,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
       <div className="crumbs"><Link to="/docs">기획서</Link> › <Link to={`/docs/${doc.id}`}>{doc.title}</Link> › 캔버스 편집</div>
       <div className="b-canvas-toolbar">
         <div className="row gap">
-          <input className="b-canvas-title" value={title} disabled={!lease.acquired} onChange={(e) => { setTitle(e.target.value); setDirty(true); }} maxLength={200} aria-label="캔버스 제목" />
+          <input className="b-canvas-title" value={title} disabled={!lease.acquired} onChange={(e) => { setTitle(e.target.value); setDirty(true); autosave.mark(); }} maxLength={200} aria-label="캔버스 제목" />
           <input value={note} disabled={!lease.acquired} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택)" style={{ width: 180 }} maxLength={500} />
           <span className="muted small">r{baseRev}{status ? ` · ${status}` : ''}{dirty ? ' · 수정됨' : ''}</span>
         </div>
@@ -288,6 +294,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
         </div>
       )}
 
+      <OtherDrafts docId={doc.id} />
       <div className="b-canvas-stage" ref={stageRef}>
         <Excalidraw
           excalidrawAPI={(a) => setApi(a)}
@@ -299,7 +306,7 @@ export default function CanvasEditor({ doc }: { doc: DocumentRow }) {
             files: hydrated.files,
             scrollToContent: true,
           }}
-          onChange={() => { if (lease.acquired) setDirty(true); }}
+          onChange={() => { if (lease.acquired) { setDirty(true); autosave.mark(); } }}
           UIOptions={{
             canvasActions: { loadScene: false, toggleTheme: false },
             tools: { image: true },

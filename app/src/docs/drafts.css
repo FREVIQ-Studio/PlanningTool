@@ -1,0 +1,10 @@
+/* 저장 안 된 초안 복구함 */
+.doc-drafts { display: grid; gap: var(--sp-3); align-content: start; }
+.doc-draft-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-3); }
+.doc-draft-head > div:first-child { min-width: 0; flex: 1 1 260px; }
+.doc-draft h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.doc-draft-head p { margin: 4px 0 6px; }
+.doc-draft-head .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.doc-draft-compare { display: grid; gap: var(--sp-2); margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); min-width: 0; }
+.doc-draft-compare del { color: var(--danger); }
+.doc-draft-compare ins { color: var(--ok); text-decoration: none; }

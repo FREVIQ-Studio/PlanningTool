@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import { newBook, validated } from '../../app/src/scenario/model'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ensureBuilt, makeHome, runPt } from './helpers'
 import { parseDocument, serialize } from '../../app/src/ai-studio/story/model'
@@ -53,6 +53,17 @@ it('pt story check reads a real draft through the local permission layer', async
     const target = manuscript.out.data.id ?? manuscript.out.data.document_id
     const check = await pt(['story', 'check', String(target), '--rev', 'r1', '--full'])
     expect(check.out.data).toMatchObject({ existing: true, scenes: 1, story: { scenes: book.chapters[0].scenes } })
+    // 글만 고치면 구조 위치가 어긋난다: 저장 전에 막고 리비전을 만들지 않는다
+    const file = join(home.dir, 'pulled.md')
+    expect((await pt(['doc', 'pull', String(target), '--out', file])).code).toBe(0)
+    const pulled = readFileSync(file, 'utf8')
+    for (const broken of [pulled.replace('항구로 떠났다.', '항구에서 돌아왔다고 한다.'), pulled.replace(/<!-- folio-[\s\S]*?-->/g, '')]) {
+      writeFileSync(file, broken)
+      const push = await pt(['doc', 'push', file])
+      expect(push.code).not.toBe(0)
+      expect(push.out.error.message).toContain('집필 화면')
+    }
+    expect((await pt(['story', 'check', String(target)])).out.data).toMatchObject({ existing: true, scenes: 1 })
   } finally {
     await lite.close()
     home.cleanup()

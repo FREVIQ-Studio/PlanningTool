@@ -1,22 +1,33 @@
 // 이 PC에 남은 저장 안 된 초안. 편집기가 계정·기획서·기준 리비전별로 localStorage에 남긴다.
-// 다른 계정의 키는 읽지 않는다.
+// 다른 계정의 키는 읽지 않는다. 시나리오 집필 화면의 임시 원고(문서마다 하나)도 함께 찾는다.
+import { projectScope } from './project';
+
 export interface LocalDraft {
-  key: string; kind: 'markdown' | 'canvas'; docId: number; baseRev: number;
+  key: string; kind: 'markdown' | 'canvas' | 'scenario'; docId: number; baseRev: number;
   title: string; body: string | null; // 값이 깨졌으면 null
   at: number | null;
 }
 
 const PREFIX = { markdown: 'draft:', canvas: 'canvas-draft:' } as const;
+const MANUSCRIPT = (uid: string) => `folio:manuscript:${projectScope}:${uid}:`;
+/** 집필 화면이 쓰는 임시 원고 키 */
+export const manuscriptKey = (uid: string, docId: number) => MANUSCRIPT(uid) + docId;
 
 export function parseDraft(uid: string, key: string, raw: string | null): LocalDraft | null {
+  const scenario = uid ? /^([1-9]\d{0,14})$/.exec(key.startsWith(MANUSCRIPT(uid)) ? key.slice(MANUSCRIPT(uid).length) : '') : null;
+  if (scenario) return read({ key, kind: 'scenario', docId: Number(scenario[1]), baseRev: 0, title: '', body: null, at: null }, raw);
   const kind = key.startsWith(`${PREFIX.markdown}${uid}:`) ? 'markdown' : key.startsWith(`${PREFIX.canvas}${uid}:`) ? 'canvas' : null;
   if (!uid || !kind) return null;
   const m = /^([1-9]\d{0,14}):(\d{1,9})(?::\d{1,16})?$/.exec(key.slice(PREFIX[kind].length + uid.length + 1));
   if (!m) return null;
-  const out: LocalDraft = { key, kind, docId: Number(m[1]), baseRev: Number(m[2]), title: '', body: null, at: null };
+  return read({ key, kind, docId: Number(m[1]), baseRev: Number(m[2]), title: '', body: null, at: null }, raw);
+}
+
+function read(out: LocalDraft, raw: string | null): LocalDraft {
   try {
-    const v = JSON.parse(raw ?? '') as { title?: unknown; content?: unknown; json?: unknown; at?: unknown } | null;
-    const body = kind === 'markdown' ? v?.content : v?.json;
+    const v = JSON.parse(raw ?? '') as { title?: unknown; content?: unknown; json?: unknown; at?: unknown; base?: unknown } | null;
+    const body = out.kind === 'canvas' ? v?.json : v?.content;
+    if (out.kind === 'scenario' && Number.isInteger(v?.base)) out.baseRev = v!.base as number;
     if (typeof v?.title === 'string') out.title = v.title;
     if (typeof body === 'string') out.body = body;
     if (typeof v?.at === 'number') out.at = v.at;

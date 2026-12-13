@@ -17,7 +17,7 @@ import { useDocEditLease } from '../lib/editLease';
 import { rpc, type ApiError } from '../lib/api';
 import { useRefresh } from '../lib/queries';
 import { emitAppEvent } from '../lib/events';
-import { projectScope } from '../lib/project';
+import { manuscriptKey } from '../lib/drafts';
 import { usePublishConfirm } from '../components/PublishConfirm';
 import { move } from '../ai-studio/story/model';
 import { type Book, type Scene, type Evidence, newChapter, newScene, validated, decodeBook } from './model';
@@ -159,7 +159,7 @@ function Row({
 }
 
 export default function Writer({ doc, head, uid, initial }: Props) {
-  const key = 'folio:manuscript:' + projectScope + ':' + uid + ':' + doc.id;
+  const key = manuscriptKey(uid, doc.id);
   const [offer, setOffer] = useState(() => recover(key));
   const [orig, saved] = useState({ base: head.rev_no, title: head.title, book: initial });
   const [title, setTitle] = useState(head.title);
@@ -225,7 +225,7 @@ export default function Writer({ doc, head, uid, initial }: Props) {
             try {
               localStorage.setItem(
                 key,
-                JSON.stringify({ title, content: validated(book), base: orig.base, scene: active }),
+                JSON.stringify({ title, content: validated(book), base: orig.base, scene: active, at: Date.now() }),
               );
               return true;
             } catch {

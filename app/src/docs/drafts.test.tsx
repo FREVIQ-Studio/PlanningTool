@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
-import { listDrafts, parseDraft, setAsideDraft } from '../lib/drafts';
+import { listDrafts, manuscriptKey, parseDraft, setAsideDraft } from '../lib/drafts';
+import { newBook, validated } from '../scenario/model';
 
 const h = vi.hoisted(() => ({ uid: 'u1', offline: false, docs: [] as unknown[], fail: false, rev: {} as Record<string, unknown>, ask: vi.fn(), toast: vi.fn(), calls: [] as string[] }));
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ offline: h.offline, canEdit: true, profile: { id: h.uid } }) }));
@@ -139,5 +140,35 @@ describe('캔버스 임시 저장', () => {
   it('요소가 바뀌면 서명이 달라진다', () => {
     expect(sceneSign([el('a')])).toBe(sceneSign([el('a')]));
     expect(sceneSign([el('a')])).not.toBe(sceneSign([el('a', { version: 2 })]));
+  });
+});
+
+describe('시나리오 임시 원고', () => {
+  const manuscript = () => {
+    const book = newBook();
+    book.chapters[0].memo = '혼자 보는 메모';
+    book.chapters[0].scenes[0].body = '서윤은 항구로 떠났다.';
+    return validated(book);
+  };
+  it('집필 화면의 임시 원고도 찾고 다른 계정 것은 읽지 않는다', () => {
+    put(manuscriptKey('u1', 5), { title: '유리항구', content: manuscript(), base: 4, scene: 's', at: 6000 });
+    put(manuscriptKey('u2', 5), { title: '남의 원고', content: 'x', base: 4 });
+    expect(listDrafts('u1')[0]).toMatchObject({ kind: 'scenario', docId: 5, baseRev: 4, title: '유리항구', at: 6000 });
+    expect(listDrafts('u1')).toHaveLength(2);
+  });
+  it('복구함은 글만 복사하고 복원은 집필 화면으로 보낸다', async () => {
+    localStorage.clear();
+    put(manuscriptKey('u1', 5), { title: '유리항구', content: manuscript(), base: 4, scene: 's', at: 6000 });
+    show();
+    expect((await screen.findByText('집필 화면에서 복원')).closest('a')?.getAttribute('href')).toBe('/docs/5/edit');
+    fireEvent.click(screen.getByText('글만 복사'));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(write.mock.calls[0][0]).toContain('서윤은 항구로 떠났다.');
+    expect(write.mock.calls[0][0]).not.toContain('folio-index');
+    fireEvent.click(screen.getByText('최신본과 비교'));
+    await screen.findByText(/서윤은 항구로 떠났다/);
+    expect(document.body.textContent).not.toContain('folio-index');
+    // 임시 원고는 그대로 남는다
+    expect(listDrafts('u1')).toHaveLength(1);
   });
 });

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import type { DiffSlotProps } from '../lib/types';
 import { diffTables, parseMarkdownTables } from '../lib/tables';
+import { readable } from '../scenario/model';
 import { Badge, Card, DataTable, EmptyState, Segmented } from '../components/ui/index';
 import '../styles/laneA/collaboration.css';
 
@@ -29,7 +30,8 @@ export function MarkdownDiff({ from, to }: DiffSlotProps) {
 }
 
 export function DiffView({ a, b, aLabel, bLabel }: { a: string; b: string; aLabel: string; bLabel: string }) {
-  const parts = diffLines(a, b);
+  // 시나리오 원고는 뒤에 붙는 구조 정보(주석)를 빼고 글만 견준다
+  const parts = diffLines(readable(a), readable(b));
   const changed = parts.some((p) => p.added || p.removed);
   return (
     <div className="diff">

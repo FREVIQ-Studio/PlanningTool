@@ -42,17 +42,18 @@
 .shell-dashboard-list .changes .when { width: auto; grid-column: 3; grid-row: 2; }
 .shell-dashboard-list .changes .who { grid-column: 2; grid-row: 2; color: var(--muted); }
 .shell-dashboard-list .changes .why { grid-column: 2 / -1; padding: 0; }
-/* 상단 막대가 창보다 넓어지지 않게: 짧은 이름 → 작업 공간 이름·검색 글자 숨김(창의 최소 너비 960px까지) */
-@media (max-width: 1300px) {
+/* 상단 막대가 창보다 넓어지지 않게: 짧은 이름 → 작업 공간 이름·검색 글자 숨김 → 탭 아이콘 숨김(창의 최소 너비 960px까지) */
+@media (max-width: 1440px) {
   .shell-tab-label { display: none; }
   .shell-tab-short { display: inline; }
   .shell-search kbd { display: none; }
 }
-@media (max-width: 1200px) {
+@media (max-width: 1290px) {
   .shell-topbar { gap: 10px; padding-inline: 14px; }
   .shell-topbar .brand span, .shell-search span { display: none; }
   .shell-tab { padding-inline: 9px; gap: 5px; }
 }
+@media (max-width: 1060px) { .shell-topbar .shell-tab svg { display: none; } }
 @media (max-width: 1100px) {
   .shell-dashboard-hero, .shell-dashboard-side { grid-column: span 6; }
   .shell-dashboard-list { grid-column: 1 / -1; }

@@ -35,6 +35,7 @@ function preferredMode(): EditorMode {
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
 import { scenarioMarker, decodeBook } from '../scenario/model';
+import { BrokenManuscript } from '../scenario/Broken';
 const Writer = lazy(() => import('../scenario/Writer'));
 export function DocEditPage() {
   const { id } = useParams();
@@ -58,8 +59,10 @@ function EditRoute({ docId }: { docId: number }) {
   if (!opened.content.startsWith(scenarioMarker)) return <DocumentEdit />;
   if (!canEdit || !session) return <ErrorBox error="편집 권한이 없습니다." />;
   const book = decodeBook(opened.content);
-  if (!book) return <ErrorBox error="원고 구조가 변경되어 편집을 중단했습니다. 기획서 이력을 확인하세요." />;
-  return <Suspense fallback={<Loading />}><Writer uid={session.user.id} doc={doc.data} head={revision ?? opened} initial={book} /></Suspense>;
+  // 열 때부터 깨져 있었으면 최신 리비전을 따라간다(되돌린 뒤 바로 집필 화면이 열리게)
+  const now = revision && !book ? decodeBook(revision.content) : null;
+  if (!book && !now) return <BrokenManuscript docId={docId} head={revision ?? opened} canEdit={canEdit} />;
+  return <Suspense fallback={<Loading />}><Writer uid={session.user.id} doc={doc.data} head={revision ?? opened} initial={(book ?? now)!} /></Suspense>;
 }
 
 function DocumentEdit() {

@@ -61,6 +61,12 @@ export async function appendImagesToNewIssue(issueId: number, files: File[], des
   if (!files.length) return 0;
   const refs: string[] = [];
   for (const f of files) refs.push(await uploadIssueImage(issueId, f));
+  return appendRefsToIssue(issueId, refs, description);
+}
+
+// 이미 올린 첨부의 마크다운을 이슈 설명 끝에 붙이고 붙인 개수를 돌려준다.
+export async function appendRefsToIssue(issueId: number, refs: string[], description: string) {
+  if (!refs.length) return 0;
   const row = await select<{ version: number; description: string } | null>((s) => s.from('issues').select('version,description').eq('id', issueId).maybeSingle());
   const base = row?.description ?? description;
   await rpc('update_issue', { p_id: issueId, p_expected_version: row?.version ?? 1, p_patch: { description: `${base}${base ? '\n\n' : ''}${refs.join('\n')}` }, p_reason: null });

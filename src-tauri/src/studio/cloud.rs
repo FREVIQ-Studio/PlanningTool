@@ -1,188 +1,136 @@
+//! Interactive vendor programs own the console and authentication. Only the
+//! bundled pt child can read a reviewed request or submit a draft over IPC.
 use super::*;
 use serde_json::json;
-mod codex;
+use std::path::Path;
+#[cfg(windows)]
+mod console;
 
-const VAULT: &str = "Windows 자격 증명 관리자에 접근할 수 없습니다.";
-const EXPIRED: &str = "인증이 만료됐거나 권한이 없습니다. 설정에서 다시 연결하세요.";
-const EMPTY: &str = "사용 가능한 텍스트 모델이 없습니다.";
-pub(super) fn valid(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 128
-        && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
-}
-fn entry(provider: Provider, profile: Uuid) -> Result<keyring::Entry, String> {
-    if !cfg!(windows) {
-        return Err(VAULT.into());
-    }
-    let name = match provider {
-        Provider::Claude => "Claude",
-        Provider::Gemini => "Gemini",
-        _ => return Err(FAILED.into()),
-    };
-    keyring::Entry::new("Folio.AI", &format!("{name}-{profile}")).map_err(|_| VAULT.into())
-}
-fn read(e: &keyring::Entry) -> Result<Option<String>, String> {
-    match e.get_password() {
-        Ok(s) => Ok(Some(s)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(_) => Err(VAULT.into()),
-    }
-}
-fn forget(e: &keyring::Entry) -> Result<(), String> {
-    match e.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err(VAULT.into()),
-    }
-}
-async fn api(p: Provider, key: &str, query: Option<(&str, String)>) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(if query.is_some() { 120 } else { 20 }))
-        .build()
-        .map_err(|_| FAILED)?;
-    let mut auth = reqwest::header::HeaderValue::from_str(key).map_err(|_| EXPIRED)?;
-    auth.set_sensitive(true);
-    let req = match p {
-        Provider::Claude => {
-            let request =
-                match query {
-                    None => client.get("https://api.anthropic.com/v1/models?limit=100"),
-                    Some((model, prompt)) => client
-                        .post("https://api.anthropic.com/v1/messages")
-                        .json(&json!({
-                            "model": model,
-                            "max_tokens": 8192,
-                            "messages": [{"role":"user","content": prompt}]
-                        })),
-                };
-            request
-                .header("anthropic-version", "2023-06-01")
-                .header("x-api-key", auth)
+const INSTALL: &str = "AI 연결 설정에서 공식 프로그램을 설치하세요.";
+const LOGIN: &str = "AI 연결 설정에서 구독 계정으로 로그인하세요.";
+const CANCEL: &str = "취소했습니다.";
+const TIMEOUT: &str = "120초가 지났습니다. 다시 시도하세요.";
+const TEAM: &str =
+    "현재 팀 계정과 연결할 수 없습니다. Folio에 다시 로그인하고 같은 버전의 pt를 확인하세요.";
+
+impl Provider {
+    fn binary(self) -> &'static str {
+        match self {
+            Self::Claude => "claude.exe",
+            Self::Codex => "codex.exe",
+            Self::Gemini => "agy.exe",
         }
-        Provider::Gemini => {
-            let request = match query {
-                None => client.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"),
-                Some((model,prompt)) => client
-                    .post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
-                    .json(&json!({"contents":[{"parts":[{"text":prompt}]}]})),
-            };
-            request.header("x-goog-api-key", auth)
-        }
-        _ => return Err(FAILED.into()),
-    };
-    let mut r = req.send().await.map_err(|e| {
-        if e.is_timeout() {
-            "연결 시간이 초과됐습니다."
-        } else {
-            FAILED
-        }
-    })?;
-    match r.status().as_u16() {
-        200 => (),
-        400 => return Err("API 키와 선택한 모델을 확인하세요.".into()),
-        401 | 403 => return Err(EXPIRED.into()),
-        429 => return Err("사용 한도를 확인하세요.".into()),
-        _ => return Err(FAILED.into()),
     }
-    let mut bytes = vec![];
-    while let Some(chunk) = r.chunk().await.map_err(|_| FAILED)? {
-        if bytes.len() + chunk.len() > LIMIT {
-            return Err(OUTPUT.into());
-        }
-        bytes.extend_from_slice(&chunk);
+    fn program(self) -> Option<PathBuf> {
+        let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
+        let base = home().ok()?;
+        let paths = [
+            base.join(".local/bin").join(self.binary()),
+            local.join(match self {
+                Self::Claude => "Programs/Claude/claude.exe",
+                Self::Codex => "Programs/OpenAI/Codex/bin/codex.exe",
+                Self::Gemini => "agy/bin/agy.exe",
+            }),
+        ];
+        paths
+            .into_iter()
+            .find(|p| p.is_absolute() && p.is_file())
+            .or_else(|| {
+                env::split_paths(&env::var_os("PATH")?)
+                    .filter(|d| d.is_absolute())
+                    .map(|d| d.join(self.binary()))
+                    .find(|p| p.is_file() && signed(p, self))
+            })
     }
-    serde_json::from_slice(&bytes).map_err(|_| OUTPUT.into())
+    fn status(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &["auth", "status", "--json"],
+            Self::Codex => &["login", "status"],
+            Self::Gemini => &["login", "--status"],
+        }
+    }
+    fn login(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &["auth", "login"],
+            _ => &["login"],
+        }
+    }
 }
-fn models(p: Provider, v: &Value) -> Result<Vec<String>, String> {
-    let mut ids = vec![];
-    for m in v["data"]
-        .as_array()
-        .or(v["models"].as_array())
-        .ok_or(OUTPUT)?
+fn hidden(cmd: &mut Command) {
+    #[cfg(windows)]
     {
-        let id = match p {
-            Provider::Claude => m["id"].as_str().filter(|s| s.starts_with("claude-")),
-            Provider::Gemini
-                if m["supportedGenerationMethods"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|x| x == "generateContent")) =>
-            {
-                m["name"]
-                    .as_str()
-                    .and_then(|n| n.strip_prefix("models/"))
-                    .filter(|n| {
-                        n.starts_with("gemini-")
-                            && !["image", "tts", "audio", "robotics"]
-                                .iter()
-                                .any(|s| n.contains(s))
-                    })
-            }
-            Provider::Codex if m["hidden"] != true => m["model"].as_str(),
-            _ => None,
-        };
-        if let Some(s) = id.filter(|s| valid(s)) {
-            if m["isDefault"] == true {
-                ids.insert(0, s.to_owned())
-            } else {
-                ids.push(s.to_owned())
-            }
-        }
-    }
-    if ids.is_empty() {
-        Err(EMPTY.into())
-    } else {
-        Ok(ids)
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
     }
 }
-async fn cancellable<T>(
-    flag: Arc<AtomicBool>,
-    f: impl std::future::Future<Output = Result<T, String>>,
-) -> Result<T, String> {
-    let cancelled = async {
-        while !flag.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(60)).await
-        }
+fn signed(path: &Path, p: Provider) -> bool {
+    let Some(root) = env::var_os("SystemRoot") else {
+        return false;
     };
-    tokio::select! {
-        r=f=>r,
-        _=cancelled=>Err("취소했습니다.".into())
-    }
+    let mut cmd =
+        Command::new(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+    let publisher = match p {
+        Provider::Claude => "Anthropic, PBC",
+        Provider::Codex => "OpenAI OpCo, LLC",
+        Provider::Gemini => "Google LLC",
+    };
+    hidden(&mut cmd);
+    cmd.env("FOLIO_CANDIDATE",path).env("FOLIO_PUBLISHER",publisher)
+ .args(["-NoProfile","-NonInteractive","-Command",r#"$s=Get-AuthenticodeSignature -LiteralPath $env:FOLIO_CANDIDATE; if($s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne $env:FOLIO_PUBLISHER){exit 1}"#])
+ .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s|s.success())
 }
-pub(super) async fn generate(
-    p: Provider,
-    profile: Uuid,
-    model: String,
-    prompt: String,
-    flag: Arc<AtomicBool>,
-) -> Result<String, String> {
-    if matches!(p, Provider::Codex) {
-        return tauri::async_runtime::spawn_blocking(move || {
-            codex::generate(profile, model, prompt, flag)
-        })
-        .await
+fn status(p: Provider, exe: &Path, flag: &AtomicBool) -> Result<Value, String> {
+    let mut cmd = Command::new(exe);
+    hidden(&mut cmd);
+    let mut child = cmd
+        .args(p.status())
+        .current_dir(env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|_| FAILED)?;
+    let start = Instant::now();
+    loop {
+        if flag.load(Ordering::Acquire) || start.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(if flag.load(Ordering::Acquire) {
+                CANCEL
+            } else {
+                "로그인 확인 시간이 초과됐습니다."
+            }
+            .into());
+        }
+        if child.try_wait().map_err(|_| FAILED)?.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(60));
     }
-    let key = read(&entry(p, profile)?)?.ok_or(EXPIRED)?;
-    let v = cancellable(flag, api(p, &key, Some((&model, prompt)))).await?;
-    let parts = v
-        .pointer(if matches!(p, Provider::Claude) {
-            "/content"
-        } else {
-            "/candidates/0/content/parts"
-        })
-        .and_then(Value::as_array)
-        .ok_or(OUTPUT)?;
-    let text: String = parts
-        .iter()
-        .filter(|x| x["thought"] != true)
-        .filter_map(|x| x["text"].as_str())
-        .collect();
-    if text.trim().is_empty() || text.len() > 262144 || text.contains('\0') || text.contains(&key) {
-        return Err(OUTPUT.into());
-    }
-    Ok(text)
+    let out = child.wait_with_output().map_err(|_| FAILED)?;
+    parse_status(p, out.status.success(), &out.stdout, &out.stderr)
+}
+fn parse_status(p: Provider, success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Value, String> {
+    // Never propagate vendor output, including diagnostics that can contain credentials.
+    let mut account = None;
+    let connected = success
+        && match p {
+            Provider::Gemini => true,
+            Provider::Codex => [stdout, stderr].iter().any(|v| {
+                String::from_utf8_lossy(v)
+                    .to_ascii_lowercase()
+                    .contains("chatgpt")
+            }),
+            Provider::Claude => {
+                let v: Value = serde_json::from_slice(stdout).map_err(|_| FAILED)?;
+                account = v["email"]
+                    .as_str()
+                    .filter(|s| s.contains('@') && s.len() <= 254)
+                    .map(str::to_owned);
+                v["loggedIn"] == true && v["authMethod"] == "claude.ai"
+            }
+        };
+    Ok(json!({"installed":true,"connected":connected,"account":account.filter(|_|connected)}))
 }
 
 #[tauri::command]
@@ -190,17 +138,14 @@ pub async fn studio_check(
     window: WebviewWindow,
     id: String,
     provider: Provider,
-    profile: String,
     action: String,
-    secret: Option<String>,
 ) -> Result<Value, String> {
     if window.label() != "main"
         || window.app_handle().config().identifier == "com.planningtool.localai1213"
-        || !matches!(action.as_str(), "status" | "login" | "logout" | "check")
+        || !matches!(action.as_str(), "status" | "login")
     {
         return Err(FAILED.into());
     }
-    let profile = Uuid::parse_str(&profile).map_err(|_| FAILED)?;
     let key = (
         window.label().to_owned(),
         Uuid::parse_str(&id).map_err(|_| FAILED)?,
@@ -213,71 +158,137 @@ pub async fn studio_check(
         }
         jobs.insert(key.clone(), flag.clone());
     }
-    let result = async {
-        if matches!(provider, Provider::Codex) {
-            return tauri::async_runtime::spawn_blocking(move || {
-                codex::connect(window, profile, &action, flag)
-            })
-            .await
-            .map_err(|_| FAILED)?;
-        }
-        let e = entry(provider, profile)?;
-        if action == "logout" {
-            forget(&e)?;
-            return Ok(json!({"installed":true,"connected":false}));
-        }
-        if action == "status" {
-            return Ok(json!({"installed":true,"connected":read(&e)?.is_some()}));
-        }
-        let value = if action == "login" {
-            secret
-                .filter(|s| {
-                    s.len() >= 12 && s.len() <= 1000 && s.bytes().all(|b| b.is_ascii_graphic())
-                })
-                .ok_or("API 키를 확인하세요.")?
-        } else {
-            read(&e)?.ok_or(EXPIRED)?
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let Some(exe) = provider.program() else {
+            return Ok(json!({"installed":false,"connected":false}));
         };
-        let list = models(
-            provider,
-            &cancellable(flag.clone(), api(provider, &value, None)).await?,
-        )?;
-        if list.iter().any(|id| id.contains(&value)) {
-            return Err(OUTPUT.into());
-        }
-        if flag.load(Ordering::Acquire) {
-            return Err("취소했습니다.".into());
-        }
         if action == "login" {
-            e.set_password(&value).map_err(|_| VAULT)?
+            #[cfg(windows)]
+            console::login(&exe, provider, &flag)?;
+            #[cfg(not(windows))]
+            return Err(INSTALL.into());
         }
-        Ok(json!({"installed":true,"connected":true,"models":list}))
-    }
+        status(provider, &exe, &flag)
+    })
     .await;
     JOBS.lock().map_err(|_| FAILED)?.remove(&key);
-    result
+    result.map_err(|_| FAILED)?
 }
+
+#[cfg(windows)]
+pub(super) async fn generate(
+    window: &WebviewWindow,
+    p: Provider,
+    profile: Uuid,
+    origin: String,
+    prompt: String,
+    flag: Arc<AtomicBool>,
+) -> Result<String, String> {
+    let pt = crate::cli_exe(window.app_handle()).ok_or(TEAM)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let exe = p.program().ok_or(INSTALL)?;
+        if status(p, &exe, &flag)?["connected"] != true {
+            return Err(LOGIN.to_string());
+        }
+        let info = crate::run_cli_json(&pt, &["__folio-origin"]).map_err(|_| TEAM)?;
+        check_origin(&info, &origin, profile)?;
+        let storage = if info["server"] == true {
+            "folio-server-session"
+        } else {
+            "planningtool-session"
+        };
+        if !active(storage, profile) {
+            return Err(TEAM.into());
+        }
+        tauri::async_runtime::block_on(console::run(
+            exe, pt, p, profile, storage, origin, prompt, flag,
+        ))
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+fn active(storage: &str, profile: Uuid) -> bool {
+    crate::secure_get(storage.to_owned())
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .is_some_and(|s| s["user"]["id"] == profile.to_string())
+}
+#[cfg(not(windows))]
+pub(super) async fn generate(
+    _: &WebviewWindow,
+    _: Provider,
+    _: Uuid,
+    _: String,
+    _: String,
+    _: Arc<AtomicBool>,
+) -> Result<String, String> {
+    Err(INSTALL.into())
+}
+
+#[tauri::command]
+pub async fn studio_team(
+    window: WebviewWindow,
+    profile: String,
+    origin: String,
+) -> Result<bool, String> {
+    allowed(&window)?;
+    let profile = Uuid::parse_str(&profile).map_err(|_| TEAM)?;
+    let pt = crate::cli_exe(window.app_handle()).ok_or(TEAM)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = crate::run_cli_json(&pt, &["__folio-origin"]).map_err(|_| TEAM)?;
+        check_origin(&info, &origin, profile)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+fn check_origin(info: &Value, origin: &str, profile: Uuid) -> Result<bool, String> {
+    if info["origin"] != origin || !origin.starts_with("https://") {
+        return Err(TEAM.into());
+    }
+    Ok(info["other"] == true
+        || info["user"]
+            .as_str()
+            .is_some_and(|user| user != profile.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn filters_models() {
-        let catalog = json!({"models":[
-            {"name":"models/gemini-text","supportedGenerationMethods":["generateContent"]},
-            {"name":"models/gemini-image","supportedGenerationMethods":["generateContent"]}
-        ]});
-        assert_eq!(models(Provider::Gemini, &catalog).unwrap(), ["gemini-text"]);
-        assert!(!valid("../bad"));
-        assert!(!valid("--help"));
+    fn reject_wrong_bundle_and_detect_stale_profile() {
+        let id = Uuid::new_v4();
+        let root = "https://team.invalid";
+        assert!(check_origin(&json!({"origin":"https://old.invalid"}), root, id).is_err());
+        assert!(check_origin(&json!({"origin":root,"other":true}), root, id).unwrap());
+        assert!(check_origin(&json!({"origin":root,"user":"someone-else"}), root, id).unwrap());
+        assert!(!check_origin(&json!({"origin":root,"user":id.to_string()}), root, id).unwrap());
     }
-    #[cfg(windows)]
     #[test]
-    fn vault_round_trip() {
-        let e = entry(Provider::Claude, Uuid::new_v4()).unwrap();
-        e.set_password("synthetic").unwrap();
-        let saved = read(&e).unwrap();
-        forget(&e).unwrap();
-        assert_eq!(saved.as_deref(), Some("synthetic"));
-        assert!(read(&e).unwrap().is_none());
+    fn subscription_status_only() {
+        let p = Provider::Claude;
+        let signed = br#"{"loggedIn":true,"authMethod":"claude.ai","ignored":"private"}"#;
+        let v = parse_status(p, true, signed, b"").unwrap();
+        assert_eq!(v["connected"], true);
+        assert!(!v.to_string().contains("private"));
+        assert_eq!(
+            parse_status(p, false, signed, b"").unwrap()["connected"],
+            false
+        );
+        assert_eq!(
+            parse_status(Provider::Codex, true, b"", b"Logged in using ChatGPT").unwrap()
+                ["connected"],
+            true
+        );
+        assert_eq!(
+            parse_status(Provider::Codex, true, b"", b"other").unwrap()["connected"],
+            false
+        );
+        assert_eq!(
+            parse_status(Provider::Gemini, false, b"", b"expired").unwrap()["connected"],
+            false
+        );
     }
 }

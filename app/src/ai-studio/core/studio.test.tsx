@@ -14,6 +14,8 @@ function Draft() {
 const close = vi.hoisted(() => vi.fn(async (_handler: (e: { preventDefault(): void }) => void) => vi.fn()));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: close }) }));
 const { invoke, toast, rpc } = vi.hoisted(() => ({ invoke: vi.fn(), toast: vi.fn(), rpc: vi.fn() }));
+const team = vi.hoisted(() => ({ projectUrl: undefined as string | undefined }));
+vi.mock('../../lib/project', () => team);
 vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
@@ -45,6 +47,7 @@ vi.mock('../../lib/queries', () => ({
 }));
 
 beforeEach(() => {
+  team.projectUrl = undefined;
   localStorage.clear();
   invoke.mockReset();
   rpc.mockReset().mockResolvedValue([{ id: 'fixture', status: 'active', role: 'viewer' }]);
@@ -102,19 +105,17 @@ it('restores valid panels once and moves across tabs and zones', () => {
   expect(restore(['source', 'assistant', 'search'], JSON.stringify(bottom))).toEqual(bottom);
 });
 function show(connected = true) {
-  if (connected) localStorage.setItem('folio.studio.1.fixture.provider.codex', 'fixture-model');
   if (connected) localStorage.setItem('folio.studio.1.fixture.provider', 'codex');
   localStorage.setItem('folio.studio.1.fixture.layout', JSON.stringify({ active: { right: 'assistant' } }));
   render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Studio /> }])} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'AI 연결' })[0]);
 }
-it('blocks generation until a named provider and model are selected', () => {
-  localStorage.setItem('folio.studio.1.fixture.provider.claude', 'claude-test');
+it('blocks generation until a provider is selected', () => {
   show(false);
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
   expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('AI 제공자'), { target: { value: 'claude' } });
-  expect(screen.getByText(/api.anthropic.com · claude-test/)).toBeTruthy();
+  expect(screen.getByText(/Claude Code · 공식 프로그램/)).toBeTruthy();
   expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -189,12 +190,36 @@ it('requires fresh consent before every invoke and cancels a live request', asyn
   );
 });
 
-it('rejects a model change after opening consent', async () => {
+it('rejects a provider change after opening consent', async () => {
   show();
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
   fireEvent.click(screen.getByText('전송 내용 확인'));
-  localStorage.setItem('folio.studio.1.fixture.provider.codex', 'changed');
+  localStorage.setItem('folio.studio.1.fixture.provider', 'claude');
   fireEvent.click(screen.getByText('이번만 동의하고 전송'));
   await waitFor(() => expect(toast).toHaveBeenCalledWith('전송 대상이 변경되었습니다. 다시 확인하세요.'));
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('warns about stale pt before sharing the chosen revision with this team only', async () => {
+  team.projectUrl = 'https://team.invalid';
+  invoke.mockResolvedValueOnce(true).mockResolvedValueOnce('제안서');
+  show();
+  fireEvent.change(screen.getByLabelText('기획서'), { target: { value: '1' } });
+  fireEvent.change(screen.getByLabelText('리비전'), { target: { value: 'id:10' } });
+  fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
+  fireEvent.click(screen.getByText('전송 내용 확인'));
+  const send = await screen.findByText('현재 팀으로 연결하고 이번만 전송');
+  expect(invoke.mock.calls).toEqual([['studio_team', { profile: 'fixture', origin: team.projectUrl }]]);
+  expect(screen.getByText(/가상 질문.*과거 원문/)).toBeTruthy();
+  fireEvent.click(send);
+  await screen.findByText('제안서');
+  expect(invoke).toHaveBeenCalledWith(
+    'studio_generate',
+    expect.objectContaining({
+      profile: 'fixture',
+      origin: team.projectUrl,
+      prompt: expect.stringContaining('과거 원문'),
+    }),
+  );
+  expect(rpc).toHaveBeenCalledTimes(2);
 });

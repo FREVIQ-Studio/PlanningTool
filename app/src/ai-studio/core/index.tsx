@@ -452,6 +452,7 @@ export function Studio({ detached = false }: { detached?: boolean }) {
               ) : id === 'assistant' ? (
                 <Assistant
                   ctx={ctx}
+                  source={source}
                   provider={provider}
                   select={(p) => {
                     select(p);

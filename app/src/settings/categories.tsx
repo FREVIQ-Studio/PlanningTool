@@ -42,7 +42,7 @@ function AdminLinks() {
 
 export const CORE_CATEGORIES: SettingsCategory[] = [
   { id:'ai', label:'AI 연결', group:'app', order:15, Icon:Sparkles,
-    sections:[{id:'providers',title:'AI 연결',keywords:['Claude','Codex','Gemini','API 키','모델','로그인','Qwen'],Component:AIConnections}] },
+    sections:[{id:'providers',title:'AI 연결',keywords:['Claude','Codex','Gemini','구독','모델','로그인','Qwen'],Component:AIConnections}] },
   {
     id: 'account', label: '내 계정', group: 'user', order: 10, Icon: IdCard, keywords: ['계정', 'account'],
     sections: [

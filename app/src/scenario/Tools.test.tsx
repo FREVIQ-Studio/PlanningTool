@@ -5,6 +5,7 @@ import Tools from './Tools';
 import { newBook } from './model';
 
 const invoke = vi.hoisted(() => vi.fn());
+vi.mock('../lib/project', () => ({ projectUrl: undefined }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'fixture', status: 'active', role: 'viewer' }, session: {} }),
@@ -19,7 +20,6 @@ afterEach(() => {
 it('uses the shared default only after showing the question and manuscript excerpt', async () => {
   const prefix = 'folio.studio.1.fixture.provider';
   localStorage.setItem(prefix, 'gemini');
-  localStorage.setItem(prefix + '.gemini', 'gemini-test');
   const book = newBook(),
     chapter = book.chapters[0],
     scene = chapter.scenes[0];
@@ -51,6 +51,6 @@ it('uses the shared default only after showing the question and manuscript excer
   await screen.findByText('우산입니다.');
   expect(invoke).toHaveBeenCalledWith(
     'studio_generate',
-    expect.objectContaining({ model: 'gemini-test', provider: 'gemini', consent: true }),
+    expect.objectContaining({ provider: 'gemini', consent: true }),
   );
 });

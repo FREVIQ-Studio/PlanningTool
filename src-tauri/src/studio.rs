@@ -121,7 +121,7 @@ pub async fn studio_generate(
     window: WebviewWindow,
     id: String,
     provider: Provider,
-    model: String,
+    origin: String,
     profile: String,
     prompt: String,
     consent: bool,
@@ -131,12 +131,7 @@ pub async fn studio_generate(
         return Err("이 빌드에서는 로컬 AI만 사용할 수 있습니다.".into());
     }
     let profile = Uuid::parse_str(&profile).map_err(|_| FAILED)?;
-    if !consent
-        || !cloud::valid(&model)
-        || prompt.trim().is_empty()
-        || prompt.len() > 131072
-        || prompt.contains('\0')
-    {
+    if !consent || prompt.trim().is_empty() || prompt.len() > 131072 || prompt.contains('\0') {
         return Err("전송 동의와 본문을 확인하세요.".into());
     }
     let key = (
@@ -151,7 +146,7 @@ pub async fn studio_generate(
         }
         jobs.insert(key.clone(), cancel.clone());
     }
-    let result = cloud::generate(provider, profile, model, prompt, cancel).await;
+    let result = cloud::generate(&window, provider, profile, origin, prompt, cancel).await;
     JOBS.lock().map_err(|_| FAILED)?.remove(&key);
     result
 }
@@ -168,10 +163,13 @@ fn bind_job(
     child: &std::process::Child,
 ) -> windows::core::Result<windows::core::Owned<windows::Win32::Foundation::HANDLE>> {
     use std::os::windows::io::AsRawHandle;
-    use windows::{
-        core::Owned,
-        Win32::{Foundation::HANDLE, System::JobObjects::*},
-    };
+    bind_handle(windows::Win32::Foundation::HANDLE(child.as_raw_handle()))
+}
+#[cfg(windows)]
+fn bind_handle(
+    child: windows::Win32::Foundation::HANDLE,
+) -> windows::core::Result<windows::core::Owned<windows::Win32::Foundation::HANDLE>> {
+    use windows::{core::Owned, Win32::System::JobObjects::*};
     // The handle lives for the request. Closing it also stops npm launcher descendants.
     unsafe {
         let job = Owned::new(CreateJobObjectW(None, None)?);
@@ -183,7 +181,7 @@ fn bind_job(
             &info as *const _ as _,
             std::mem::size_of_val(&info) as u32,
         )?;
-        AssignProcessToJobObject(*job, HANDLE(child.as_raw_handle()))?;
+        AssignProcessToJobObject(*job, child)?;
         Ok(job)
     }
 }

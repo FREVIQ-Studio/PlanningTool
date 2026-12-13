@@ -1,6 +1,7 @@
 // 음성 설정(이 PC에만 저장) (0.7.x 음성 고도화).
 // - 장치, 입력·출력 음량, 입력 감도, 노이즈 억제·에코 제거, 말하기 방식(음성 감지·푸시투톡), 입장·퇴장 소리.
 // - 사람별 음량(0~200%)과 사람별 음소거. 다른 사람에게는 영향이 없다.
+// - 방송(화면 공유) 소리는 목소리와 따로 정한다.
 // - React 밖에서도 읽고(음성 연결, 마이크 처리) React 안에서는 useVoicePrefs로 구독한다.
 // - 음성 채널(chat/voice.ts)과 DM 통화가 함께 쓴다.
 import { useSyncExternalStore } from 'react';
@@ -58,6 +59,7 @@ export const DEFAULT_USER_VOLUME: UserVolume = { volume: 100, muted: false };
 
 export const PREFS_KEY = 'folio.voice.prefs';
 export const USERS_KEY = 'folio.voice.users';
+export const STREAMS_KEY = 'folio.voice.streams';
 
 const clamp = (n: unknown, lo: number, hi: number, d: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
@@ -106,6 +108,7 @@ function load<T>(key: string, fix: (v: unknown) => T): T {
 
 let prefs: VoicePrefs | null = null;
 let users: Record<string, UserVolume> | null = null;
+let streams: Record<string, UserVolume> | null = null;
 const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 
@@ -132,14 +135,30 @@ export function getUserVolume(userId: string): UserVolume {
   return getUserVolumes()[userId] ?? DEFAULT_USER_VOLUME;
 }
 
-export function setUserVolume(userId: string, patch: Partial<UserVolume>): void {
-  const all = { ...getUserVolumes() };
-  const next = { ...getUserVolume(userId), ...patch };
+/** 한 사람 값을 바꾼 새 표를 저장한다. 기본값이면 지운다 */
+function putVolume(key: string, table: Record<string, UserVolume>, userId: string, patch: Partial<UserVolume>): Record<string, UserVolume> {
+  const all = { ...table };
+  const next = { ...(table[userId] ?? DEFAULT_USER_VOLUME), ...patch };
   next.volume = Math.round(clamp(next.volume, 0, 200, 100));
   if (next.volume === 100 && !next.muted) delete all[userId];
   else all[userId] = next;
-  users = all;
-  try { localStorage.setItem(USERS_KEY, JSON.stringify(all)); } catch { /* 이번 실행만 */ }
+  try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* 이번 실행만 */ }
+  return all;
+}
+
+export function setUserVolume(userId: string, patch: Partial<UserVolume>): void {
+  users = putVolume(USERS_KEY, getUserVolumes(), userId, patch);
+  emit();
+}
+
+/** 그 사람이 공유하는 화면의 소리 음량(목소리 음량과 따로) */
+export function getStreamVolume(userId: string): UserVolume {
+  return (streams ??= load(STREAMS_KEY, normalizeUsers))[userId] ?? DEFAULT_USER_VOLUME;
+}
+
+export function setStreamVolume(userId: string, patch: Partial<UserVolume>): void {
+  getStreamVolume(userId);
+  streams = putVolume(STREAMS_KEY, streams ?? {}, userId, patch);
   emit();
 }
 
@@ -147,6 +166,7 @@ export function setUserVolume(userId: string, patch: Partial<UserVolume>): void 
 export function resetVoicePrefsCache(): void {
   prefs = null;
   users = null;
+  streams = null;
 }
 
 export function useVoicePrefs(): VoicePrefs {
@@ -155,6 +175,10 @@ export function useVoicePrefs(): VoicePrefs {
 
 export function useUserVolume(userId: string): UserVolume {
   return useSyncExternalStore(subscribeVoicePrefs, () => getUserVolume(userId), () => getUserVolume(userId));
+}
+
+export function useStreamVolume(userId: string): UserVolume {
+  return useSyncExternalStore(subscribeVoicePrefs, () => getStreamVolume(userId), () => getStreamVolume(userId));
 }
 
 /**

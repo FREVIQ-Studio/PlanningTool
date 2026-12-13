@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceClient, tokenAllowsScreenShare, voiceErrorText, type RoomLike } from './voice';
-import { resetVoicePrefsCache, setUserVolume, setVoicePrefs } from '../voice/prefs';
+import { resetVoicePrefsCache, setStreamVolume, setUserVolume, setVoicePrefs } from '../voice/prefs';
 
 function fakeRoom(opts: { fail?: Error } = {}) {
   const calls: string[] = [];
@@ -103,14 +103,16 @@ function richRoom() {
   const base = fakeRoom();
   const extra: string[] = [];
   let resolve: ((id: string) => number) | null = null;
+  let stream: ((id: string) => number) | null = null;
   const room: RoomLike = {
     ...base.room,
-    setVolumes: (fn) => { resolve = fn; extra.push('volumes'); },
+    setVolumes: (fn, s) => { resolve = fn; stream = s; extra.push('volumes'); },
+    setWatching: (id, on) => { extra.push(`watch ${id} ${on}`); },
     setOutputDevice: vi.fn(async (id: string) => { extra.push(`device ${id}`); }),
     setTalk: (open) => { extra.push(`talk ${open}`); },
     setScreenShare: vi.fn(async (on: boolean) => { extra.push(`screen ${on}`); }),
   };
-  return { room, calls: base.calls, extra, fire: base.fire, vol: (id: string) => resolve!(id) };
+  return { room, calls: base.calls, extra, fire: base.fire, vol: (id: string) => resolve!(id), streamVol: (id: string) => stream!(id) };
 }
 
 describe('voice client 0.7.x', () => {
@@ -129,6 +131,20 @@ describe('voice client 0.7.x', () => {
     });
     return { v, r, sounds, press: (h: boolean) => held?.(h), hasPtt: () => held !== null };
   }
+
+  it('keeps stream sound apart from the voice of the same person', async () => {
+    const { v, r } = rich(jwt({ canPublish: true }));
+    await v.join(1);
+    setVoicePrefs({ outputVolume: 50 });
+    setUserVolume('u2', { muted: true });
+    setStreamVolume('u2', { volume: 60 });
+    expect(r.vol('u2')).toBe(0);
+    expect(r.streamVol('u2')).toBeCloseTo(0.3);
+    await v.toggleDeafen();
+    expect(r.streamVol('u2')).toBe(0);
+    v.setWatching('TR_1', false);
+    expect(r.extra.at(-1)).toBe('watch TR_1 false');
+  });
 
   it('applies per-user volume, output volume and deafen', async () => {
     setUserVolume('u2', { volume: 150 });

@@ -228,6 +228,8 @@ export interface CallScreen {
   id: string;
   name: string;
   local: boolean;
+  /** 보기 중지한 화면 */
+  stopped?: boolean;
 }
 
 /** 통화 창 빠른 설정(0.7.2): voice/prefs의 일부와 장치 목록 */
@@ -285,6 +287,8 @@ export interface ViewInput {
   prefs: FloatPrefs;
   /** 본 창이 앞에 있는가 */
   mainFocused: boolean;
+  /** 화면 공유를 전체화면으로 보는 중(항상 위인 플로팅 막대가 영상을 가리지 않게 숨긴다) */
+  watchingFull?: boolean;
   /** 0.7.2: 음량·장치(없으면 기본값), 사람별 음량, 연결 지연 */
   audio?: CallAudio;
   userVolume?(userId: string): { volume: number; muted: boolean };
@@ -330,7 +334,7 @@ export function callWindowView(i: ViewInput): CallWindowView {
   const call = i.calls.calls[ch] ?? null;
   const outgoing = i.calls.outgoing === ch && call?.state !== 'active';
   // 본 창이 앞에 있으면 숨김(설정). 수신 창은 늘 보인다
-  if (i.prefs.hideWhenFocused && i.mainFocused) return base;
+  if (i.watchingFull || (i.prefs.hideWhenFocused && i.mainFocused)) return base;
   const here = i.voiceUsers(ch);
   const ids = [...here];
   if (i.me && v.channelId === ch && v.phase === 'connected' && !ids.includes(i.me)) ids.unshift(i.me);
@@ -357,7 +361,7 @@ export function callWindowView(i: ViewInput): CallWindowView {
         sharing: v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u),
       };
     }),
-    screens: v.channelId === ch ? (v.screens ?? []).map((x) => ({ id: x.id, name: name(x.identity), local: x.local })) : [],
+    screens: v.channelId === ch ? (v.screens ?? []).map((x) => ({ id: x.id, name: name(x.identity), local: x.local, ...(x.stopped ? { stopped: true } : {}) })) : [],
     audio: i.audio ?? NO_AUDIO,
     latencyMs: v.phase === 'connected' ? i.latencyMs ?? null : null,
     muted: v.muted,
@@ -399,7 +403,8 @@ export type CallAction =
   | { type: 'hangup' | 'mute' | 'deafen' | 'screen' | 'open' | 'collapse' | 'hideWhenFocused' | 'settings' }
   /** 크게 볼 화면(null이면 크게 보기를 끔). 본 창이 그 화면만 자주·크게 그린다 */
   | { type: 'watch'; id: string | null }
-  | { type: 'popout'; id: string }
+  /** 팝업창으로 빼기, 전체화면으로 보기, 보기 중지한 화면 다시 보기 */
+  | { type: 'popout' | 'fullscreen' | 'resume'; id: string }
   | { type: 'audio'; patch: AudioPatch }
   | { type: 'userVolume'; userId: string; volume?: number; muted?: boolean };
 
@@ -413,7 +418,7 @@ export function isCallAction(x: unknown): x is CallAction {
   const t = o.type;
   if (t === 'answer' || t === 'decline') return Number.isSafeInteger(o.channelId);
   if (t === 'watch') return o.id === null || shortId(o.id);
-  if (t === 'popout') return shortId(o.id);
+  if (t === 'popout' || t === 'fullscreen' || t === 'resume') return shortId(o.id);
   if (t === 'userVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
   if (t === 'audio') {
     const p = o.patch as Record<string, unknown> | null;

@@ -93,27 +93,3 @@ export class ScreenFrames {
     this.update([], null, false);
   }
 }
-
-/** 팝아웃(0.7.2): 본 창이 새 창을 열어 진짜 영상을 붙인다. 열지 못하면 null. 돌려준 close로 닫는다(공유가 끝났을 때) */
-export function openScreenPopout(share: ScreenShare, title: string): { closed(): boolean; close(): void } | null {
-  const w = window.open('', `folio-screen-${share.id}`, 'width=1100,height=680,resizable=yes');
-  if (!w) return null;
-  w.document.title = title;
-  const st = w.document.createElement('style');
-  st.textContent = 'html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain;display:block}';
-  w.document.head.appendChild(st);
-  w.document.body.replaceChildren();
-  const v = w.document.createElement('video');
-  v.autoplay = true;
-  v.playsInline = true;
-  v.muted = true;
-  w.document.body.appendChild(v);
-  share.attach(v);
-  const t = setInterval(() => {
-    if (!w.closed) return;
-    clearInterval(t);
-    share.detach(v);
-  }, 1000);
-  w.focus();
-  return { closed: () => w.closed, close: () => { clearInterval(t); share.detach(v); w.close(); } };
-}

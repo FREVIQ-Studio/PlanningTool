@@ -100,8 +100,10 @@ describe('call window card 0.7.2', () => {
     expect(sent).toEqual([{ type: 'watch', id: 's1' }]);
     expect(screen.getByRole('figure', { name: '김밥의 화면(크게)' })).toBeTruthy();
     expect((screen.getByRole('img', { name: '김밥의 화면' }) as HTMLImageElement).src).toContain('data:image/jpeg');
-    fireEvent.click(screen.getByRole('button', { name: '팝아웃' }));
+    fireEvent.click(screen.getByRole('button', { name: '팝업창으로 빼기' }));
     expect(sent.at(-1)).toEqual({ type: 'popout', id: 's1' });
+    fireEvent.click(screen.getByRole('button', { name: '전체화면' }));
+    expect(sent.at(-1)).toEqual({ type: 'fullscreen', id: 's1' });
     fireEvent.click(screen.getByRole('button', { name: '작게 보기' }));
     expect(sent.at(-1)).toEqual({ type: 'watch', id: null });
     // 크게 보던 공유가 끝나면 작게 돌아간다
@@ -109,6 +111,30 @@ describe('call window card 0.7.2', () => {
     rerender(<CallCard view={callWindowView(input({ screens: [] }))} send={(a) => sent.push(a)} />);
     expect(sent.at(-1)).toEqual({ type: 'watch', id: null });
     expect(screen.queryByRole('figure')).toBeNull();
+  });
+
+  it('goes full screen on double click of a preview instead of enlarging or opening Folio', () => {
+    vi.useFakeTimers();
+    try {
+      const { sent } = card(callWindowView(input({ screens: [share('s1')] })), { s1: 'data:image/jpeg;base64,AAA' });
+      const thumb = screen.getByRole('button', { name: '김밥의 화면 크게 보기' });
+      fireEvent.click(thumb, { detail: 1 });
+      fireEvent.click(thumb, { detail: 2 });
+      fireEvent.doubleClick(thumb);
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(sent).toEqual([{ type: 'fullscreen', id: 's1' }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hides while a share is watched full screen and offers stopped shares again', () => {
+    expect(callWindowView(input({ screens: [share('s1')] }, { watchingFull: true })).mode).toBe('none');
+    const { sent } = card(callWindowView(input({ screens: [{ ...share('s1'), stopped: true }] })));
+    fireEvent.click(screen.getByRole('button', { name: '김밥의 화면 다시 보기' }));
+    expect(sent).toEqual([{ type: 'resume', id: 's1' }]);
+    expect(isCallAction({ type: 'resume', id: 's1' })).toBe(true);
+    expect(isCallAction({ type: 'fullscreen' })).toBe(false);
   });
 
   it('opens quick settings from the gear and the full settings from there', () => {

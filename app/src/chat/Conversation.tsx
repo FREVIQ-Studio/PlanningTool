@@ -13,7 +13,7 @@ import { DayDivider, MessageRow, needsDayDivider } from './MessageRow';
 import { ChatComposer } from './ChatComposer';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
-import { CallBanner, CallButton, CallRecord, isCallRecord } from './CallParts';
+import { CallBanner, CallButton, CallRecord, CallScreens, isCallRecord } from './CallParts';
 import { errorText } from './transport';
 
 export function useMembers(data: ChatData): Mentionable[] {
@@ -146,6 +146,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
       </div>
     </header>
     <CallBanner ctl={ctl} channel={channel} users={data.users} />
+    <CallScreens ctl={ctl} channel={channel} users={data.users} />
     {!list ? <div className="chat-loading">불러오는 중…</div>
       : <VirtualList key={`${channel.id}:${focusId ?? ''}:${jump}`} items={rows} startAtBottom={!focusId || jump > 0} label={`${title} 메시지`}
         itemKey={(r) => (r.kind === 'msg' ? `m${r.m.id}` : r.kind === 'pending' ? `p${r.p.requestId}` : 'top')}

@@ -1,7 +1,8 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
-// 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·팝아웃 한다.
+// 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·전체화면·팝업창으로 뺀다.
 import { useEffect, useState } from 'react';
 import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
+import { useToast } from '../components/ui';
 import { Button, Dialog, IconButton } from '../components/ui/index';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
@@ -57,6 +58,7 @@ function PttHint({ v }: { v: VoiceState }) {
 export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
+  const toast = useToast();
   const [onMenu, menu] = useUserVolumeMenu();
   const name = channelTitle(channel, data.users, data.me?.id);
   const here = v.channelId === channel.id;
@@ -72,7 +74,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
     </header>
     <div className={`chat-voice-body${screens.length ? ' has-screens' : ''}`}>
-      <ScreenShareView screens={screens} nameOf={nameOf} />
+      <ScreenShareView screens={screens} nameOf={nameOf} voice={voice} onError={(t) => toast(t, 'err')} />
       {list.length > 0
         ? <ul className="chat-voice-people" aria-label="지금 있는 사람">
           {list.map((u) => {

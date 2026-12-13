@@ -1,15 +1,16 @@
 // 통화 창 내용(0.7.1, 0.7.2 고도화). 수신 창과 플로팅 막대(펼침·접힘).
 // 0.7.2
 // - 머리(이름 자리)나 접힌 막대를 두 번 누르면 Folio 본 창의 그 통화·채널로 간다. 끌면 창이 옮겨진다.
-// - 화면 공유 미리보기: 누르거나 두 번 누르면 통화 창 안에서 크게 보고, 팝아웃 단추로 따로 뜬 창에서 본다.
+// - 화면 공유 미리보기: 누르면 통화 창 안에서 크게 보고, 두 번 누르거나 단추를 누르면 전체화면, 팝업창 단추로 따로 뜬 창에서 본다.
 // - 톱니: 빠른 설정(마이크·스피커 장치와 음량) → "전체 설정"은 Folio 설정의 음성·비디오로 간다.
 // - 마이크·헤드셋 단추를 오른쪽 클릭하거나 길게 누르면 입력·출력 음량 막대가 열린다. 참여자를 오른쪽 클릭하면 그 사람 음량.
 // - 신호 아이콘에 마우스를 올리면 연결 품질(지연 시간)이 보인다.
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  ChevronDown, ChevronUp, ExternalLink, HeadphoneOff, Headphones, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Phone, PhoneOff, Settings2, Signal,
+  ChevronDown, ChevronUp, ExternalLink, Eye, HeadphoneOff, Headphones, Maximize, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Phone, PhoneOff, PictureInPicture2, Settings2, Signal,
 } from 'lucide-react';
-import { latencyLevel, latencyText, type AudioPatch, type CallAction, type CallPerson, type CallWindowView } from '../chat/calls';
+import { latencyLevel, latencyText, type AudioPatch, type CallAction, type CallPerson, type CallScreen, type CallWindowView } from '../chat/calls';
+import { useClickOrDouble } from '../voice/useClickOrDouble';
 
 const MAX_PEOPLE = 6;
 const LONG_PRESS_MS = 500;
@@ -103,6 +104,22 @@ function dragProps(drag: (() => void) | undefined, onOpen: () => void) {
   };
 }
 
+/** 작은 미리보기: 누르면 크게, 두 번 누르면 전체화면 */
+function Thumb({ s, url, onWatch, send }: { s: CallScreen; url: string | undefined; onWatch: () => void; send: (a: CallAction) => void }) {
+  const click = useClickOrDouble(onWatch, () => send({ type: 'fullscreen', id: s.id }));
+  const name = <span className="cw-thumb-name">{s.name}{s.local ? ' (나)' : ''}</span>;
+  if (s.stopped) {
+    return <button type="button" className="cw-thumb" aria-label={`${s.name}의 화면 다시 보기`} title="다시 보기" onClick={() => send({ type: 'resume', id: s.id })}>
+      <span className="cw-shot cw-shot-wait"><Eye size={16} aria-hidden="true" /></span>{name}
+    </button>;
+  }
+  return <button type="button" className="cw-thumb" aria-label={`${s.name}의 화면 크게 보기`} title="누르면 크게, 두 번 누르면 전체화면" {...click}>
+    {url ? <img className="cw-shot" src={url} alt="" draggable={false} /> : <span className="cw-shot cw-shot-wait" />}
+    {name}
+    <Maximize2 size={12} className="cw-thumb-zoom" aria-hidden="true" />
+  </button>;
+}
+
 export function CallCard({ view, send, frames = {}, drag }: {
   view: CallWindowView;
   send: (a: CallAction) => void;
@@ -120,7 +137,7 @@ export function CallCard({ view, send, frames = {}, drag }: {
   const open = () => send({ type: 'open' });
 
   // 크게 보던 화면이 끝나면 작게
-  const bigGone = big !== null && !view.screens.some((s) => s.id === big);
+  const bigGone = big !== null && !view.screens.some((s) => s.id === big && !s.stopped);
   useEffect(() => {
     if (bigGone) { setBig(null); send({ type: 'watch', id: null }); }
   }, [bigGone, send]);
@@ -205,21 +222,16 @@ export function CallCard({ view, send, frames = {}, drag }: {
 
     {view.screens.length > 0 && (bigShot
       ? <figure className="cw-screen-big" aria-label={`${bigShot.name}의 화면(크게)`}>
-        {frames[bigShot.id] ? <img className="cw-shot" src={frames[bigShot.id]} alt={`${bigShot.name}의 화면`} onDoubleClick={() => watch(null)} /> : <div className="cw-shot cw-shot-wait">화면을 불러오는 중…</div>}
+        {frames[bigShot.id] ? <img className="cw-shot" src={frames[bigShot.id]} alt={`${bigShot.name}의 화면`} title="두 번 누르면 전체화면" draggable={false} onDoubleClick={() => send({ type: 'fullscreen', id: bigShot.id })} /> : <div className="cw-shot cw-shot-wait">화면을 불러오는 중…</div>}
         <figcaption>
           <span>{bigShot.name}{bigShot.local ? ' (내 화면)' : ''}</span>
           <Btn label="작게 보기" onClick={() => watch(null)}><Minimize2 size={14} /></Btn>
-          <Btn label="팝아웃" onClick={() => send({ type: 'popout', id: bigShot.id })}><ExternalLink size={14} /></Btn>
+          <Btn label="팝업창으로 빼기" onClick={() => send({ type: 'popout', id: bigShot.id })}><PictureInPicture2 size={14} /></Btn>
+          <Btn label="전체화면" onClick={() => send({ type: 'fullscreen', id: bigShot.id })}><Maximize size={14} /></Btn>
         </figcaption>
       </figure>
       : <ul className="cw-screens" aria-label="화면 공유">
-        {view.screens.map((s) => <li key={s.id}>
-          <button type="button" className="cw-thumb" aria-label={`${s.name}의 화면 크게 보기`} onClick={() => watch(s.id)} onDoubleClick={() => watch(s.id)}>
-            {frames[s.id] ? <img className="cw-shot" src={frames[s.id]} alt="" /> : <span className="cw-shot cw-shot-wait" />}
-            <span className="cw-thumb-name">{s.name}{s.local ? ' (나)' : ''}</span>
-            <Maximize2 size={12} className="cw-thumb-zoom" aria-hidden="true" />
-          </button>
-        </li>)}
+        {view.screens.map((s) => <li key={s.id}><Thumb s={s} url={frames[s.id]} onWatch={() => watch(s.id)} send={send} /></li>)}
       </ul>)}
 
     {shown.length > 0 && <ul className="cw-people" aria-label="참여자">

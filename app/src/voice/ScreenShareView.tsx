@@ -1,80 +1,74 @@
-// 화면 공유 보기: 작은 칸 여러 개 → 누르면 크게 보기, 두 번 누르면 전체 화면, 팝아웃은 따로 뜬 창.
-import { useEffect, useRef, useState } from 'react';
+// 통화 화면의 화면 공유 보기: 작은 칸 여러 개. 누르면 크게(나머지는 아래 작게), 두 번 누르면 전체화면, 팝업창으로 빼기.
+// ScreenPopouts는 팝업창 안을 그린다(CallHost에 하나).
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, Maximize2, Minimize2, Volume2 } from 'lucide-react';
-import { IconButton } from '../components/ui/index';
-import type { ScreenShare } from '../chat/voice';
+import { Eye, Undo2 } from 'lucide-react';
+import { Button } from '../components/ui/index';
+import type { ScreenShare, VoiceClient } from '../chat/voice';
+import { ScreenPlayer } from './ScreenPlayer';
+import { closeAllPopouts, closePopout, openPopout, setMainFull, setPopoutFull, setPopoutOnTop, useMainFull, usePopouts } from './screenPopout';
 import './voice.css';
 
-function Video({ share, className }: { share: ScreenShare; className?: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    share.attach(el);
-    return () => share.detach(el);
-  }, [share]);
-  // 소리는 음성 쪽(사람별 음량)이 낸다. 영상만 보인다
-  return <video ref={ref} className={className} autoPlay playsInline muted />;
-}
+type Watch = Pick<VoiceClient, 'setWatching'>;
 
-/** 팝아웃 창(같은 앱 안 새 창). 창을 못 열면 화면 속 화면(PiP)으로 */
-function usePopout(onClosed: () => void) {
-  const [win, setWin] = useState<Window | null>(null);
-  useEffect(() => {
-    if (!win) return;
-    const t = setInterval(() => { if (win.closed) { setWin(null); onClosed(); } }, 500);
-    const unload = () => win.close();
-    window.addEventListener('beforeunload', unload);
-    return () => { clearInterval(t); window.removeEventListener('beforeunload', unload); };
-  }, [win, onClosed]);
-  const open = (title: string): boolean => {
-    const w = window.open('', `folio-screen-${Date.now()}`, 'width=1100,height=680,resizable=yes');
-    if (!w) return false;
-    w.document.title = title;
-    const st = w.document.createElement('style');
-    st.textContent = 'html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%;object-fit:contain;display:block}';
-    w.document.head.appendChild(st);
-    setWin(w);
-    return true;
-  };
-  const close = () => { win?.close(); setWin(null); };
-  return { win, open, close };
-}
+export const shareLabel = (s: ScreenShare, nameOf: (identity: string) => string) => `${nameOf(s.identity)}${s.local ? ' (내 화면)' : ''}의 화면`;
 
-function PopoutVideo({ share, win }: { share: ScreenShare; win: Window }) {
-  return createPortal(<Video share={share} />, win.document.body);
-}
-
-export function ScreenShareView({ screens, nameOf }: { screens: ScreenShare[]; nameOf: (identity: string) => string }) {
+export function ScreenShareView({ screens, nameOf, voice, onError }: {
+  screens: ScreenShare[]; nameOf: (identity: string) => string; voice: Watch; onError: (text: string) => void;
+}) {
   const [focus, setFocus] = useState<string | null>(null);
-  const [popped, setPopped] = useState<string | null>(null);
-  const pop = usePopout(() => setPopped(null));
+  const out = usePopouts();
+  const full = useMainFull();
   const big = screens.find((s) => s.id === focus) ?? null;
-  const out = screens.find((s) => s.id === popped) ?? null;
-  useEffect(() => { if (popped && !out) pop.close(); }, [popped, out]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 보던 공유가 끝나거나 이 화면을 떠나거나 창을 트레이로 숨기면 전체화면도 끝난다
+  const fullGone = full !== null && !screens.some((s) => s.id === full && !s.stopped);
+  useEffect(() => { if (fullGone) setMainFull(null); }, [fullGone]);
+  useEffect(() => {
+    const hidden = () => { if (document.hidden) setMainFull(null); };
+    document.addEventListener('visibilitychange', hidden);
+    return () => { document.removeEventListener('visibilitychange', hidden); setMainFull(null); };
+  }, []);
   if (!screens.length) return null;
-  const label = (s: ScreenShare) => `${nameOf(s.identity)}${s.local ? ' (내 화면)' : ''}의 화면`;
-  const fullscreen = (el: HTMLElement | null) => { void el?.querySelector('video')?.requestFullscreen?.().catch(() => {}); };
-  const popout = (s: ScreenShare, tile: HTMLElement | null) => {
-    if (pop.open(label(s))) { setPopped(s.id); return; }
-    const v = tile?.querySelector('video') as (HTMLVideoElement & { requestPictureInPicture?(): Promise<unknown> }) | null;
-    void v?.requestPictureInPicture?.().catch(() => fullscreen(tile));
+
+  const tile = (s: ScreenShare) => {
+    const label = shareLabel(s, nameOf);
+    const isBig = s === big;
+    if (s.stopped || out.some((p) => p.id === s.id)) {
+      return <figure key={s.id} className={`voice-player tile away${isBig ? ' big' : ''}`} aria-label={label}>
+        <span>{label}</span>
+        {s.stopped
+          ? <Button onClick={() => voice.setWatching(s.id, true)}><Eye size={14} /> 다시 보기</Button>
+          : <><span className="voice-player-note">팝업창에서 보는 중</span><Button onClick={() => closePopout(s.id)}><Undo2 size={14} /> 원래 자리로 되돌리기</Button></>}
+      </figure>;
+    }
+    return <ScreenPlayer key={s.id} share={s} label={label} place="tile" big={isBig}
+      full={full === s.id} onFull={(on) => setMainFull(on ? s.id : null)}
+      onBig={() => setFocus(isBig ? null : s.id)}
+      onPopout={() => { if (!openPopout(s.id, label, 'main')) onError('팝업창을 열지 못했습니다.'); }}
+      onStop={() => voice.setWatching(s.id, false)} />;
   };
-  const tile = (s: ScreenShare, isBig: boolean) => <figure key={s.id} className={`voice-screen${isBig ? ' big' : ''}`} aria-label={label(s)}
-    onClick={() => setFocus(isBig ? null : s.id)} onDoubleClick={(e) => fullscreen(e.currentTarget)}>
-    {popped === s.id ? <div className="voice-screen-away">팝아웃 창에서 보는 중</div> : <Video share={s} />}
-    <figcaption>
-      <span>{label(s)}{s.hasAudio && <Volume2 size={12} aria-label="소리 포함" />}</span>
-      <span className="voice-screen-tools" onClick={(e) => e.stopPropagation()}>
-        <IconButton label={isBig ? '작게 보기' : '크게 보기'} onClick={() => setFocus(isBig ? null : s.id)}>{isBig ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</IconButton>
-        <IconButton label="팝아웃" onClick={(e) => popout(s, (e.currentTarget as HTMLElement).closest('figure'))}><ExternalLink size={14} /></IconButton>
-      </span>
-    </figcaption>
-  </figure>;
   return <div className={`voice-screens${big ? ' focused' : ''}`}>
-    {big ? tile(big, true) : screens.map((s) => tile(s, false))}
-    {big && screens.length > 1 && <div className="voice-screens-strip">{screens.filter((s) => s !== big).map((s) => tile(s, false))}</div>}
-    {out && pop.win && <PopoutVideo share={out} win={pop.win} />}
+    {big && tile(big)}
+    {screens.length > (big ? 1 : 0) && <div className={big ? 'voice-screens-strip' : 'voice-screens-grid'}>{screens.filter((s) => s !== big).map(tile)}</div>}
   </div>;
+}
+
+/** 열린 팝업창들. 공유가 끝나거나 보기를 중지하거나 통화에서 나가면 창을 닫는다 */
+export function ScreenPopouts({ screens, nameOf, voice }: { screens: ScreenShare[]; nameOf: (identity: string) => string; voice: Watch }) {
+  const out = usePopouts();
+  const live = useCallback((id: string) => screens.find((s) => s.id === id && !s.stopped), [screens]);
+  useEffect(() => { for (const p of out) if (!live(p.id)) closePopout(p.id); }, [out, live]);
+  useEffect(() => {
+    window.addEventListener('pagehide', closeAllPopouts);
+    return () => { window.removeEventListener('pagehide', closeAllPopouts); closeAllPopouts(); };
+  }, []);
+  return <>{out.map((p) => {
+    const s = live(p.id);
+    if (!s || p.win.closed) return null;
+    return createPortal(<ScreenPlayer share={s} label={shareLabel(s, nameOf)} place="popout" full={p.full} onTop={p.onTop}
+      onFull={(on) => setPopoutFull(p.id, on)}
+      onToggleTop={() => setPopoutOnTop(p.id, !p.onTop)}
+      onDock={() => closePopout(p.id)}
+      onStop={() => voice.setWatching(p.id, false)} />, p.win.document.body, p.token);
+  })}</>;
 }

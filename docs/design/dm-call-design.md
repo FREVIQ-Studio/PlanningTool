@@ -24,4 +24,5 @@ Orca 항목 142. 음성 연결 자체(LiveKit, `app/src/chat/voice.ts`)는 음�
 - `app/src/chat/CallHost.tsx`: 본 창 쪽. 프레임을 받고, 통화 창에 상태를 보내고(`call://state`), 통화 창 버튼을 받는다(`call://action`). 전화가 오면 `call_ring`으로 벨을 울린다.
 - `app/call.html`, `app/src/call/`: 통화 창. 수신 창(받기·거절), 플로팅 막대(펼침·접힘): 이름, 참여자와 말하는 사람, 마이크, 헤드셋, 화면 공유, Folio 열기, 나가기. 설정 단추에 "Folio 창이 앞에 있으면 숨기기"(기본 끔, 이 PC).
 - `src-tauri/src/callwin.rs`: 통화 창을 시작할 때 숨겨 만들어 둔다. 테두리 없음, 투명, 항상 위, 작업 표시줄에 없음, 보일 때 초점을 가져가지 않음(Win32). 끌어 옮긴 자리를 `앱 설정 폴더/call-window.json`에 기억하고, 화면 밖이면 오른쪽 위로 돌아간다.
+- 화면 공유 보기: DM 통화 중이면 대화 위에 공유 화면이 보인다(`CallScreens`). 통화 창 미리보기는 누르면 크게, 두 번 누르면 전체화면, 단추로 팝업창. 머리·막대를 두 번 누르면 Folio에서 통화를 여는 것은 그대로다.
 - 화면 공유 단추: (A)의 `VoiceClient.startScreenShare/stopScreenShare/toggleScreenShare`가 있고 `VoiceState.canScreenShare`가 참일 때만 보인다. 누르면 `toggleScreenShare()`를 부른다.

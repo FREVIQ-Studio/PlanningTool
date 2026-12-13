@@ -2,6 +2,7 @@
 .shell-topbar { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; gap: 9px; align-items: center; color: var(--text); font-weight: 780; white-space: nowrap; }
 .brand img { width: 28px; height: 28px; }
+.brand span { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .shell-top-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .shell-tab { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); border-radius: var(--r-pill); padding: 7px 12px; white-space: nowrap; font-weight: 650; }
 .shell-tab:hover { text-decoration: none; background: var(--accent-weak); color: var(--link); }
@@ -41,17 +42,24 @@
 .shell-dashboard-list .changes .when { width: auto; grid-column: 3; grid-row: 2; }
 .shell-dashboard-list .changes .who { grid-column: 2; grid-row: 2; color: var(--muted); }
 .shell-dashboard-list .changes .why { grid-column: 2 / -1; padding: 0; }
-@media (max-width: 1100px) {
+/* 상단 막대가 창보다 넓어지지 않게: 짧은 이름 → 작업 공간 이름·검색 글자 숨김(창의 최소 너비 960px까지) */
+@media (max-width: 1300px) {
   .shell-tab-label { display: none; }
   .shell-tab-short { display: inline; }
   .shell-search kbd { display: none; }
+}
+@media (max-width: 1200px) {
+  .shell-topbar { gap: 10px; padding-inline: 14px; }
+  .shell-topbar .brand span, .shell-search span { display: none; }
+  .shell-tab { padding-inline: 9px; gap: 5px; }
+}
+@media (max-width: 1100px) {
   .shell-dashboard-hero, .shell-dashboard-side { grid-column: span 6; }
   .shell-dashboard-list { grid-column: 1 / -1; }
 }
 @media (max-width: 820px) {
   .shell-topbar > .ui-menu { display: block; }
   .shell-topbar > .ui-pill-tabs { display: none; }
-  .shell-search span { display: none; }
   .shell-body.shell-with-panel { grid-template-columns: 195px minmax(0,1fr); }
   .shell-dashboard { padding-inline: 15px; }
   .shell-subviews { padding-inline: 15px; }

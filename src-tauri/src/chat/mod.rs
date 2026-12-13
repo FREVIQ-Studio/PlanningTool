@@ -635,7 +635,7 @@ pub async fn chat_download(app: AppHandle, state: tauri::State<'_, ChatState>, f
     Ok(path.to_string_lossy().to_string())
 }
 
-/// 이미지 바이트(이진 응답). 파일 ID로 캐시한다(내용 불변). sha256이 맞지 않으면 버린다
+/// 화면에 보일 첨부(이미지·영상·소리)의 바이트(이진 응답). 파일 ID로 캐시한다(내용 불변). sha256이 맞지 않으면 버린다
 #[tauri::command]
 pub async fn chat_image(app: AppHandle, state: tauri::State<'_, ChatState>, file_id: String, sha256: String) -> Result<tauri::ipc::Response, ChatError> {
     if !hash::is_uuid(&file_id) || sha256.len() != 64 {
@@ -652,10 +652,12 @@ pub async fn chat_image(app: AppHandle, state: tauri::State<'_, ChatState>, file
     let (t, tok) = state.session()?;
     let data = files::fetch(&t, &id, &tok).await?;
     if hash::sha256_hex(&data) != sha256.to_lowercase() {
-        return Err(ChatError::new("network", "받은 이미지가 손상됐습니다."));
+        return Err(ChatError::new("network", "받은 파일이 손상됐습니다."));
     }
     let _ = std::fs::create_dir_all(&dir);
-    let _ = files::write_atomic(&path, &data);
+    if files::write_atomic(&path, &data).is_ok() {
+        tauri::async_runtime::spawn_blocking(move || files::prune_cache(&dir, files::CACHE_BYTES_MAX, &path));
+    }
     Ok(tauri::ipc::Response::new(data))
 }
 

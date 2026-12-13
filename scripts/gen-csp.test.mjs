@@ -5,6 +5,8 @@ describe('Tauri CSP', () => {
   it('기본 정책은 IPC와 앱 자체만 연결한다', () => {
     expect(baseConfig.app.security.csp).toContain("connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*;");
     expect(baseConfig.app.security.csp).toContain("font-src 'self';");
+    // 메신저 영상·소리는 받은 파일의 Blob으로만 튼다. 원격 주소는 열지 않는다
+    expect(baseConfig.app.security.csp).toContain("media-src 'self' blob:;");
     expect(baseConfig.app.security.csp).not.toMatch(/\*\.supabase|wss:/);
     // v0.5.0 HTML 미리보기: 별도 출처 하나만 iframe으로 허용한다
     expect(baseConfig.app.security.csp).toContain('frame-src http://ptpreview.localhost ptpreview:;');

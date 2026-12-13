@@ -82,6 +82,12 @@ describe('메시지 링크 MSG-<번호>', () => {
     fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }));
     expect((await screen.findByTestId('where')).textContent).toBe('/chat/c/1?m=9');
   });
+  it('답글 알림으로 들어와도(m=답글) 뿌리 자리의 채널 목록을 읽는다', async () => {
+    const { ctl } = makeController((r, o) => (r === 'messageList' ? { messages: [message(5)], has_more_before: false, has_more_after: false }
+      : { message: o.params!.message_id === 5 ? message(5) : message(6, { thread_root_id: 5, seq: null }) }));
+    await ctl.locate(6);
+    expect(ctl.store.get().messages[1].items.map((m) => m.id)).toEqual([5]);
+  });
   it('카드에는 쓴 사람과 채널만 싣고 본문은 싣지 않는다. 볼 수 없으면 카드 정보가 없다', async () => {
     const { ctl } = makeController((_r, o) => { if (o.params!.message_id === 8) throw { kind: 'http', status: 404, message: 'x' }; return { message: message(7, { channel_id: 2, body: '비밀' }) }; });
     setActiveController(ctl);

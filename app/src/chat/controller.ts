@@ -186,7 +186,9 @@ export class ChatController {
   /** ?m=<메시지>로 이동: 최상위면 그 자리를, 답글이면 뿌리 자리와 스레드를 연다 */
   async locate(messageId: number): Promise<Message> {
     const message = await this.getMessage(messageId);
-    if (message.seq !== null) await this.loadAround(message.channel_id, message.seq);
+    // 답글은 채널 목록에 없다: 뿌리 자리를 읽는다(읽지 않으면 채널이 "불러오는 중"에 머문다)
+    const top = message.seq === null && message.thread_root_id ? await this.getMessage(message.thread_root_id) : message;
+    if (top.seq !== null) await this.loadAround(top.channel_id, top.seq);
     return message;
   }
   async loadReplies(rootId: number, more = false): Promise<void> {

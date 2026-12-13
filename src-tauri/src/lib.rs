@@ -22,6 +22,8 @@ mod popup;
 mod sound;
 // DM 통화 수신 창·항상 위 통화 막대 (0.7.1)
 mod callwin;
+// 화면 공유 팝업창: window.open을 Tauri 창으로 연다
+mod screenwin;
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 // 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
@@ -398,6 +400,8 @@ pub(crate) fn show_main(app: &AppHandle) {
 /// 본 창을 트레이로 숨긴다. WebView도 숨겨 화면이 "안 보임"(document.hidden)을 알게 한다.
 /// 창만 숨기면 WebView2는 계속 보이는 것으로 여겨, 트레이에 있는 동안 열린 채널을 읽음 처리했다(0.6.2까지)
 fn hide_main(w: &tauri::WebviewWindow) {
+    // 화면 공유를 전체화면으로 보던 중이면 먼저 끝낸다. 숨긴 뒤에 끝내면 창이 다시 나타난다
+    let _ = w.set_fullscreen(false);
     let _ = w.hide();
     let _ = AsRef::<tauri::Webview>::as_ref(w).hide();
 }
@@ -760,6 +764,23 @@ async fn cli_info(app: AppHandle, register: bool) -> Result<serde_json::Value, S
     }))
 }
 
+/// 본 창을 만든다. 크기·인자는 tauri.conf.json 그대로이고, 화면 공유 팝업창을 여는 새 창 처리만 더한다(설정으로는 달 수 없다)
+fn create_main(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let conf = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("본 창 설정이 없습니다")?;
+    let opener = app.clone();
+    let loader = app.clone();
+    tauri::WebviewWindowBuilder::from_config(app, &conf)?
+        .on_new_window(move |url, features| screenwin::on_new_window(&opener, url, features))
+        // 본 창 화면이 새로 열리면 앞 화면이 그리던 팝업창은 주인이 없다
+        .on_page_load(move |_, p| {
+            if p.event() == tauri::webview::PageLoadEvent::Started {
+                screenwin::reset(&loader);
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
@@ -814,6 +835,7 @@ pub fn run() {
             }
         })
         .setup(|_app| {
+            create_main(_app.handle())?;
             build_tray(_app.handle())?;
             // 알림 창은 숨겨 만들어 둔다(트레이에서도 바로 뜨게)
             if let Err(e) = popup::create(_app.handle()) {
@@ -858,7 +880,8 @@ pub fn run() {
             popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
             popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
             chat::popup_reply, chat::popup_mark_read,
-            callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring
+            callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring,
+            screenwin::screen_window_show, screenwin::screen_main_fullscreen, screenwin::screen_window_fullscreen, screenwin::screen_window_on_top, screenwin::screen_window_close
         ])
         .run(tauri::generate_context!())
         .expect("Folio를 시작하지 못했습니다");

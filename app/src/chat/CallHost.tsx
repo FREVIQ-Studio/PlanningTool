@@ -16,7 +16,9 @@ import {
 } from './calls';
 import { getUserVolume, getUserVolumes, setUserVolume, setVoicePrefs, subscribeVoicePrefs, useVoicePrefs } from '../voice/prefs';
 import { useAudioDevices } from '../voice/devices';
-import { openScreenPopout, ScreenFrames } from '../call/frames';
+import { ScreenFrames } from '../call/frames';
+import { openPopout, useWatchingFullscreen } from '../voice/screenPopout';
+import { ScreenPopouts, shareLabel } from '../voice/ScreenShareView';
 
 let shared: { ctl: ChatController; m: CallManager } | null = null;
 
@@ -64,6 +66,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
   const calls = useCalls(m);
   const data = useSyncExternalStore(ctl.store.subscribe, ctl.store.get, ctl.store.get);
   const focused = useMainFocused();
+  const watchingFull = useWatchingFullscreen();
   const [prefs, setPrefs] = useState<FloatPrefs>(readFloatPrefs);
   const [tick, setTick] = useState(0);
   // 0.7.2: 빠른 설정(음량·장치), 사람별 음량, 연결 지연, 통화 창에서 크게 보는 화면
@@ -112,7 +115,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
   const incoming = m.incoming();
   const screenFn = typeof (voice as unknown as { startScreenShare?: unknown }).startScreenShare === 'function';
   const view: CallWindowView = useMemo(() => callWindowView({
-    calls, incoming, voice: v, screenFn, me: data.me?.id, prefs, mainFocused: focused,
+    calls, incoming, voice: v, screenFn, me: data.me?.id, prefs, mainFocused: focused, watchingFull,
     names: Object.fromEntries(Object.values(data.users).map((u) => [u.id, u.display_name])),
     channelName: (id) => {
       const c = data.channels[id];
@@ -122,7 +125,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
     audio, latencyMs: latency, userVolume: (u) => userVols[u] ?? getUserVolume(u),
   // tick: 시간이 지나 바뀌는 값(수신 만료)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [calls, incoming?.id, v, screenFn, data.me?.id, data.users, data.channels, prefs, focused, tick, audio, latency, userVols]);
+  }), [calls, incoming?.id, v, screenFn, data.me?.id, data.users, data.channels, prefs, focused, watchingFull, tick, audio, latency, userVols]);
 
   // 통화 창으로 보낸다
   const lastMode = useRef<CallWindowView['mode']>('none');
@@ -142,17 +145,16 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
   }), []);
   const showing = view.mode === 'float' && !view.collapsed;
   useEffect(() => {
-    const big = bigScreen && v.screens.some((x) => x.id === bigScreen) ? bigScreen : null;
-    frames.update(v.screens, big, showing);
+    const watching = v.screens.filter((x) => !x.stopped);
+    const big = bigScreen && watching.some((x) => x.id === bigScreen) ? bigScreen : null;
+    frames.update(watching, big, showing);
   }, [frames, v.screens, bigScreen, showing]);
   useEffect(() => () => frames.dispose(), [frames]);
-  // 팝아웃 창: 공유가 끝나면 닫는다
-  const popouts = useRef(new Map<string, { closed(): boolean; close(): void }>());
-  useEffect(() => {
-    for (const [id, w] of popouts.current) {
-      if (w.closed() || !v.screens.some((x) => x.id === id)) { if (!w.closed()) w.close(); popouts.current.delete(id); }
-    }
-  }, [v.screens]);
+  // 통화 창이 숨으면 크게 보기도 끝난다(다시 뜬 창은 작은 미리보기부터)
+  useEffect(() => { if (view.mode !== 'float') setBigScreen(null); }, [view.mode]);
+  const nameOf = (u: string) => data.users[u]?.display_name ?? '알 수 없음';
+  const nameRef = useRef(nameOf);
+  nameRef.current = nameOf;
   const screensRef = useRef(v.screens);
   screensRef.current = v.screens;
 
@@ -190,19 +192,14 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
         case 'audio': setVoicePrefs(a.patch); break;
         case 'userVolume': setUserVolume(a.userId, { ...(a.volume !== undefined ? { volume: a.volume } : {}), ...(a.muted !== undefined ? { muted: a.muted } : {}) }); break;
         case 'watch': setBigScreen(a.id); break;
-        case 'popout': {
-          const share = screensRef.current.find((x) => x.id === a.id);
-          if (!share) break;
-          const name = viewRef.current.screens.find((x) => x.id === a.id)?.name ?? '화면 공유';
-          const w = popouts.current.get(a.id);
-          if (w && !w.closed()) break;
-          const opened = openScreenPopout(share, `${name}의 화면`);
-          if (opened) popouts.current.set(a.id, opened);
-          else {
-            // 새 창을 열지 못하면 본 창의 그 채널에서 본다
-            void invoke('call_open_main', { path: viewRef.current.openPath }).catch(() => {});
-            toastRef.current('팝아웃 창을 열지 못해 Folio에서 화면을 엽니다.', 'err');
-          }
+        case 'resume': voice.setWatching(a.id, true); break;
+        case 'popout':
+        case 'fullscreen': {
+          const share = screensRef.current.find((x) => x.id === a.id && !x.stopped);
+          if (!share || openPopout(share.id, shareLabel(share, nameRef.current), 'call', a.type === 'fullscreen')) break;
+          // 새 창을 열지 못하면 본 창의 그 채널에서 본다
+          void invoke('call_open_main', { path: viewRef.current.openPath }).catch(() => {});
+          toastRef.current('팝업창을 열지 못해 Folio에서 화면을 엽니다.', 'err');
           break;
         }
       }
@@ -210,5 +207,5 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
     return () => { gone = true; off?.(); };
   }, [m, voice]);
 
-  return null;
+  return <ScreenPopouts screens={v.screens} nameOf={nameOf} voice={voice} />;
 }

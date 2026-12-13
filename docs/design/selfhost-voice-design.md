@@ -168,7 +168,13 @@
 - 받는 소리는 LiveKit `webAudioMix`로 섞는다. 사람별 음량(0~200%)·사람별 음소거는 참여자를 오른쪽 클릭해 바꾸고 이 PC에만 저장한다. 실제 값 = 사람별 × 출력 음량, 헤드셋 끄기면 0.
 - 푸시투톡: Windows 전역 단축키(`set_ptt_shortcut`, 이벤트 `voice-ptt` 누름·뗌). 글자 키는 Ctrl/Alt와 함께만, 혼자 쓰는 키는 F1~F24·`·CapsLock 등.
 - 효과음: 내가 들어감·나감, 다른 사람 들어옴·나감, 마이크·헤드셋 끄고 켬.
-- 화면 공유: `getDisplayMedia`로 창이나 화면 전체를 고르고(화면 전체면 Windows 소리 포함, Folio 자신의 소리는 뺀다) `screen_share`·`screen_share_audio`로 발행한다. 시청자는 칸을 눌러 크게 보기, 두 번 눌러 전체 화면, 팝아웃 창. 입장 토큰의 `canPublishSources`에 `screen_share`가 있을 때만 단추가 켜진다(옛 서버는 마이크만 주므로 단추가 꺼져 있다). LiveKit 설정(`livekit.yaml`)은 바꾸지 않는다.
+- 화면 공유: `getDisplayMedia`로 창이나 화면 전체를 고르고(화면 전체면 Windows 소리 포함, Folio 자신의 소리는 뺀다) `screen_share`·`screen_share_audio`로 발행한다. 시청자는 칸을 눌러 크게 보기, 두 번 눌러 전체화면, 팝업창(아래). 입장 토큰의 `canPublishSources`에 `screen_share`가 있을 때만 단추가 켜진다(옛 서버는 마이크만 주므로 단추가 꺼져 있다). LiveKit 설정(`livekit.yaml`)은 바꾸지 않는다.
+- 화면 공유 보기(`app/src/voice/ScreenPlayer.tsx`, `ScreenShareView.tsx`, `screenPopout.ts`, `src-tauri/src/screenwin.rs`):
+  - 팝업창은 본 창이 `window.open('about:blank#folio-screen-<토큰>')`으로 열고 Rust가 그 주소만 Tauri 창으로 만든다. Tauri는 새 창 요청을 기본으로 막으므로 본 창을 설정이 아니라 `setup`에서 만들어(`create: false`) 새 창 처리를 단다. 0.7.1~0.8.0의 팝아웃은 이 처리가 없어 열리지 않았다.
+  - 전체화면은 본 창·팝업창 모두 Rust의 `set_fullscreen`을 쓴다. 웹의 `requestFullscreen`은 팝업창을 한 번 열고 나면 WebView2가 본 창에서 계속 거절한다.
+  - 전체화면으로 보는 동안 항상 위 통화 창은 숨긴다(수신 창은 보인다). 공유·통화가 끝나거나 보기를 중지하면 팝업창과 전체화면이 끝난다.
+  - 방송 소리 음량은 목소리 음량과 따로 이 PC에 저장한다(`folio.voice.streams`). 보기 중지는 그 영상과 방송 소리의 구독을 끊는다.
+  - 화질: 보내는 쪽은 한 겹(simulcast 끔), 많아야 1920×1080·15fps·2.5Mbps. 받는 쪽은 `adaptiveStream`을 꺼 칸 크기와 상관없이 원본을 받는다. 통화 창 안의 미리보기만 JPEG(크게 1280px, 초당 6장)이다.
 
 ### 4.4 서버 API (메신저) [완료]
 

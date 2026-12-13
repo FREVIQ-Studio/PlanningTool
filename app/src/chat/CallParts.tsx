@@ -1,11 +1,13 @@
-// DM 화면의 통화 부분(0.7.1): 머리의 통화 버튼, 진행 중인 통화 띠, 대화 안의 통화 기록 줄.
+// DM 화면의 통화 부분(0.7.1): 머리의 통화 버튼, 진행 중인 통화 띠, 통화 중 화면 공유, 대화 안의 통화 기록 줄.
 import { Phone, PhoneCall, PhoneMissed, PhoneOff } from 'lucide-react';
+import { useToast } from '../components/ui';
 import { IconButton } from '../components/ui/index';
 import type { ChannelView, Message, User } from './protocol';
 import type { ChatController } from './controller';
 import { callManager, useCalls } from './CallHost';
 import { useVoice, voiceClient } from './voice';
 import { fmtTime } from '../v055/MessageList';
+import { ScreenShareView } from '../voice/ScreenShareView';
 import '../styles/chat/calls.css';
 
 const isDmChannel = (c: ChannelView) => c.kind === 'dm' || c.kind === 'group_dm';
@@ -42,6 +44,17 @@ export function CallBanner({ ctl, channel, users }: { ctl: ChatController; chann
     <PhoneCall size={14} aria-hidden="true" />
     <span>{live.state === 'ringing' ? `${caller}님이 통화를 걸고 있습니다` : `통화 중${n ? ` · ${n}명` : ''}`}</span>
     <button type="button" className="chat-call-banner-join" disabled={calls.busy} onClick={() => void m.answer(channel.id)}>{live.state === 'ringing' ? '받기' : '참여'}</button>
+  </div>;
+}
+
+/** DM 통화 중 화면 공유: 대화 위에 보인다. 공유가 없으면 자리를 차지하지 않는다 */
+export function CallScreens({ ctl, channel, users }: { ctl: ChatController; channel: ChannelView; users: Record<string, User> }) {
+  const voice = voiceClient(ctl);
+  const v = useVoice(voice);
+  const toast = useToast();
+  if (!isDmChannel(channel) || v.channelId !== channel.id || !v.screens.length) return null;
+  return <div className="chat-call-screens">
+    <ScreenShareView screens={v.screens} nameOf={(u) => users[u]?.display_name ?? '알 수 없음'} voice={voice} onError={(t) => toast(t, 'err')} />
   </div>;
 }
 

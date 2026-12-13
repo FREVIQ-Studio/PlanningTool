@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatController } from './controller';
 import { chat, errorReason, errorText } from './transport';
-import { effectiveVolume, getUserVolume, getVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
+import { effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
 import { playVoiceSound, type VoiceSound } from '../voice/sounds';
 import { startPtt } from '../voice/ptt';
 import { MicPipeline } from '../voice/micPipeline';
@@ -24,6 +24,8 @@ export interface ScreenShare {
   local: boolean;
   /** 방송 소리가 함께 오는가 */
   hasAudio: boolean;
+  /** 보기 중지한 화면. 영상·소리를 받지 않는다(setWatching으로 다시 본다) */
+  stopped?: boolean;
   attach(el: HTMLVideoElement): void;
   detach(el: HTMLVideoElement): void;
 }
@@ -58,12 +60,14 @@ export interface RoomLike {
   setMicEnabled(on: boolean): Promise<void>;
   /** 받은 소리 끄기(헤드셋 끄기) */
   setOutputMuted(muted: boolean): void;
-  /** 사람별 음량(0~4)을 정하는 함수. 바뀌면 다시 부른다 */
-  setVolumes?(resolve: (identity: string) => number): void;
+  /** 사람별 음량(0~4)을 정하는 함수(목소리, 방송 소리). 바뀌면 다시 부른다 */
+  setVolumes?(voice: (identity: string) => number, stream: (identity: string) => number): void;
   setOutputDevice?(deviceId: string): Promise<void>;
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
   setTalk?(open: boolean): void;
   setScreenShare?(on: boolean): Promise<void>;
+  /** 다른 사람 화면 보기 중지·다시 보기 */
+  setWatching?(shareId: string, on: boolean): void;
   /** 연결 지연(왕복, ms). 잴 수 없으면 null (0.7.2, 통화 창·음성 막대의 신호 아이콘) */
   latency?(): Promise<number | null>;
   on(handlers: {
@@ -144,11 +148,14 @@ export class VoiceClient {
   /** 사람 한 명의 실제 음량(설정·사람별 값·헤드셋 끄기) */
   volumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getUserVolume(identity), this.state.deafened);
 
+  /** 그 사람 방송 소리의 실제 음량 */
+  streamVolumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getStreamVolume(identity), this.state.deafened);
+
   /** 설정(음량·장치·말하기 방식)이 바뀌면 방에 반영한다 */
   private applyPrefs(): void {
     const r = this.room;
     if (!r) return;
-    r.setVolumes?.(this.volumeOf);
+    r.setVolumes?.(this.volumeOf, this.streamVolumeOf);
     r.setTalk?.(getVoicePrefs().talkMode !== 'ptt' || this.state.pttHeld);
   }
 
@@ -182,7 +189,7 @@ export class VoiceClient {
         participantLeft: () => { if (my === this.gen && this.state.phase === 'connected') this.sound('leave'); },
       });
       this.room = room;
-      room.setVolumes?.(this.volumeOf);
+      room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
       const p = getVoicePrefs();
       if (p.outputDeviceId) await room.setOutputDevice?.(p.outputDeviceId).catch(() => {});
       room.setTalk?.(p.talkMode !== 'ptt');
@@ -244,7 +251,7 @@ export class VoiceClient {
     this.set({ muted, deafened });
     if (this.room) {
       this.room.setOutputMuted(deafened);
-      this.room.setVolumes?.(this.volumeOf);
+      this.room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
       this.sound(muted ? 'mute' : 'unmute');
       await this.room.setMicEnabled(!muted && !deafened).catch((e) => this.set({ error: voiceErrorText(e) }));
     }
@@ -255,7 +262,7 @@ export class VoiceClient {
     this.set({ deafened });
     if (this.room) {
       this.room.setOutputMuted(deafened);
-      this.room.setVolumes?.(this.volumeOf);
+      this.room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
       this.sound(deafened ? 'mute' : 'unmute');
       await this.room.setMicEnabled(!deafened && !this.state.muted).catch((e) => this.set({ error: voiceErrorText(e) }));
     }
@@ -278,6 +285,11 @@ export class VoiceClient {
     const r = this.room;
     this.set({ screenSharing: false });
     if (r?.setScreenShare) await r.setScreenShare(false).catch(() => {});
+  }
+
+  /** 다른 사람 화면 보기 중지(on=false)·다시 보기. 멈춘 동안에는 영상과 방송 소리를 받지 않는다 */
+  setWatching(shareId: string, on: boolean): void {
+    this.room?.setWatching?.(shareId, on);
   }
 
   /** 연결 지연(왕복, ms). 연결 전이거나 잴 수 없으면 null */
@@ -310,36 +322,49 @@ async function liveKitRoom(): Promise<RoomLike> {
   document.body.appendChild(sink);
   let deafened = false;
   let resolve: (identity: string) => number = () => 1;
+  let resolveStream: (identity: string) => number = () => 1;
+  /** 보기 중지한 화면(트랙 sid) */
+  const stopped = new Set<string>();
   let mic: MicPipeline | null = null;
   let micTrack: import('livekit-client').LocalAudioTrack | null = null;
   let talk = true;
   let screen: { video: import('livekit-client').LocalVideoTrack; audio: import('livekit-client').LocalAudioTrack | null } | null = null;
   let h: Parameters<RoomLike['on']>[0] | null = null;
 
-  const volumeFor = (id: string) => (deafened ? 0 : resolve(id));
   const applyVolume = (p: import('livekit-client').RemoteParticipant) => {
-    const v = volumeFor(p.identity);
-    p.setVolume(v, lk.Track.Source.Microphone);
-    p.setVolume(v, lk.Track.Source.ScreenShareAudio);
+    p.setVolume(deafened ? 0 : resolve(p.identity), lk.Track.Source.Microphone);
+    p.setVolume(deafened ? 0 : resolveStream(p.identity), lk.Track.Source.ScreenShareAudio);
   };
   const applyAll = () => { for (const p of room.remoteParticipants.values()) applyVolume(p); };
 
-  const shareOf = (identity: string, local: boolean, track: import('livekit-client').VideoTrack, hasAudio: boolean): ScreenShare => ({
-    id: track.sid ?? `${identity}-screen`,
-    identity,
-    local,
-    hasAudio,
-    attach: (el) => { track.attach(el); },
-    detach: (el) => { track.detach(el); },
-  });
+  // 내용이 같으면 같은 객체를 다시 준다: 다른 사람이 드나들 때마다 영상을 떼었다 붙이면 보던 화면이 깜박인다
+  const known = new Map<string, { share: ScreenShare; track: import('livekit-client').VideoTrack | null }>();
+  const shareOf = (id: string, identity: string, local: boolean, track: import('livekit-client').VideoTrack | null, hasAudio: boolean): ScreenShare => {
+    const old = known.get(id);
+    if (old && old.track === track && old.share.hasAudio === hasAudio) return old.share;
+    const share: ScreenShare = {
+      id, identity, local, hasAudio,
+      ...(track ? {} : { stopped: true }),
+      attach: (el) => { track?.attach(el); },
+      detach: (el) => { track?.detach(el); },
+    };
+    known.set(id, { share, track });
+    return share;
+  };
   const emitScreens = () => {
     const out: ScreenShare[] = [];
-    if (screen) out.push(shareOf(room.localParticipant.identity, true, screen.video, !!screen.audio));
+    const me = room.localParticipant.identity;
+    if (screen) out.push(shareOf(screen.video.sid ?? `${me}-screen`, me, true, screen.video, !!screen.audio));
     for (const p of room.remoteParticipants.values()) {
       const pub = p.getTrackPublication(lk.Track.Source.ScreenShare);
-      const t = pub?.videoTrack;
-      if (pub?.isSubscribed && t) out.push(shareOf(p.identity, false, t, !!p.getTrackPublication(lk.Track.Source.ScreenShareAudio)));
+      if (!pub) continue;
+      const hasAudio = !!p.getTrackPublication(lk.Track.Source.ScreenShareAudio);
+      // 다시 보기를 누른 뒤 영상이 올 때까지도 칸을 남겨 둔다
+      const waiting = pub.isDesired && known.get(pub.trackSid)?.track === null;
+      if (stopped.has(pub.trackSid) || (waiting && !pub.videoTrack)) out.push(shareOf(pub.trackSid, p.identity, false, null, hasAudio));
+      else if (pub.isSubscribed && pub.videoTrack) out.push(shareOf(pub.trackSid, p.identity, false, pub.videoTrack, hasAudio));
     }
+    for (const id of known.keys()) if (!out.some((s) => s.id === id)) known.delete(id);
     h?.screens?.(out);
   };
 
@@ -357,6 +382,18 @@ async function liveKitRoom(): Promise<RoomLike> {
   room.on(lk.RoomEvent.TrackUnpublished, () => emitScreens());
   room.on(lk.RoomEvent.ParticipantConnected, (p) => { applyVolume(p); h?.participantJoined?.(p.identity); });
   room.on(lk.RoomEvent.ParticipantDisconnected, (p) => { h?.participantLeft?.(p.identity); emitScreens(); });
+
+  const setWatching = (id: string, on: boolean) => {
+    for (const p of room.remoteParticipants.values()) {
+      const pub = p.getTrackPublication(lk.Track.Source.ScreenShare);
+      if (pub?.trackSid !== id) continue;
+      if (on) stopped.delete(id);
+      else stopped.add(id);
+      pub.setSubscribed(on);
+      p.getTrackPublication(lk.Track.Source.ScreenShareAudio)?.setSubscribed(on);
+      emitScreens();
+    }
+  };
 
   const stopScreen = async () => {
     const s = screen;
@@ -394,7 +431,8 @@ async function liveKitRoom(): Promise<RoomLike> {
       } else await micTrack?.unmute();
     },
     setOutputMuted: (m) => { deafened = m; applyAll(); },
-    setVolumes: (fn) => { resolve = fn; applyAll(); },
+    setVolumes: (voice, stream) => { resolve = voice; resolveStream = stream; applyAll(); },
+    setWatching,
     setOutputDevice: async (id) => { await room.switchActiveDevice('audiooutput', id || 'default'); },
     setTalk: (open) => { talk = open; mic?.setTalk(open); },
     setScreenShare: async (on) => {

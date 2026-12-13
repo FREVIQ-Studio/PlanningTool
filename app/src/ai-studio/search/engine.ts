@@ -12,7 +12,13 @@ export type Pin = Pick<
 >;
 export type Rev = Pick<Revision, 'id' | 'document_id' | 'version_no' | 'title' | 'content'>;
 export type Ref = { docId: string; revision: string; blockId: string };
-export type Passage = Ref & { title: string; text: string; revisionId: number; vector?: number[] };
+export type Passage = Ref & {
+  title: string;
+  text: string;
+  revisionId: number;
+  base?: number;
+  vector?: number[];
+};
 export type Hit = Omit<Passage, 'vector'> & { score: number };
 export type Target = { doc: number; id: number; version: number; canvas: boolean; draftRev?: number };
 export type Choice = Doc & Pick<DocumentRow, 'title' | 'head_rev_id' | 'head_rev_no'>;
@@ -150,6 +156,7 @@ export function split(t: Target, r: Rev & { rev_no?: number }): Passage[] {
     docId: String(t.doc),
     revision: revisionTag(t),
     revisionId: r.id,
+    base: r.rev_no,
     title: r.title,
   }));
 }

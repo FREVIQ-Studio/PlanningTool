@@ -140,7 +140,7 @@ describe('설정 등록부', () => {
     registerSettingsCategory({ id: 'test-cat', label: '시험', group: 'app', order: 99, sections: [] });
     const merged = mergeCategories(CORE_CATEGORIES, { isAdminRole: false });
     expect(merged.find((c) => c.id === 'theme')!.sections.map((s) => s.id)).toContain('test-theme');
-    expect(merged.map((c) => c.id)).toEqual(['account', 'profile', 'theme', 'notifications', 'voice', 'messenger', 'input', 'advanced', 'test-cat']);
+    expect(merged.map((c) => c.id)).toEqual(['account', 'profile', 'theme', 'ai', 'notifications', 'voice', 'messenger', 'input', 'advanced', 'test-cat']);
     expect(mergeCategories(CORE_CATEGORIES, { isAdminRole: true }).at(-1)!.id).toBe('admin');
     const ids = CORE_CATEGORIES.flatMap((c) => c.sections.map((s) => `${c.id}.${s.id}`));
     for (const id of ['account.info', 'account.password', 'profile.name', 'notifications.desktop', 'messenger.notify', 'input.input', 'advanced.update', 'advanced.startup', 'advanced.offline', 'advanced.cli', 'admin.links']) expect(ids).toContain(id);

@@ -24,7 +24,8 @@ import './knowledge.css';
 import { useUnsavedGuard } from '../../lib/unsaved';
 
 export interface StudioContext {
-  generate(request: { task: string; prompt: string; signal?: AbortSignal }): Promise<string>;
+  chat?: boolean;
+  generate(request: import('../core/model').Request): Promise<string>;
   openSource(ref: { docId: string; revision?: string; blockId?: string }): void;
   notify(message: string): void;
   providerLabel?: string;
@@ -229,7 +230,7 @@ function Knowledge({ ctx }: { ctx: StudioContext }) {
         ? '본문에 등장하는 인물 이름과 아이템 이름을 각각 별도 항목으로 추출하세요. 이름은 본문의 연속된 문자열이어야 합니다. 제목을 추출하지 마세요. aliases는 별칭이 없다면 []입니다. 예시 형식 [{"name":"이름","kind":"인물","aliases":[],"summary":"설명"}]\n' +
           JSON.stringify({ content: d.content })
         : JSON.stringify({ title: d.title, content: d.content }));
-    show({
+    const preview: Preview = {
       title:
         '전송 대상 · ' +
         (ctx.providerLabel || '스튜디오에 선택된 AI 제공자') +
@@ -243,7 +244,7 @@ function Knowledge({ ctx }: { ctx: StudioContext }) {
       execute: async (signal) => {
         if (ctx.providerLabel !== destination)
           throw Error('AI 대상이 바뀌었습니다. 전송 범위를 다시 확인하세요.');
-        const response = await ctx.generate({ task: 'knowledge.extract', prompt, signal });
+        const response = await ctx.generate({ task: 'knowledge.extract', target: { id: d.id, title: d.title, base: d.rev }, prompt, signal });
         if (signal.aborted) return;
         const found = aiSuggestions(response, d);
         setAI((prev) => [...found, ...prev].slice(0, 500));
@@ -252,7 +253,9 @@ function Knowledge({ ctx }: { ctx: StudioContext }) {
         select(found[0]?.name ?? '');
         ctx.notify('원문에서 확인한 AI 후보 ' + found.length + '개 · 기존 용어 우선');
       },
-    });
+    };
+    if (ctx.chat && !local) void run('AI 제안 요청 중',preview.execute);
+    else show(preview);
   }
   function publishDraft() {
     try {

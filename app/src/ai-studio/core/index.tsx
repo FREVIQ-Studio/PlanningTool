@@ -1,3 +1,4 @@
+import {notify as chatNotify} from './chat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useBlocker, useNavigate, useParams } from 'react-router';
@@ -18,7 +19,7 @@ import {
   type StudioContext,
 } from './model';
 import { SourcePane } from './SourcePane';
-import { Assistant, names, target, useProvider } from './provider';
+import { Assistant, names, useProvider } from './provider';
 import './studio.css';
 
 type Tool = { mount(host: HTMLElement, ctx: StudioContext): () => void };
@@ -74,7 +75,7 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   const ask = useAsk();
   const prefix = 'folio.studio.1.' + profile!.id;
   const key = prefix + '.layout';
-  const { generate, provider, select, dialog } = useProvider(prefix + '.provider');
+  const { generate, provider, select, dialog, label } = useProvider();
   const [layout, set] = useState(() => {
     const initial = restore(panels, localStorage.getItem(key));
     if (import.meta.env.MODE === 'studio-trial') {
@@ -84,15 +85,17 @@ export function Studio({ detached = false }: { detached?: boolean }) {
     return initial;
   });
   const [floating, float] = useState<Panel[]>([]);
-  const [source, open] = useState<Source>({ docId: import.meta.env.MODE === 'studio-trial' ? '1' : '' });
+  const [source, open] = useState<Source>({
+    docId: import.meta.env.MODE === 'studio-trial' ? '1' : '',
+  });
   const [dragging, drag] = useState<Panel | null>(null);
   const board = useRef<HTMLDivElement>(null);
   const channel = useRef<BroadcastChannel | null>(null);
   const remoteDirty = useRef(new Set<Panel>());
-  const settings = useRef({ canEdit, label: target(provider) });
+  const settings = useRef({ canEdit, label });
   settings.current = {
     canEdit,
-    label: session && !offline && profile?.role !== 'ai_drafter' ? target(provider) : undefined,
+    label: session && !offline && profile?.role !== 'ai_drafter' ? label : undefined,
   };
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -120,9 +123,13 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   }, [single]);
   useEffect(() => {
     window.dispatchEvent(new Event('folio:studio-settings'));
-  }, [provider, canEdit, offline, session]);
+  }, [provider, label, canEdit, offline, session]);
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  useEffect(()=>{
+    chatNotify({source:Number(source.docId.replace(/^DOC-/i,''))||undefined});
+    return ()=>chatNotify({source:undefined});
+  },[source.docId]);
   function focus(id: Panel) {
     set((old) => {
       const zone = zones.find((z) => old.tabs[z].includes(id))!;
@@ -132,6 +139,7 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   const ctx = useMemo<StudioContext>(
     () => ({
       generate,
+      chat: true,
       get providerLabel() {
         return settings.current.label;
       },
@@ -157,7 +165,11 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   useEffect(() => {
     const bus = (channel.current = new BroadcastChannel(prefix));
     bus.onmessage = ({ data }) => {
-      if (!detached && typeof data?.path === 'string' && /^\/(builds|issues)\/[1-9]\d*$/.test(data.path)) {
+      if (
+        !detached &&
+        typeof data?.path === 'string' &&
+        (data.path === '/settings?c=ai' || /^\/(builds|issues)\/[1-9]\d*$/.test(data.path))
+      ) {
         void navigate(data.path);
       }
       if (!detached && panels.includes(data?.panel) && typeof data.dirty === 'boolean') {
@@ -257,7 +269,10 @@ export function Studio({ detached = false }: { detached?: boolean }) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const rect = board.current!.getBoundingClientRect();
     const ratio = vertical ? (e.clientX - rect.left) / rect.width : (e.clientY - rect.top) / rect.height;
-    set((old) => ({ ...old, [vertical ? 'width' : 'height']: Math.max(20, Math.min(80, ratio * 100)) }));
+    set((old) => ({
+      ...old,
+      [vertical ? 'width' : 'height']: Math.max(20, Math.min(80, ratio * 100)),
+    }));
   }
   function splitter(vertical: boolean) {
     return (
@@ -353,7 +368,18 @@ export function Studio({ detached = false }: { detached?: boolean }) {
     >
       <div className="ais-row">
         <strong>{single ? labels[single] : 'AI 스튜디오'}</strong>
-        <span>{provider === 'local' ? target(provider) : names[provider]}</span>
+        <span>{provider === 'local' ? label : names[provider]}</span>
+        {import.meta.env.MODE !== 'studio-trial' && import.meta.env.VITE_APP_LOCAL_AI !== '1' && (
+          <button
+            onClick={() =>
+              detached
+                ? channel.current?.postMessage({ path: '/settings?c=ai' })
+                : void navigate('/settings?c=ai')
+            }
+          >
+            AI 연결 설정
+          </button>
+        )}
         {single ? (
           <button onClick={() => changeWindow(single, true)}>다시 붙이기</button>
         ) : (
@@ -432,6 +458,7 @@ export function Studio({ detached = false }: { detached?: boolean }) {
               ) : id === 'assistant' ? (
                 <Assistant
                   ctx={ctx}
+                  source={source}
                   provider={provider}
                   select={(p) => {
                     select(p);

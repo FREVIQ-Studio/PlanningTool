@@ -1,6 +1,6 @@
 # Folio AI 스튜디오
 
-앱의 AI 스튜디오 메뉴에서 기획서를 고르고 오른쪽의 AI 연결 탭에서 제공자를 선택한다. 처음에는 AI 미연결 상태이고 제공자 선택 전에는 전송이 차단된다. Codex는 gpt-5.4, Claude는 claude-sonnet-4-6, Gemini는 gemini-2.5-pro로 고정한다. 설치 확인은 파일 존재만 확인한다. 질문에 사용할 자료만 입력하고 전송 내용 확인을 누른다. 제시된 대상과 본문을 검토한 뒤 이번만 동의하고 전송을 눌러야 실행된다. 직접 질문의 응답은 텍스트 미리보기로만 표시한다.
+설정 → AI 연결에서 공식 프로그램에 로그인하고 기본 AI를 고른다. 로컬 AI는 선택 사항이다. 회사마다 처음 한 번 팀 자료 공유에 동의한다. 공유를 끄면 해당 회사의 대화를 종료하고 이후 전송을 중지한다. 채팅은 같은 창에서 문서를 옮겨도 유지된다.
 
 탭을 다른 탭 위에 놓으면 그 앞에, 영역의 빈 곳에 놓으면 맨 뒤에 들어간다. 위치 선택으로도 왼쪽·오른쪽·하단을 선택할 수 있다. 경계를 끌어 크기를 조절한다. 계정별 탭 위치·순서·활성 탭·비율과 제공자만 로컬에 저장한다. 같은 창 안에서 이동할 때는 마운트를 유지한다. 창을 분리하거나 다시 붙이면 도구가 새로 시작하므로 저장할 내용은 먼저 저장한다. 스튜디오에서 나가면 분리 창도 닫힌다. 다음 방문에는 도킹 상태로 복원한다.
 
@@ -39,10 +39,21 @@ pt studio source DOC-42 --rev r3 --block '전투/보상#1'
 
 검색 탭이 넘기는 숫자는 확정 버전으로 변환하고 위키의 숫자는 문서별 리비전으로 변환한다. 검색 문단 p1, p1-2는 빈 줄 단위 문단과 900자 조각을 가리킨다. 캔버스는 삭제되지 않은 텍스트 요소를 순서대로 센다. 위키 L1은 첫 줄이다. 별도 창의 편집 상태는 reportDirty로 전달한다. 편집 창은 원고를 저장하거나 변경을 취소한 다음 분리할 수 있다.
 
-## 실행 범위와 확인
+## 구독 연결과 실행 범위
 
-Windows 기본 사용자 홈의 `.local/bin/{codex,claude,gemini}.exe` 또는 사용자 전역 npm 공식 패키지와 Program Files의 node.exe 조합만 허용한다. 사용자가 공식 CLI에 먼저 로그인해야 한다. 파일 기반 로그인 위치는 `.codex/auth.json`, `.claude/.credentials.json`, `.gemini/oauth_creds.json`이다. 다른 경로, OS 키체인 전용 로그인, 사용자 지정 서버와 프록시 설정은 지원하지 않는다.
+2026-12-13에 확인한 공식 문서와 설치된 프로그램의 도움말을 기준으로 한다.
 
-온라인 사용자 상태를 다시 조회한다. 호출별 별도 홈과 빈 작업 폴더에 선택한 로그인 파일만 임시 복사하고 Windows 핸들이 닫히면 복사본을 지운다. CLI가 갱신한 인증 상태를 원래 홈에 쓰지 않는다. 표준입력 최대 128 KiB, 120초, 출력 최대 1 MiB, 최종 응답 최대 256 KiB다. 셸·사용자 인자·추가 브릿지 서버는 사용하지 않는다. CLI의 기본 제공 도구 제한과 설정 격리에 의존하므로 설치 파일과 시스템 관리 정책을 신뢰할 수 있는 PC에서 사용한다. Windows 작업 개체는 프로세스 종료를 관리한다. 전체 OS 파일 접근을 가상화하지 않는다.
+- [Anthropic 이용 조건](https://code.claude.com/docs/en/legal-and-compliance)의 “Can customers offer Claude Code in their products?”에 따르면 제품 안에서 실행하려면 별도 합의가 없는 한 조직이 상업 이용약관에 동의해야 한다. 이 동의 여부는 배포 전에 오너가 확인한다. Folio는 Claude.ai 로그인이나 구독 중계를 제공하지 않는다. 사용자가 설치한 원본 Claude Code에서 직접 인증하며 프로그램의 인증 수단은 제한하지 않는다. 이름은 일반 텍스트로 표시한다. 로그인은 `claude auth login`, 상태는 `claude auth status --json`의 로그인 여부와 인증 방식으로 확인한다.
+- [Google 이용 조건](https://geminicli.com/docs/resources/tos-privacy/)은 다른 소프트웨어로 Gemini CLI의 백엔드를 직접 호출하는 것을 금지한다. [개인 계정 전환 안내](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals)에 따라 Google의 Antigravity CLI에서 Gemini를 선택한다. `agy login`과 `agy login --status`를 사용한다.
+- [OpenAI app-server 인증 조건](https://developers.openai.com/codex/app-server/#auth-endpoints)은 기존 로컬 또는 오픈소스 앱에 계속 사용을 허용하고 상업용 또는 호스팅 서비스는 제외한다. [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/)는 로컬·오픈소스 앱에 [동적 등록](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)을 안내한다. 유료 또는 원격 호스팅 앱은 별도 문의 대상이다. Folio는 내부용 로컬 앱이고 공개 저장소에 라이선스가 없어 오픈소스 자격이나 상업적 사용 범위를 단정할 수 없다. 직접 연동에는 앱의 인증 정보 관리가 필요해 이번에는 공식 Codex CLI에서 `codex login`과 `codex login status`를 사용한다.
 
-가상 자료 검증은 `npx vitest run app/src/ai-studio/core cli/test/studio-source.test.ts cli/test/matrix.test.ts`와 `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib studio::tests`로 수행한다. CLI 테스트 전 `npm run cli:build`로 명령 레지스트리를 갱신한다.
+## Folio 채팅
+
+- [Claude Code](https://code.claude.com/docs/en/cli-reference)는 안전 모드와 제한 모드에서 도구를 비우고 stream-json의 본문 조각을 읽는다. 시작 응답의 도구와 MCP 목록이 비어 있는지 확인한다. 조직이 관리하는 정책과 플러그인 훅은 안전 모드에서도 적용될 수 있다.
+- [Codex exec](https://developers.openai.com/codex/noninteractive/)는 개인 설정과 규칙을 읽지 않고 임시 읽기 전용 세션에서 실행한다. [기능 설정](https://developers.openai.com/codex/config-reference/)으로 셸, 웹, 앱, 플러그인과 훅을 끈다. JSONL의 완성된 메시지 단위로 표시한다.
+- [Antigravity CLI](https://antigravity.google/docs/cli/headless/)는 빈 사용자 폴더에서 stream-json을 쓴다. [엄격한 권한](https://antigravity.google/docs/agent-permissions/)과 실행별 거부 규칙을 적용한다. 도구 시도를 만나면 중단한다. 도구 목록 자체는 남는다. ACP는 이 PC에서 쓰기를 차단하지 못해 쓰지 않는다.
+- 공식 프로그램이 인증을 담당한다. Folio는 인증 파일이나 프로그램 화면을 읽지 않는다. 텍스트는 표준 입력으로만 보낸다. 회사 프로그램의 저장 및 사용량 정책은 그대로 적용된다. 지난 대화는 IndexedDB에 팀 주소와 계정별로 보관하고 대화별로 지운다. 저장 대상은 질문, 답변, 참고 문서 이름과 변경 내역이다. 복원할 때 다른 문서 수정 허가는 다시 받는다. 되돌리기는 저장된 리비전을 다시 읽고, 편집 중이던 저장 전 글이 있을 때에는 그 글을 로컬에 함께 보관한다. 후속 질문에는 같은 대화의 최근 12개 메시지 일부를 사용한다.
+- 현재 계정 권한으로 목록과 본문, 확정본·과거 리비전을 조회한다. 검색은 한 페이지의 최신 본문을 묶어 읽는다. 본문은 신뢰할 수 없는 자료로 분리하고 1만 8천 자씩 이어 읽는다. 질문 하나당 최대 72번, 한 번에 128KiB로 제한한다.
+- 기본은 바로 수정이며 읽기만 모드에서는 AI의 쓰기를 거절한다. 질문이나 조언 요청은 답변만 하도록 안내한다. 다른 문서는 대화별로 첫 수정 직전에 확인한다. 시나리오 회차·장면 삭제, 참조 제거는 별도 확인이 필요하다. 캔버스는 글자 읽기만 가능하다.
+- 문서 하나에서 여러 작업을 차례로 적용해 모두 맞을 때만 한 번 저장한다. 일부가 맞지 않으면 최대 두 번 전체 요청을 다시 받는다. 저장 전 글도 팀 초안에 포함한다. 이력에는 로그인 계정과 AI 이름이 남는다.
+- 저장 직전에 역할, 편집 잠금, 기준 리비전과 로컬 원고를 다시 검사하고 기존 save_document를 호출한다. 서버가 기준 리비전을 원자적으로 확인하며 마크다운 잠금은 클라이언트가 직전에 갱신한다. 되돌리기는 이전 글, AI가 저장한 글, 현재 글을 비교한다. 시나리오 구조는 고유 번호로 맞춘다. 겹치거나 안전하게 구분하기 어려우면 저장하지 않는다. 문서 확정·삭제·권한 변경은 지원하지 않는다.

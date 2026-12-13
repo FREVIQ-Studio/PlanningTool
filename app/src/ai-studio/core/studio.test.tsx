@@ -1,3 +1,4 @@
+import { Conversations } from './conversations';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -14,7 +15,9 @@ function Draft() {
 const close = vi.hoisted(() => vi.fn(async (_handler: (e: { preventDefault(): void }) => void) => vi.fn()));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: close }) }));
 const { invoke, toast, rpc } = vi.hoisted(() => ({ invoke: vi.fn(), toast: vi.fn(), rpc: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
+const team = vi.hoisted(() => ({ projectUrl: undefined as string | undefined }));
+vi.mock('../../lib/project', () => team);
+vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke, isTauri: () => true }));
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
     profile: { id: 'fixture', status: 'active', role: 'viewer' },
@@ -23,7 +26,7 @@ vi.mock('../../auth/AuthProvider', () => ({
   }),
 }));
 vi.mock('../../components/ui', () => ({ useToast: () => toast, useAsk: () => async () => ({}) }));
-vi.mock('../../lib/api', () => ({ rpc }));
+vi.mock('../../lib/api', () => ({ rpc, select: async () => ({ id: 1, head_rev_no: 1 }) }));
 vi.mock('../../lib/queries', () => ({
   useDocuments: () => ({ data: [{ id: 1, title: '테스트', head_rev_id: 11 }] }),
   useRevisionList: () => ({
@@ -45,6 +48,7 @@ vi.mock('../../lib/queries', () => ({
 }));
 
 beforeEach(() => {
+  team.projectUrl = undefined;
   localStorage.clear();
   invoke.mockReset();
   rpc.mockReset().mockResolvedValue([{ id: 'fixture', status: 'active', role: 'viewer' }]);
@@ -104,16 +108,30 @@ it('restores valid panels once and moves across tabs and zones', () => {
 function show(connected = true) {
   if (connected) localStorage.setItem('folio.studio.1.fixture.provider', 'codex');
   localStorage.setItem('folio.studio.1.fixture.layout', JSON.stringify({ active: { right: 'assistant' } }));
-  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Studio /> }])} />);
+  render(
+    <RouterProvider
+      router={createMemoryRouter([
+        {
+          path: '/',
+          element: (
+            <>
+              <Studio />
+              <Conversations />
+            </>
+          ),
+        },
+      ])}
+    />,
+  );
   fireEvent.click(screen.getAllByRole('button', { name: 'AI 연결' })[0]);
 }
-it('blocks generation until a named provider and model are selected', () => {
+it('blocks generation until a provider is selected', () => {
   show(false);
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText('채팅에서 질문') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('AI 제공자'), { target: { value: 'claude' } });
-  expect(screen.getByText(/api.anthropic.com · claude-sonnet-4-6/)).toBeTruthy();
-  expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByText(/Claude Code · 구독 계정/)).toBeTruthy();
+  expect((screen.getByText('채팅에서 질문') as HTMLButtonElement).disabled).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
 });
 it('opens the pinned search version instead of the same numbered draft, with a precise chunk or wiki line', () => {
@@ -140,9 +158,9 @@ it('rechecks active profile before transmitting', async () => {
   rpc.mockResolvedValue([{ id: 'fixture', status: 'disabled', role: 'viewer' }]);
   show();
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('현재 계정으로 전송할 수 없습니다.'));
+  fireEvent.click(screen.getByText('채팅에서 질문'));
+  fireEvent.click(screen.getByText('동의하고 시작'));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('현재 계정에 필요한 권한이 없습니다.'));
   expect(invoke).not.toHaveBeenCalled();
 });
 it('moves the source into a native window and docks it again', async () => {
@@ -165,24 +183,24 @@ it('opens previous revisions and keeps the prompt on tab moves', () => {
   fireEvent.change(screen.getAllByLabelText('탭 위치')[1], { target: { value: 'bottom' } });
   expect(screen.getByDisplayValue('가상 본문')).toBeTruthy();
 });
-it('requires fresh consent before every invoke and cancels a live request', async () => {
+it('gets provider consent once, cancels and keeps the chat panel open', async () => {
   show();
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
+  fireEvent.click(screen.getByText('채팅에서 질문'));
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('취소'));
-  expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  invoke.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(undefined);
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
+  invoke.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(undefined);
+  fireEvent.click(screen.getByText('동의하고 시작'));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith(
       'studio_generate',
-      expect.objectContaining({ provider: 'codex', prompt: '가상 질문', consent: true }),
+      expect.objectContaining({ provider: 'codex', consent: true }),
     ),
   );
-  fireEvent.click(screen.getByText('취소'));
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id }),
-  );
+  fireEvent.click(screen.getByText('중지'));
+  expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id });
+  fireEvent.change(screen.getByLabelText('채팅 메시지'), { target: { value: '추가 질문' } });
+  invoke.mockResolvedValueOnce('답변입니다.');
+  fireEvent.click(screen.getByText('보내기 ↑'));
+  await screen.findByText('답변입니다.');
+  expect(screen.queryByText('동의하고 시작')).toBeNull();
 });

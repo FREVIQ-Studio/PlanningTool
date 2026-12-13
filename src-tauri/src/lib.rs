@@ -952,12 +952,12 @@ pub fn run() {
             #[cfg(all(debug_assertions, windows))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
-                let _ = _app.deep_link().register_all();
+                if _app.config().identifier == "com.planningtool.desktop" { let _ = _app.deep_link().register_all(); }
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            studio::studio_window, studio::studio_check, studio::studio_generate, studio::local::local_ai, studio::local::local_catalog, studio::studio_cancel,
+            studio::studio_window, studio::cloud::studio_check, studio::cloud::studio_generate, studio::local::local_ai, studio::local::local_catalog, studio::studio_cancel,
             studio_search::studio_search_model, studio_search::studio_search_cancel,
             studio_search::studio_search_release, studio_search::studio_search_embed,
             knowledge::knowledge_changed_lines, story::story_media, story::story_cancel,

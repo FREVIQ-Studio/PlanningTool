@@ -1,3 +1,4 @@
+import { useChatEditor } from '../ai-studio/core/documents';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
 import {
@@ -173,7 +174,7 @@ export default function Writer({ doc, head, uid, initial }: Props) {
   const [conflict, stale] = useState(false);
   const [status, notice] = useState('');
   const [local, backup] = useState('');
-  const { held, lease, retry } = useDocEditLease(doc.id, true);
+  const { held, lease, retry, verify } = useDocEditLease(doc.id, true);
   const confirmPublish = usePublishConfirm();
   const refresh = useRefresh();
   const navigate = useNavigate();
@@ -187,6 +188,28 @@ export default function Writer({ doc, head, uid, initial }: Props) {
   const pending = useRef<Evidence | null>({ scene: scene.id, text: '', offset: 0 });
   const composing = useRef(false);
   const [tick, force] = useState(0);
+  useChatEditor({
+    id: doc.id, verify,
+    snapshot: () => locked || composing.current || doc.deleted_at ? null :
+      { id: doc.id, base: orig.base, title, content: validated(book) },
+    saved: (next, change, previous) => {
+      const updated = decodeBook(next.content);
+      if (!updated || !change.scene) return;
+      if (orig.base !== previous.base || title !== previous.title || validated(book) !== previous.content) {
+        stale(true);
+        notice('저장 중 편집한 글을 보존했습니다. 팀 초안과 비교하세요.');
+        return;
+      }
+      draft.current = null;
+      clearDraft();
+      setBook(updated);
+      setTitle(next.title);
+      saved({ base: next.base, title:next.title, book: updated });
+      jump(change.scene, { scene: change.scene, offset: change.offset, text: change.changes.at(-1)?.after ?? "" });
+      notice('AI가 수정해 팀 초안에 저장했습니다.');
+      refresh(['document', 'revision']);
+    },
+  });
   function jump(id: string, ref?: Evidence) {
     pending.current = ref || { scene: id, text: '', offset: 0 };
     select(id);
@@ -539,7 +562,11 @@ export default function Writer({ doc, head, uid, initial }: Props) {
           </div>
         </div>
         {!focus && right && (
-          <Tools {...{ book, chapter, scene, update, locked, dirty }} jump={(ref) => jump(ref.scene, ref)} />
+          <Tools
+            target={{ id: doc.id, base: orig.base, title, scene: scene.id }}
+            {...{ book, chapter, scene, update, locked, dirty }}
+            jump={(ref) => jump(ref.scene, ref)}
+          />
         )}
       </div>
     </section>

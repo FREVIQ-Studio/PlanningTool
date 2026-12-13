@@ -1,3 +1,4 @@
+import { useChatEditor } from '../ai-studio/core/documents';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useUnsavedGuard } from '../lib/unsaved';
@@ -251,6 +252,30 @@ function DocumentEdit() {
 
   if (!canEdit) return <div className="page"><ErrorBox error="편집 권한이 없습니다." /></div>;
   // 오류·삭제를 로딩보다 먼저 본다 (조회 실패 시 무한 로딩 방지, DESIGN-v2 B9)
+  useChatEditor({
+    id: docId, verify: editLease.verify,
+    snapshot: () => base === null || !canEdit || !editLease.held || saving || conflict || restoreOffer ||
+      doc.data?.kind !== 'markdown' || doc.data.deleted_at ? null : { id: docId, base, title, content },
+    saved: (next, change, previous) => {
+      if (base !== previous.base || title !== previous.title || content !== previous.content) {
+        setStatus('저장 중 편집한 글을 보존했습니다. 팀 초안과 비교하세요.');
+        refresh(['document', 'revision']);
+        return;
+      }
+      if (draftKey && claimDraft()) try { localStorage.removeItem(draftKey); } catch { /* local storage */ }
+      setBase(next.base);
+      setContent(next.content);
+      setTitle(next.title);
+      setOrig({ title:next.title, content: next.content });
+      setMode('markdown');
+      setStatus('AI가 수정해 팀 초안에 저장했습니다.');
+      requestAnimationFrame(() => {
+        ta.current?.focus();
+        ta.current?.setSelectionRange(change.offset, change.offset + (change.changes.at(-1)?.after.length ?? 0));
+      });
+      refresh(['document', 'revision']);
+    },
+  });
   const gate = editorGate({ docLoading: doc.isLoading, docError: doc.error ?? head.error, doc: doc.data, headLoading: head.isLoading, base });
   if (gate === 'error') return <div className="page"><ErrorBox error={doc.error ?? head.error ?? '기획서를 찾을 수 없습니다.'} /><Link to="/docs">기획서 목록으로</Link></div>;
   if (gate === 'deleted') return <div className="page"><ErrorBox error="삭제된 기획서는 편집할 수 없습니다. 관리자가 복원한 뒤 편집하세요." /><Link to={`/docs/${docId}`}>문서로 돌아가기</Link></div>;

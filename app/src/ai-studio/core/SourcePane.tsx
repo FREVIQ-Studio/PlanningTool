@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useDocuments, useRevision, useRevisionList } from '../../lib/queries';
 import { paragraphs, type Source } from './model';
-import {readable} from '../../scenario/model';
+import { readable } from '../../scenario/model';
 import { passages } from './passages';
 
 export function SourcePane({ source, open }: { source: Source; open: (s: Source) => void }) {
@@ -60,19 +60,7 @@ function RevisionView({
 }) {
   const list = useRevisionList(id);
   const name = source.revision?.toLowerCase() || 'head';
-  const selected =
-    name === 'head'
-      ? head
-      : name === 'published'
-        ? published
-        : list.data?.find((r) =>
-            [
-              'r' + r.rev_no,
-              String(r.rev_no),
-              'id:' + r.id,
-              ...(r.version_no ? ['v' + r.version_no] : []),
-            ].includes(name),
-          )?.id;
+  const selected = revisionId(name, head, published, list.data);
   const query = useRevision(selected);
   const rev =
     selected && query.data?.document_id === id && query.data.id === selected ? query.data : undefined;
@@ -80,7 +68,9 @@ function RevisionView({
     if (!rev) return [];
     const block = source.blockId ?? '';
     if (/^L[1-9]\d*$/.test(block))
-      return readable(rev.content).split(/\r?\n/).map((s, i) => ({ id: 'L' + (i + 1), raw: s + '\n' }));
+      return readable(rev.content)
+        .split(/\r?\n/)
+        .map((s, i) => ({ id: 'L' + (i + 1), raw: s + '\n' }));
     if (/^p[1-9]\d*(?:-\d+)?$/.test(block)) {
       return passages(rev.content, canvas).map((p) => ({ id: p.blockId, raw: p.text + '\n\n' }));
     }
@@ -127,4 +117,58 @@ function RevisionView({
       )}
     </>
   );
+}
+
+function revisionId(
+  name: string,
+  head: number,
+  published: number | null,
+  list: ReturnType<typeof useRevisionList>['data'],
+) {
+  return name === 'head'
+    ? head
+    : name === 'published'
+      ? published
+      : list?.find((r) =>
+          [
+            'r' + r.rev_no,
+            String(r.rev_no),
+            'id:' + r.id,
+            ...(r.version_no ? ['v' + r.version_no] : []),
+          ].includes(name),
+        )?.id;
+}
+
+export function useSourceText(source: Source) {
+  const id = Number(source.docId.replace(/^DOC-/i, ''));
+  const docs = useDocuments();
+  const doc = docs.data?.find((d) => d.id === id);
+  const list = useRevisionList(id || 0);
+  const selected = doc
+    ? revisionId(
+        source.revision?.toLowerCase() || 'head',
+        doc.head_rev_id,
+        doc.latest_published_rev_id,
+        list.data,
+      )
+    : undefined;
+  const query = useRevision(selected);
+  const rev = query.data;
+  if (!selected || rev?.id !== selected || rev.document_id !== id || query.isError || docs.isError) return;
+  return {
+    target: { id, base: rev.rev_no, title: rev.title },
+    text:
+      'DOC-' +
+      id +
+      ' · ' +
+      rev.title +
+      ' · r' +
+      rev.rev_no +
+      '\n' +
+      (doc?.kind === 'canvas'
+        ? passages(rev.content, true)
+            .map((p) => p.text)
+            .join('\n')
+        : readable(rev.content)),
+  };
 }

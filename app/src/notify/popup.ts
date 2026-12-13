@@ -375,6 +375,17 @@ document.addEventListener('mouseleave', resume);
 window.setInterval(() => { for (const l of live.values()) l.time.textContent = relTime(l.card.at_ms, Date.now()); }, 30_000);
 
 void listen<PopupCard>('popup://add', (e) => add(e.payload));
+/** 화면 공유가 시작되면 떠 있는 카드를 움직임 없이 바로 치운다(Rust가 창도 함께 숨긴다) */
+function clear() {
+  for (const l of live.values()) if (l.timer !== null) clearTimeout(l.timer);
+  live.clear();
+  hovering = false;
+  stack.classList.remove('fn-hover');
+  stack.replaceChildren();
+  void invoke('popup_layout', { height: 0 }).catch(() => {});
+}
+
+void listen('popup://clear', clear);
 void listen('popup://style', (e) => applyStyle(e.payload));
 void invoke('popup_style').then(applyStyle).catch(() => {});
 // 창이 늦게 열렸으면 그사이 온 카드를 받아 온다

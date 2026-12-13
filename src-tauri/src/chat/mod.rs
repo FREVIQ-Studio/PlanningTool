@@ -192,6 +192,9 @@ impl ws::Sink for TauriSink {
                 if items.iter().any(|i| i.kind == "mention" || i.kind == "dm") {
                     crate::set_tray_dot(&app, true);
                 }
+                // 화면 공유 등으로 알림을 막는 동안 온 것은 요약에도 넣지 않는다
+                let popup = app.state::<crate::popup::PopupState>();
+                let items: Vec<_> = items.into_iter().filter(|i| popup.gate().admits(crate::popup::kind_of(&i.kind), false)).collect();
                 for t in notify::plan(&items) {
                     crate::popup::show(&app, t.notice());
                 }

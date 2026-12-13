@@ -34,7 +34,7 @@ impl Toast {
             author: self.author,
             channel: self.channel,
             chat: self.chat,
-            test: false,
+            ..Default::default()
         }
     }
 }

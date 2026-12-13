@@ -8,6 +8,7 @@ pub mod endpoint;
 pub mod files;
 pub mod hash;
 pub mod http;
+pub mod idle;
 pub mod notify;
 pub mod relay;
 pub mod routes;

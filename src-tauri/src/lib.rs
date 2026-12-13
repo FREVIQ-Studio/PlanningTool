@@ -856,7 +856,7 @@ pub fn run() {
             chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
             chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image, chat::chat_relay,
             popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
-            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
+            popup::notify_set_sound, popup::notify_set_dnd, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
             chat::popup_reply, chat::popup_mark_read,
             callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring
         ])

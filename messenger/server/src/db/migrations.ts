@@ -272,4 +272,20 @@ insert or ignore into channel_invites (channel_id, user_id, invited_by, invited_
   group by e.channel_id, e.target_user_id;
 `,
   },
+  {
+    version: 5,
+    name: 'user_status',
+    // 자리 비움·방해 금지·한 줄 상태. auto이고 글이 없으면 행을 두지 않는다.
+    // 4는 다른 작업(음성 채널 글·메시지 고정)이 쓴다. 4가 든 서버 뒤에 나가야 한다(runner는 가장 큰 번호 뒤만 적용한다).
+    sql: `
+create table user_status (
+  user_id text primary key references users(id),
+  mode text not null check (mode in ('auto','away','dnd')),
+  text text not null default '',
+  expires_at integer,
+  updated_at integer not null
+);
+create index user_status_expires on user_status(expires_at) where expires_at is not null;
+`,
+  },
 ];

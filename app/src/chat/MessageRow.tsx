@@ -13,6 +13,7 @@ import { ChatText } from './ChatText';
 import { Attachments, Reactions, ShareCards } from './MessageParts';
 import type { ChatController } from './controller';
 import { errorText } from './transport';
+import { UserAvatar } from './StatusView';
 
 const GROUP_MS = 5 * 60 * 1000;
 const day = (iso: string) => new Date(iso).toDateString();
@@ -86,7 +87,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
     {unreadMark && <div className="chat-unread-line" role="separator"><span>새 메시지</span></div>}
     <div className="chat-msg-gutter">
       {cont ? <span className="chat-msg-time-hover">{fmtTime(m.created_at)}</span>
-        : <span className="chat-avatar-wrap"><MsgAvatar name={name} />{m.user_id && online[m.user_id] && <span className="chat-online-dot" aria-label="온라인" />}</span>}
+        : m.user_id ? <UserAvatar ctl={ctl} userId={m.user_id} name={name} online={!!online[m.user_id]} /> : <span className="chat-avatar-wrap"><MsgAvatar name={name} /></span>}
     </div>
     <div className="chat-msg-main">
       {!cont && <div className="chat-msg-head">

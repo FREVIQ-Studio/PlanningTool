@@ -66,6 +66,7 @@ struct Log {
     ws_in: Vec<Vec<Value>>, // 연결마다 받은 프레임
     ws_hosts: Vec<String>,
     receipts: HashMap<String, String>,
+    silent: bool, // WebSocket이 ready만 주고 말이 없다
 }
 
 type Shared = Arc<Mutex<Log>>;
@@ -157,10 +158,16 @@ async fn recv_json(ws: &mut WebSocketStream<tokio_rustls::server::TlsStream<toki
 async fn ws_script(mut ws: WebSocketStream<tokio_rustls::server::TlsStream<tokio::net::TcpStream>>, log: Shared, conn: usize) {
     let send = |v: Value| Message::text(v.to_string());
     let _hello = recv_json(&mut ws, &log, conn).await;
+    if log.lock().unwrap().silent {
+        ws.send(send(json!({"t": "ready", "v": 1, "epoch": "ep1", "heartbeat_ms": 25000, "resumed": true, "resync_reason": null}))).await.unwrap();
+        while recv_json(&mut ws, &log, conn).await.is_some() {}
+        return;
+    }
     if conn == 0 {
         ws.send(send(json!({"t": "ready", "v": 1, "epoch": "ep1", "heartbeat_ms": 25000, "resumed": false, "resync_reason": "no_resume"}))).await.unwrap();
         let _hello2 = recv_json(&mut ws, &log, conn).await;
         ws.send(send(json!({"t": "ready", "v": 1, "epoch": "ep1", "heartbeat_ms": 25000, "resumed": true, "resync_reason": null}))).await.unwrap();
+        let _activity = recv_json(&mut ws, &log, conn).await;
         // sync_event_id(10) 이하 번호는 버려야 한다
         ws.send(send(json!({"id": 9, "t": "message.created", "ch": 12, "ts": TS, "d": {"message": message(90, 1, "old")}}))).await.unwrap();
         ws.send(send(json!({"id": 11, "t": "message.created", "ch": 12, "ts": TS, "d": {"message": message(101, 7, "new")}}))).await.unwrap();
@@ -171,6 +178,8 @@ async fn ws_script(mut ws: WebSocketStream<tokio_rustls::server::TlsStream<tokio
             "channel_name": "일반", "message_id": 101, "thread_root_id": null, "author_id": U1, "author_name": "김기획", "author_is_ai": false,
             "preview": "new", "created_at": TS}}}))).await.unwrap();
         ws.send(send(json!({"t": "typing", "ch": 12, "d": {"user_id": U1, "thread_root_id": null}}))).await.unwrap();
+        ws.send(send(json!({"t": "user.status", "d": {"full": true, "statuses": []}}))).await.unwrap();
+        ws.send(send(json!({"t": "some.new.frame", "d": {}}))).await.unwrap();
         tokio::time::sleep(Duration::from_millis(100)).await;
         let _ = ws.close(Some(CloseFrame { code: CloseCode::Restart, reason: "restart".into() })).await;
     } else {
@@ -354,6 +363,7 @@ async fn websocket_resync_resume_and_close_codes() {
     cfg.backoff_min = Duration::from_millis(20);
     cfg.backoff_max = Duration::from_millis(100);
     cfg.auth_retry = Duration::from_millis(150);
+    cfg.idle_ms = || Some(1234);
     let sink = Arc::new(TestSink::default());
     let h = ws::spawn(cfg, sink.clone());
 
@@ -374,6 +384,7 @@ async fn websocket_resync_resume_and_close_codes() {
         ("event", Some(11), Some("message.created".into())),
         ("event", Some(12), Some("notification".into())),
         ("ephemeral", None, Some("typing".into())),
+        ("ephemeral", None, Some("user.status".into())),
         ("event", Some(13), Some("read.updated".into())),
     ]);
     assert_eq!(sink.notes.lock().unwrap().len(), 1);
@@ -391,7 +402,9 @@ async fn websocket_resync_resume_and_close_codes() {
     assert_eq!(l.ws_in[0][0]["resume"], Value::Null);
     assert_eq!(l.ws_in[0][0]["token"], "fm_sess_test");
     assert_eq!(l.ws_in[0][1]["resume"], json!({"epoch": "ep1", "last_event_id": 10}));
-    assert_eq!(l.ws_in[0][2], json!({"t": "pong"}));
+    // 이어 받자마자 마지막 입력 뒤 지난 시간을 알린다(자동 자리 비움)
+    assert_eq!(l.ws_in[0][2], json!({"t": "activity", "idle_ms": 1234}));
+    assert_eq!(l.ws_in[0][3], json!({"t": "pong"}));
     // 연결 1(1012 뒤): 마지막으로 넘긴 번호(12)부터 이어 받는다
     assert_eq!(l.ws_in[1][0]["resume"], json!({"epoch": "ep1", "last_event_id": 12}));
     // 연결 2(4001 뒤 다시): 커서를 지닌 채 이어 받는다(13 이하는 다시 넘기지 않는다)
@@ -400,5 +413,30 @@ async fn websocket_resync_resume_and_close_codes() {
     assert!(l.http.iter().filter(|r| r.path == "/v1/sync").count() == 1);
     assert_eq!(l.http.iter().find(|r| r.path == "/v1/sync").unwrap().headers["authorization"], "Bearer fm_sess_test");
     drop(l);
+    h.stop();
+}
+
+/// 우리가 보내는 활동 신호가 무응답 판정을 미루지 않는다(서버가 말없이 죽으면 다시 붙는다)
+#[tokio::test]
+async fn silent_server_is_dropped_while_activity_ticks() {
+    let pki = pki();
+    let log: Shared = Default::default();
+    log.lock().unwrap().silent = true;
+    let port = serve(&pki, log.clone()).await;
+    let t = Arc::new(Transport::new(&endpoint(lan_urls(port), &pki.ca_pem), "0.6.0").unwrap());
+    let mut cfg = ws::Config::new(t, "fm_sess_test".into(), "0.6.0".into());
+    cfg.backoff_min = Duration::from_millis(20);
+    cfg.backoff_max = Duration::from_millis(50);
+    cfg.idle_timeout = Duration::from_millis(400);
+    cfg.idle_ms = || Some(0);
+    cfg.idle_every = Duration::from_millis(50);
+    let sink = Arc::new(TestSink::default());
+    let h = ws::spawn(cfg, sink.clone());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !sink.statuses.lock().unwrap().iter().any(|s| s.state == "reconnecting" && s.detail.as_deref().is_some_and(|d| d.contains("받은 것이 없습니다"))) {
+        assert!(tokio::time::Instant::now() < deadline, "{:?}", sink.statuses.lock().unwrap());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(log.lock().unwrap().ws_in[0].iter().filter(|v| v["t"] == "activity").count() > 2);
     h.stop();
 }

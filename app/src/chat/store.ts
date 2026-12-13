@@ -4,6 +4,8 @@
 // - 이벤트 적용은 순수 함수다(applySync, applyEvent, applyEphemeral). 커서·중복 번호는 Rust가 거른다.
 import type { ChannelView, FileMeta, Message, NotificationItem, NotificationPrefs, ServerEvent, User } from './protocol';
 import type { ConnStatus } from './transport';
+import type { PresenceStatus } from './protocol';
+import { mergeStatuses, type Statuses } from './presence';
 
 export interface MsgList {
   /** 최상위 메시지, seq 오름차순 */
@@ -37,6 +39,8 @@ export interface ChatData {
   threads: Record<number, ThreadState>;
   pending: Pending[];
   online: Record<string, true>;
+  /** 자리 비움·방해 금지·한 줄 상태(있는 사람만). 없으면 이 기능을 모르는 서버다 */
+  statuses?: Statuses;
   /** 채널 → 사용자 → 표시를 끝낼 시각(ms) */
   typing: Record<number, Record<string, number>>;
   prefs: NotificationPrefs | null;
@@ -65,6 +69,7 @@ export interface SyncData {
   invites?: ChannelView[];
   /** 내 채널 순서(서버 0.3.0부터) */
   channel_order?: number[];
+  user_statuses?: PresenceStatus[];
 }
 
 /** 참여 전 초대된 채널인가(목록에 흐리게, 알림·안 읽은 수 없음) */
@@ -175,6 +180,7 @@ export function applySync(d: ChatData, s: SyncData): ChatData {
     threads: {},
     prefs: s.prefs,
     online: s.online_user_ids ? online : d.online,
+    statuses: s.user_statuses && mergeStatuses(undefined, { full: true, statuses: s.user_statuses }),
     staleUnread: [],
     channelOrder: s.channel_order ?? d.channelOrder,
   };
@@ -298,6 +304,7 @@ export function setRead(d: ChatData, channelId: number, lastReadSeq: number, unr
 export type Ephemeral =
   | { t: 'typing'; ch: number; d: { user_id: string; thread_root_id: number | null } }
   | { t: 'presence.changed'; d: { user_id: string; status: 'online' | 'offline' } }
+  | { t: 'user.status'; d: { full: boolean; statuses: PresenceStatus[] } }
   | { t: 'server.notice'; d: { level: 'info' | 'warn'; code: string | null; text: string } }
   | { t: 'voice.state'; ch: number; d: { channel_id: number; user_ids: string[] } };
 
@@ -314,6 +321,8 @@ export function applyEphemeral(d: ChatData, e: Ephemeral, now = Date.now()): Cha
       if (e.d.status === 'online') online[e.d.user_id] = true; else delete online[e.d.user_id];
       return { ...d, online };
     }
+    case 'user.status':
+      return { ...d, statuses: mergeStatuses(d.statuses, e.d) };
     case 'server.notice':
       return { ...d, notices: [...d.notices, { level: e.d.level, text: e.d.text }].slice(-5) };
     case 'voice.state':

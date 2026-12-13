@@ -11,6 +11,7 @@ import { channelFor } from '../authz';
 import { ApiError, E } from '../util/errors';
 import { iso } from '../util/misc';
 import { postSystemMessage } from './messages';
+import { dndUsers } from './status';
 import { setDmCallCheck, voiceUserIds, watchVoiceRooms } from './voice';
 
 /** 벨이 울리는 시간. 지나면 부재중 통화로 끝난다 */
@@ -31,6 +32,7 @@ interface LiveCall {
   state: 'ringing' | 'active';
   invited: string[];
   declined: Set<string>;
+  dnd: string[];
   startedAt: number;
   answeredAt: number | null;
   timer: NodeJS.Timeout | null;
@@ -53,6 +55,7 @@ function view(c: LiveCall): CallInfo {
     declined_ids: [...c.declined].sort(),
     started_at: iso(c.startedAt),
     answered_at: c.answeredAt == null ? null : iso(c.answeredAt),
+    dnd_ids: [...c.dnd],
   };
 }
 
@@ -147,8 +150,20 @@ function access(ctx: AppContext, actor: Actor, channelId: number): DmAccess {
   return { kind: a.channel.kind, members };
 }
 
-/** 걸기. 이미 진행 중이면 그 통화를 돌려준다(그룹 통화에 나중에 들어오기) */
-export function startCall(ctx: AppContext, actor: Actor, channelId: number): { call: CallInfo | null } {
+/** 받을 사람이 모두 방해 금지 중일 때의 안내. 옛 앱은 이 글을 그대로 보인다 */
+function dndError(ctx: AppContext, dnd: { userId: string; until: number | null }[]): ApiError {
+  const one = dnd.length === 1 ? dnd[0]! : null;
+  const who = one ? `${nameOf(ctx, one.userId)}님이` : '받을 사람이 모두';
+  // 언제까지인지는 모두 끝나는 시각을 알 때만
+  const until = dnd.every((d) => d.until !== null) ? Math.max(...dnd.map((d) => d.until!)) : null;
+  return new ApiError('PT409', 'callee_dnd', `${who} 방해 금지 중입니다.`, { user_ids: dnd.map((d) => d.userId), until: until === null ? null : iso(until) });
+}
+
+/**
+ * 걸기. 이미 진행 중이면 그 통화를 돌려준다(그룹 통화에 나중에 들어오기).
+ * 받을 사람이 모두 방해 금지 중이면 먼저 알리고(callee_dnd), force일 때만 건다
+ */
+export function startCall(ctx: AppContext, actor: Actor, channelId: number, force = false): { call: CallInfo | null } {
   const a = access(ctx, actor, channelId);
   const m = callsOf(ctx.db);
   const cur = m.get(channelId);
@@ -159,6 +174,8 @@ export function startCall(ctx: AppContext, actor: Actor, channelId: number): { c
   }
   const invited = a.members.filter((u) => u !== actor.id);
   if (!invited.length) throw E.invalid('no_one_to_call', '통화할 상대가 없습니다.');
+  const dnd = dndUsers(ctx, invited);
+  if (dnd.length === invited.length && !force) throw dndError(ctx, dnd);
   const c: LiveCall = {
     id: randomUUID(),
     channelId,
@@ -167,6 +184,7 @@ export function startCall(ctx: AppContext, actor: Actor, channelId: number): { c
     state: 'ringing',
     invited,
     declined: new Set(),
+    dnd: dnd.map((d) => d.userId),
     startedAt: ctx.clock.now(),
     answeredAt: null,
     timer: null,

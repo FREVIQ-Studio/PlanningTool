@@ -83,6 +83,9 @@ pt chat inbox                                   # 나를 부른 메시지(멘션
 pt chat thread get MSG-42                       # 맥락 읽기
 pt chat reply MSG-42 --body "정리했습니다: DOC-12@v3"
 pt chat mark-read 전투-기획
+pt chat presence list                           # 누가 접속·자리 비움·방해 금지인지와 한 줄 상태
+pt chat presence set --mode dnd --text "집중 작업 중" --for 2h
+pt chat presence clear
 ```
 
 - 채널은 `#이름`, `이름`, 숫자 ID로 가리킨다. PowerShell에서 `#`로 시작하는 낱말은 주석이 되므로 `이름`이나 `'#이름'`으로 쓴다. 사용자는 `@이름`, `@me`, UUID. 메시지는 `MSG-42` 또는 `42`.
@@ -91,6 +94,7 @@ pt chat mark-read 전투-기획
 - AI 계정은 `@채널`·`@여기`를 쓸 수 없다. 메시지는 시간당 60건·하루 300건까지(LIMIT 7, `error.details.retry_at` 뒤에 다시).
 - AI 능력: `chat.write`(보내기·수정·삭제·반응·읽음·참여·파일), `chat.manage`(채널 만들기·관리·초대), `chat.admin`(관리). 새 AI 계정에는 `chat.write`만 있다.
 - 사람 계정으로 돌릴 때 `chat read`·`chat search`·`chat inbox`는 DM을 빼고 보인다. DM이 필요하면 `--include-dm`을 붙인다.
+- `chat presence set`은 주지 않은 값을 그대로 둔다. 방해 금지(`dnd`)는 그 사람의 Folio 앱에서 알림 창·소리·전화 벨을 막고, 알림함에는 그대로 쌓인다. 한 줄 상태는 모두에게 보인다.
 - 같은 `--request-id`로 다시 보내면 서버가 중복 실행하지 않는다(`data.duplicate: true`). 파일은 25MB까지, 실행 파일은 올리지 않는다.
 
 ## MCP

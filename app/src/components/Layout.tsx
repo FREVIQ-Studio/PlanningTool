@@ -30,7 +30,7 @@ import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetc
 import { QuickBugListener } from '../v040/QuickBug';
 import { CliLoginApproval } from '../v050/CliLoginApproval';
 import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
-import { chatTab, ChatShellEffects, ChatTabBadge } from '../nav/chat';
+import { chatTab, ChatShellEffects, ChatStatusItem, ChatTabBadge } from '../nav/chat';
 import logo from '../assets/logo.svg';
 
 const areas: { to: string; label: string; Icon: typeof House; short: string; disabled?: boolean }[] = [
@@ -186,6 +186,7 @@ export function Layout() {
         {/* 프로필은 오른쪽 위 한 곳에만 둔다(v0.3.4). 누르면 내 프로필·설정·관리·로그아웃 */}
         <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<span className="shell-profile-trigger"><Avatar name={profile?.display_name ?? ''} />{pending > 0 && <span className="shell-profile-dot" aria-hidden="true" />}</span>}>
           <div className="shell-profile-head"><strong>{profile?.display_name ?? '사용자'}</strong></div>
+          <ChatStatusItem />
           <NavLink to="/me"><UserRound size={15} /> 내 프로필</NavLink>
           <NavLink to="/settings"><Settings size={15} /> 설정</NavLink>
           {isAdminRole && <>

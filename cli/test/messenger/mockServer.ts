@@ -45,6 +45,7 @@ export async function startMockMessenger(o: MockOptions) {
     receipts: new Map<string, { op: string; hash: string; replay: () => Json }>(),
     aiSends: new Map<string, number[]>(),
     aiPerHour: 60 as number,
+    statuses: new Map<string, { mode: string; text: string; expires_at: string | null }>(),
     counts: { login: 0, reverify: 0, dmOpen: 0, send: 0, requests: 0, originRejected: 0 },
     hashMismatch: 0,
     seq: { channel: 0, message: 0, session: 0 },
@@ -295,6 +296,12 @@ export async function startMockMessenger(o: MockOptions) {
       channels: [...st.channels.values()].filter((c) => c.members.has(uid) && (query.include_dm || !(c.kind === 'dm' || c.kind === 'group_dm')))
         .map((c) => { const u = unreadOf(c, uid); return { channel_id: c.id, last_seq: c.last_seq, last_read_seq: c.members.get(uid)!.last_read_seq, unread_count: u.unread, mention_count: u.mention }; }),
     }),
+    'status.list': () => ({ statuses: [...st.statuses].map(([user_id, s]) => ({ user_id, ...s, idle: false })), online_user_ids: [...new Set([...st.sessions.values()].map((s) => s.uid))] }),
+    'status.set': ({ uid, body }) => {
+      const s = { mode: body.mode as string, text: body.text as string, expires_at: body.expires_at as string | null };
+      if (s.mode === 'auto' && !s.text) { st.statuses.delete(uid); s.expires_at = null; } else st.statuses.set(uid, s);
+      return { status: { user_id: uid, ...s, idle: false }, duplicate: false };
+    },
     'channels.mark_read': ({ uid, params, body }) => {
       const c = channelFor(params.channel_id as number, uid);
       const m = c.members.get(uid)!;

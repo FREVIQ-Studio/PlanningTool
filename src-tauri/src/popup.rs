@@ -108,6 +108,8 @@ pub struct PopupState {
     style: Mutex<Option<String>>,
     /// 지금 사용자 이름. 서버 미리보기는 멘션의 @를 빼므로 알림 창이 이 이름을 멘션 칩으로 보인다
     me: Mutex<Option<String>>,
+    /// 방해 금지가 끝나는 시각(유닉스 ms). 0이면 방해 금지가 아니고 u64::MAX면 끄기 전까지다(app/src/chat/dnd.ts가 정한다)
+    dnd_until: AtomicU64,
 }
 
 /// 알림 창 모양과 사용자 이름(popup_style)
@@ -120,6 +122,10 @@ pub struct Look {
 impl PopupState {
     fn cards(&self) -> std::sync::MutexGuard<'_, VecDeque<Card>> {
         self.cards.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub fn dnd(&self) -> bool {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        self.dnd_until.load(Ordering::Relaxed) > now
     }
     pub fn sound(&self) -> SoundPrefs {
         self.sound.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -219,6 +225,10 @@ pub fn show(app: &AppHandle, n: Notice) {
 
 fn show_with(app: &AppHandle, n: Notice, with_sound: bool) {
     let state = app.state::<PopupState>();
+    // 방해 금지 중에는 창도 소리도 내지 않는다(설정의 시험 알림은 보인다). 알림함과 안 읽은 수는 그대로다
+    if state.dnd() && !n.test {
+        return;
+    }
     let kind = n.kind.clone();
     let card = state.push(n);
     let n = state.list().len();
@@ -282,6 +292,12 @@ pub fn popup_layout(app: AppHandle, state: tauri::State<'_, PopupState>, height:
 #[tauri::command]
 pub fn popup_dismiss(state: tauri::State<'_, PopupState>, id: u64) {
     state.take(id);
+}
+
+/// 방해 금지 켜기·끄기. until은 끝나는 시각(유닉스 ms), 없으면 끌 때까지
+#[tauri::command]
+pub fn notify_set_dnd(state: tauri::State<'_, PopupState>, on: bool, until: Option<u64>) {
+    state.dnd_until.store(if on { until.unwrap_or(u64::MAX) } else { 0 }, Ordering::Relaxed);
 }
 
 /// 카드를 누름: 본 창을 앞으로 가져와 그 경로로 이동한다
@@ -404,6 +420,16 @@ pub fn popup_preview(app: AppHandle, me: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dnd_holds_until_its_end() {
+        let s = PopupState::default();
+        assert!(!s.dnd());
+        s.dnd_until.store(u64::MAX, Ordering::Relaxed);
+        assert!(s.dnd());
+        s.dnd_until.store(1_000, Ordering::Relaxed); // 이미 지난 시각
+        assert!(!s.dnd());
+    }
 
     #[test]
     fn stack_keeps_newest_and_cleans_text() {

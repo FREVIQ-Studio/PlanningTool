@@ -13,7 +13,7 @@
 // 닫기 코드: errors.ts WS_CLOSE.
 import { z } from 'zod';
 import { ChannelId, Epoch, EventId, MessageId, ResumeCursor, Seq, Timestamp, UserId } from './ids';
-import { CallEndReason, CallInfo, Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem } from './models';
+import { CallEndReason, CallInfo, Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem, PresenceStatus } from './models';
 import { PROTOCOL_VERSION } from './version';
 
 // ── 클라이언트 → 서버 ────────────────────────────
@@ -27,8 +27,11 @@ export const HelloFrame = z.object({
 export const PongFrame = z.object({ t: z.literal('pong') });
 /** 입력 중 신호(2단계 화면). 서버는 채널 구성원에게 typing으로 전한다 */
 export const TypingFrame = z.object({ t: z.literal('typing'), channel_id: ChannelId, thread_root_id: MessageId.nullable().optional() });
-/** 활동 신호(2단계 자리 비움). 앱 연결만 */
-export const ActivityFrame = z.object({ t: z.literal('activity') });
+/**
+ * 활동 신호(자동 자리 비움). 앱 연결만. 붙은 직후와 30초마다 보낸다. 한 번도 보내지 않는 연결(옛 앱)은 늘 활동 중으로 본다.
+ * idle_ms: 이 PC의 마지막 입력 뒤 지난 시간. 없으면 지금 입력이 있다는 뜻이다
+ */
+export const ActivityFrame = z.object({ t: z.literal('activity'), idle_ms: z.number().int().nonnegative().optional() });
 /** 지금 보고 있는 채널(서버 쪽 알림 판단에 쓸 수 있다. 없어도 된다) */
 export const FocusFrame = z.object({ t: z.literal('focus'), channel_id: ChannelId.nullable() });
 
@@ -161,13 +164,21 @@ export const CallStateEvent = z.object({
   ch: ChannelId,
   d: z.object({ channel_id: ChannelId, call: CallInfo.nullable(), reason: CallEndReason.nullable() }),
 });
+/**
+ * 상태(자리 비움·방해 금지·한 줄 상태) 바뀜. 접속 직후에는 full: true로 전체를 보낸다(목록에 없으면 상태 없음).
+ * 옛 앱은 번호 없는 모르는 프레임을 버린다.
+ */
+export const PresenceStatusEvent = z.object({
+  t: z.literal('user.status'),
+  d: z.object({ full: z.boolean(), statuses: z.array(PresenceStatus) }),
+});
 export const ServerNoticeEvent = z.object({
   t: z.literal('server.notice'),
   d: z.object({ level: z.enum(['info', 'warn']), code: z.string().nullable(), text: z.string() }),
 });
 
 export const ServerFrame = z.union([
-  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent, CallStateEvent]),
+  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent, CallStateEvent, PresenceStatusEvent]),
   ServerEvent,
 ]);
 export type ServerFrame = z.infer<typeof ServerFrame>;

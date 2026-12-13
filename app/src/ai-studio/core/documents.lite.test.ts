@@ -60,7 +60,42 @@ it('edits and undoes a draft through the real Folio RPCs without publishing', as
       .order('rev_no');
     expect(rows.data?.every((r) => r.version_no === null)).toBe(true);
     expect(rows.data?.[1].change_note).toContain('시험 AI');
+    // Compare one query per document with paginated batch reads on the same RLS-backed fixture.
+    for (let i = 1; i < 300; i++) {
+      const { error } = await db.rpc('create_document', {
+        p_parent_id: null,
+        p_title: '별빛 항구 ' + i,
+        p_discipline: 'dev',
+        p_content: '파도와 바람 '.repeat(150) + (i === 299 ? '은색유리병' : ''),
+      });
+      expect(error).toBeNull();
+    }
+    const start = performance.now();
+    const heads = await db.from('v_documents').select('head_rev_id').order('id');
+    expect(heads.data).toHaveLength(300);
+    let count = 0;
+    for (const d of heads.data!) {
+      const { data } = await db.from('doc_revisions').select('content').eq('id', d.head_rev_id).single();
+      if (data?.content.includes('은색유리병')) count++;
+    }
+    expect(count).toBe(1);
+    const split = performance.now();
+    let offset: number | null = 0;
+    const hits = [];
+    while (offset !== null) {
+      const page = await lookup({ action: 'search', query: '은색유리병', offset }, seen, vi.fn(), vi.fn());
+      if (!page.items) throw Error('unexpected page');
+      hits.push(...page.items);
+      if (page.next !== null && page.next <= offset) throw Error('cursor');
+      offset = page.next;
+    }
+    console.info(
+      '300 docs ms (individual,batched)',
+      Math.round(split - start),
+      Math.round(performance.now() - split),
+    );
+    expect(hits).toHaveLength(1);
   } finally {
     await lite.close();
   }
-}, 30000);
+}, 90000);

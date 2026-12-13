@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { rpc, select } from '../../lib/api';
 import type { MyProfile, DocumentRow, Revision } from '../../lib/types';
-import { decodeBook, validated, readable } from '../../scenario/model';
+import { decodeBook, readable } from '../../scenario/model';
 import { passages } from './passages';
 import { emitAppEvent } from '../../lib/events';
 type Head = Pick<
@@ -9,8 +9,22 @@ type Head = Pick<
   'id' | 'title' | 'kind' | 'head_rev_id' | 'head_rev_no' | 'latest_published_rev_id'
 >;
 export type Snapshot = { id: number; title: string; base: number; content: string };
-export type Edit = { id: number; before: string; after: string };
-export type Change = Edit & { title: string; base: number; rev: number; offset: number; scene?: string };
+import { applyBatch, revert, InvalidEdit, lostReferences, type Edit, type Draft, type Delta } from './edits';
+import { asTextAnchor } from '../../lib/textAnchor';
+export type { Edit } from './edits';
+export type Change = {
+  id: number;
+  title: string;
+  base: number;
+  rev: number;
+  offset: number;
+  scene?: string;
+  prior?: Draft;
+  saved?: Draft;
+  localBase?: boolean;
+  changes: Delta[];
+  warning?: string;
+};
 type Editor = {
   id: number;
   snapshot: () => Snapshot | null;
@@ -105,16 +119,31 @@ export async function lookup(
       .trim()
       .slice(0, 100)
       .toLowerCase();
-    const size = req.action === 'list' ? 40 : 12;
+    const size = 60;
     const docs = await select<Head[]>((db) =>
       db
         .from('v_documents')
         .select('id,title,kind,head_rev_id,head_rev_no,latest_published_rev_id')
         .is('deleted_at', null)
+        .gt('id', skip)
         .order('id')
-        .range(skip, skip + size),
+        .limit(size + 1),
     );
     const items = [];
+    const bodies = new Map<number, string>();
+    if (req.action === 'search') {
+      const ids = docs
+        .slice(0, size)
+        .filter((d) => !d.title.toLowerCase().includes(query) && editor?.id !== d.id)
+        .map((d) => d.head_rev_id);
+      if (ids.length) {
+        guard();
+        const rows = await select<{ id: number; content: string }[]>((db) =>
+          db.from('doc_revisions').select('id,content').in('id', ids),
+        );
+        for (const r of rows) bodies.set(r.id, r.content);
+      }
+    }
     for (const d of docs.slice(0, size)) {
       guard();
       const item = { id: d.id, title: d.title, rev: d.head_rev_no, kind: d.kind };
@@ -123,7 +152,11 @@ export async function lookup(
         record(d.title);
         continue;
       }
-      const s = await snapshot(d, 'head');
+      const bodyValue = bodies.get(d.head_rev_id);
+      const s =
+        bodyValue === undefined
+          ? await snapshot(d, 'head')
+          : { id: d.id, title: d.title, base: d.head_rev_no, content: bodyValue };
       const body = text(d, s);
       const pos = body.toLowerCase().indexOf(query);
       if (pos >= 0) {
@@ -131,7 +164,7 @@ export async function lookup(
         record(d.title);
       }
     }
-    return { items, next: docs.length > size ? skip + size : null };
+    return { items, next: docs.length > size ? docs[size - 1].id : null };
   }
   const d = await head(req.id!);
   if (req.action === 'revisions') {
@@ -154,79 +187,42 @@ export async function lookup(
     seen.set(s.id, s);
   record(s.title + ' · r' + s.base);
   const body = text(d, s);
-  let end = Math.min(skip + 9000, body.length);
+  const book = decodeBook(s.content);
+  let end = Math.min(skip + 18000, body.length);
+  const chapters = book?.chapters.map((c, i) => ({
+    chapter: i + 1,
+    title: c.title,
+    memo: c.memo.slice(0, 200),
+    scenes: c.scenes.map((x, j) => ({ scene: j + 1, title: x.title, memo: x.memo.slice(0, 200) })),
+  }));
+  const outline = chapters && JSON.stringify(chapters).length <= 12000 ? chapters : undefined;
   if (end < body.length && /[\uD800-\uDBFF]/.test(body[end - 1])) end--;
   return {
     id: s.id,
     title: s.title,
     rev: s.base,
     kind: d.kind,
+    ...(book ? { scenario: true, bookMemo: book.memo.slice(0, 300), chapters: outline } : {}),
     content: body.slice(skip, end),
     next: end < body.length ? end : null,
   };
 }
 
-// Only replace a unique prose span. Never reserialize Markdown, or ask a model
-// to rebuild the index and metadata stored at the end of a manuscript.
-export function patch(content: string, { before, after }: Edit) {
-  if (
-    typeof before !== 'string' ||
-    typeof after !== 'string' ||
-    !before.trim() ||
-    !after.trim() ||
-    before === after ||
-    before.length > 2400 ||
-    after.length > 6000 ||
-    [before, after].some((t) =>
-      /[\0\r\n<>]|!\[|\]\(|\[\[|DOC-\d|att:|^\s*(?:#{1,6} |>|:::|~~~|[-*] )/i.test(t),
-    )
-  )
-    throw Error('링크나 서식을 제외하고 한 문장씩 수정해 주세요.');
-  const book = decodeBook(content);
-  if (!book && content.includes('<!-- folio-manuscript')) throw Error('원고 구조를 확인할 수 없습니다.');
-  const fields = book
-    ? book.chapters.flatMap((c) => c.scenes.map((s) => ({ id: s.id, body: s.body })))
-    : [{ id: undefined, body: content }];
-  const matches = fields.filter((s) => s.body.includes(before));
-  if (matches.length !== 1) throw Error('고칠 문장을 한 곳으로 특정할 수 없습니다.');
-  const { body, id } = matches[0];
-  const offset = body.indexOf(before);
-  if (offset !== body.lastIndexOf(before)) throw Error('같은 문장이 여러 곳에 있습니다.');
-  const start = body.lastIndexOf('\n', offset - 1) + 1;
-  const prefix = body.slice(start, offset);
-  const suffix = body.slice(offset + before.length).split('\n')[0];
-  const protectedRef = /(?:DOC|ITEM|ISSUE|BUILD|MSG)-[\w.@-]+|(?:https?:\/\/|att:)\S+/gi;
-  const refs = (part: string) => JSON.stringify(part.match(protectedRef) ?? []);
-  if (refs(prefix + before + suffix) !== refs(prefix + after + suffix))
-    throw Error('문서 링크는 직접 수정해 주세요.');
-  if (
-    /(\]\([^)]*|<[^>]*|\[[^\]]*)$/.test(prefix) ||
-    /^[^<]*>/.test(suffix) ||
-    /[\[\]|\x60]/.test(before + after) ||
-    body.slice(0, offset).lastIndexOf('<!--') > body.slice(0, offset).lastIndexOf('-->')
-  )
-    throw Error('문서 링크나 구조는 직접 수정해 주세요.');
-  const next = body.slice(0, offset) + after + body.slice(offset + before.length);
-  if (!book) return { content: next, offset };
-  const scene = book.chapters.flatMap((c) => c.scenes).find((s) => s.id === id)!;
-  scene.body = next;
-  return { content: validated(book), offset, scene: id };
-}
-// Undo uses the exact location in the immutable revision. The replacement
-// itself can be common text, or longer than the normal search limit.
-function revertSpan(content: string, change: Change) {
-  const { offset, scene, before, after } = change;
-  const book = decodeBook(content);
-  const target = book?.chapters.flatMap((c) => c.scenes).find((s) => s.id === scene);
-  if (book ? !target : scene !== undefined) throw Error(conflict);
-  const body = target?.body ?? content;
-  if (offset < 0 || !body.startsWith(after, offset)) throw Error(conflict);
-  const restored = body.slice(0, offset) + before + body.slice(offset + after.length);
-  if (book && target) {
-    target.body = restored;
-    return { content: validated(book), offset, scene };
-  }
-  return { content: restored, offset, scene };
+async function commentWarning(id: number, before: string, after: string) {
+  const rows = await select<{ anchor: unknown }[]>((db) =>
+    db.from('v_doc_comments').select('anchor').eq('document_id', id),
+  ).catch(() => null);
+  if (!Array.isArray(rows)) return '댓글 위치를 확인할 수 없습니다.';
+  const normalize = (s: string) => readable(s).replace(/[\s*_~\x60]/g, '');
+  const prev = normalize(before),
+    next = normalize(after);
+  const lost = rows.some((r) => {
+    const a = asTextAnchor(r.anchor);
+    if (!a) return false;
+    const q = normalize(a.quote);
+    return !!q && prev.split(q).length > next.split(q).length;
+  });
+  return lost ? '댓글이 달린 구절이 사라졌습니다. 이전 버전에서 댓글을 확인하세요.' : undefined;
 }
 const busy = new Set<number>();
 export async function saveEdit(
@@ -235,7 +231,8 @@ export async function saveEdit(
   edit: Edit,
   base: Snapshot,
   guard: () => void,
-  undo?: Change,
+  undo?: Change & { prior: Draft; saved: Draft },
+  confirm?: (reason: string) => Promise<boolean>,
 ) {
   const id = edit.id;
   if (id !== base.id || busy.has(id)) throw Error(conflict);
@@ -247,12 +244,35 @@ export async function saveEdit(
     const d = await head(id);
     if (d.kind !== 'markdown') throw Error('캔버스는 읽기와 대화만 가능합니다.');
     if (base.base !== d.head_rev_no) throw Error(conflict);
+    if (undo && undo.rev > d.head_rev_no) throw Error(conflict);
     const current = editor?.id === id ? editor : undefined;
-    const next = undo ? revertSpan(base.content, undo) : patch(base.content, edit);
+    const next = undo
+      ? {
+          ...revert(undo.saved, undo.prior, base),
+          offset: 0,
+          scene: undefined,
+          changes: undo.changes.map(({ before, after, label }) => ({ before: after, after: before, label })),
+          deletion: '',
+        }
+      : applyBatch(base, edit);
+    if (!undo) {
+      const lost = lostReferences(
+        base.title + '\n' + readable(base.content),
+        next.title + '\n' + readable(next.content),
+      );
+      if (lost && edit.removeReferences !== true)
+        throw new InvalidEdit('이미지·첨부·링크가 사라집니다. 참조를 모두 원래대로 보존하세요.');
+      if (lost || next.deletion) {
+        const reason = [lost && '이미지·첨부 또는 링크', next.deletion].filter(Boolean).join(', ');
+        if (!(await confirm?.(base.title + '에서 ' + reason + ' 삭제를 요청하셨나요?')))
+          throw Error('삭제하지 않았습니다.');
+      }
+    }
+    const warning = await commentWarning(id, base.content, next.content);
     if (new TextEncoder().encode(next.content).length > 1048576) throw Error('문서 크기 제한을 넘었습니다.');
     guard();
+    const original = await snapshot(d, base.base);
     if (!current) {
-      const original = await snapshot(d, base.base);
       if (original.content !== base.content || original.title !== base.title) throw Error(conflict);
       const lease = await rpc<{ acquired: boolean; token?: string }>('acquire_edit_lease', {
         p_document_id: id,
@@ -280,22 +300,27 @@ export async function saveEdit(
     const result = await rpc<{ rev_no: number }>('save_document', {
       p_id: id,
       p_base_rev_no: base.base,
-      p_title: base.title,
+      p_title: next.title,
       p_content: next.content,
-      p_change_note: (undo ? 'AI 수정 되돌리기 · ' : 'AI 문장 수정 · ') + ai,
+      p_change_note: (undo ? 'AI 수정 되돌리기 · ' : 'AI 수정 · ') + ai,
     }).catch(() => {
       throw Error(conflict);
     });
     const change: Change = {
-      ...edit,
+      id,
+      warning,
+      changes: next.changes,
+      localBase: original.title !== base.title || original.content !== base.content,
+      prior: { title: base.title, content: base.content },
+      saved: { title: next.title, content: next.content },
       base: base.base,
       rev: result.rev_no,
       offset: next.offset,
-      title: base.title,
-      scene: next.scene,
+      title: next.title,
+      scene: next.scene ?? decodeBook(next.content)?.chapters[0]?.scenes[0].id,
     };
     if (live && editor?.id === id)
-      editor.saved({ ...base, base: result.rev_no, content: next.content }, change, base);
+      editor.saved({ ...base, title: next.title, base: result.rev_no, content: next.content }, change, base);
     emitAppEvent({ type: 'doc:saved', docId: id, revNo: result.rev_no });
     return change;
   } finally {
@@ -305,7 +330,8 @@ export async function saveEdit(
 }
 export async function undoEdit(uid: string, ai: string, c: Change, guard: () => void) {
   const d = await head(c.id);
-  if (d.head_rev_no !== c.rev) throw Error('이후에 저장된 변경이 있어 되돌리지 않았습니다.');
-  const s = await snapshot(d, c.rev);
-  return saveEdit(uid, ai, { id: c.id, before: c.after, after: c.before }, s, guard, c);
+  const s = await snapshot(d, 'head');
+  const prior = c.prior ?? (await snapshot(d, c.base));
+  const saved = c.saved ?? (await snapshot(d, c.rev));
+  return saveEdit(uid, ai, { id: c.id }, s, guard, { ...c, prior, saved });
 }

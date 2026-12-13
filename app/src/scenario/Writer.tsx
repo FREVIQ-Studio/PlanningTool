@@ -203,9 +203,10 @@ export default function Writer({ doc, head, uid, initial }: Props) {
       draft.current = null;
       clearDraft();
       setBook(updated);
-      saved({ base: next.base, title, book: updated });
-      jump(change.scene, { scene: change.scene, offset: change.offset, text: change.after });
-      notice('AI가 문장을 수정해 팀 초안에 저장했습니다.');
+      setTitle(next.title);
+      saved({ base: next.base, title:next.title, book: updated });
+      jump(change.scene, { scene: change.scene, offset: change.offset, text: change.changes.at(-1)?.after ?? "" });
+      notice('AI가 수정해 팀 초안에 저장했습니다.');
       refresh(['document', 'revision']);
     },
   });

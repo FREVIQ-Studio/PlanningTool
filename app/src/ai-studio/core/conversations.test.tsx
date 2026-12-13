@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { clearChats, newChat, send, share, stop, locationDoc, undo } from './chat';
-import { lookup, patch, useChatEditor } from './documents';
+import { applyBatch } from './edits';
+import { lookup, useChatEditor } from './documents';
 import { validated, newBook, decodeBook } from '../../scenario/model';
 const { invoke, rpc, select } = vi.hoisted(() => ({ invoke: vi.fn(), rpc: vi.fn(), select: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {}, isTauri: () => true }));
@@ -57,8 +58,7 @@ it('saves a unique span, guards undo and supports consecutive edits', async () =
   rev++;
   content += ' 타인의 변경';
   await undo(t, t.messages[3]);
-  expect(content).toContain('타인의 변경');
-  expect(t.error).toContain('이후');
+  expect(content).toBe('등대는 파랗다. 타인의 변경');
 });
 it('undo targets the changed occurrence even when replacement text already existed', async () => {
   content = '노랗다. 등대는 파랗다.';
@@ -89,15 +89,21 @@ it('preserves manuscript metadata and markdown structure', () => {
   book.chapters[0].memo = '메모';
   book.chapters[0].scenes[0].body = '파랗다';
   const change = JSON.parse(edit);
-  const result = decodeBook(patch(validated(book), change).content);
+  const result = decodeBook(
+    applyBatch(
+      { content: validated(book), title: '제목' },
+      { id: 1, ops: [{ ...change, op: 'replace', chapter: 1, scene: 1 }] },
+    ).content,
+  );
   book.chapters[0].scenes[0].body = '노랗다';
   expect(result).toEqual(book);
   const md = '> [!NOTE]\n> 파랗다\n<details>\nDOC-7 ![첨부](att:x)\n</details>';
-  expect(patch(md, change).content).toBe(md.replace('파랗다', '노랗다'));
-  expect(() => patch(md, { ...change, before: 'DOC-7' })).toThrow();
+  expect(applyBatch({ title: '제목', content: md }, change).content).toBe(md.replace('파랗다', '노랗다'));
 });
 it('blocks hidden instructions, viewer writes, lost leases and concurrent saves', async () => {
-  await expect(send(newChat('id', 'claude'), '요약해 줘', 1, false, true)).rejects.toThrow();
+  const t = newChat('id', 'claude');
+  t.readOnly = true;
+  await expect(send(t, '요약해 줘', 1, false, true)).rejects.toThrow();
   role = 'viewer';
   await expect(ask()).rejects.toThrow();
   role = 'editor';
@@ -160,3 +166,78 @@ it('revokes access and clears pending jobs', async () => {
   expect(t.job).toBeUndefined();
   expect(localStorage.getItem('folio.chat.share.1.id.claude')).toBe('no');
 }, 500);
+
+it('requires one approval in this conversation and continues the original request', async () => {
+  const t = newChat('id', 'claude');
+  locationDoc(2);
+  invoke.mockResolvedValueOnce(JSON.stringify({ action: 'read', id: 1 }));
+  const job = send(t, '더 짧게', undefined, false, true);
+  await waitFor(() => expect(t.pending?.doc).toContain('등대'));
+  t.pending!.decide(true);
+  await job;
+  expect(rev).toBe(2);
+  invoke
+    .mockResolvedValueOnce(JSON.stringify({ action: 'read', id: 1 }))
+    .mockResolvedValueOnce(JSON.stringify({ action: 'edit', id: 1, ops: [{ op: 'append', after: '바다' }] }));
+  await send(t, '문단 추가해 줄래?', undefined, false, true);
+  expect(rev).toBe(3);
+  expect(t.pending).toBeUndefined();
+});
+it('retries a whole failed batch and makes exactly one revision', async () => {
+  const t = newChat('id', 'claude');
+  invoke.mockResolvedValueOnce(
+    JSON.stringify({
+      action: 'edit',
+      id: 1,
+      ops: [
+        { op: 'append', after: '버림' },
+        { op: 'delete', before: '없음' },
+      ],
+    }),
+  );
+  invoke.mockResolvedValueOnce(
+    JSON.stringify({
+      action: 'edit',
+      id: 1,
+      ops: [
+        { op: 'title', after: '등대 계획' },
+        { op: 'append', after: '항구' },
+      ],
+    }),
+  );
+  await send(t, '정리해 줘', 1, false, true);
+  expect(content).toBe('등대는 파랗다.\n\n항구');
+  expect(rev).toBe(2);
+  expect(t.messages[1].change?.changes).toHaveLength(2);
+  expect(invoke.mock.calls[1][1].prompt).toContain('원문에 없는');
+});
+it('blocks reference loss after two correction attempts', async () => {
+  content = '[[문서]] ![종](att:123)';
+  invoke.mockResolvedValue(
+    JSON.stringify({ action: 'edit', id: 1, ops: [{ op: 'delete', before: '[[문서]]' }] }),
+  );
+  await expect(ask()).rejects.toThrow(/링크/);
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(rev).toBe(1);
+});
+it('reaches a late paragraph after more than twelve pages', async () => {
+  content = '한'.repeat(260000) + '파랗다';
+  for (let i = 1; i <= 14; i++)
+    invoke.mockResolvedValueOnce(JSON.stringify({ action: 'read', id: 1, offset: 18000 * i }));
+  await ask();
+  expect(content.endsWith('노랗다')).toBe(true);
+});
+it('requires a separate deletion decision for scene removal', async () => {
+  const b = newBook();
+  b.chapters[0].scenes.push({ ...b.chapters[0].scenes[0], id: 'scene2' });
+  content = validated(b);
+  const t = newChat('id', 'claude');
+  invoke.mockResolvedValue(
+    JSON.stringify({ action: 'edit', id: 1, ops: [{ op: 'deleteScene', chapter: 1, scene: 2 }] }),
+  );
+  const request = send(t, '장면 하나 지워 줘', 1, false, true);
+  await waitFor(() => expect(t.pending?.reason).toContain('장면'));
+  t.pending!.decide(false);
+  await expect(request).rejects.toThrow(/삭제/);
+  expect(rev).toBe(1);
+});

@@ -265,12 +265,13 @@ function DocumentEdit() {
       if (draftKey && claimDraft()) try { localStorage.removeItem(draftKey); } catch { /* local storage */ }
       setBase(next.base);
       setContent(next.content);
-      setOrig({ title, content: next.content });
+      setTitle(next.title);
+      setOrig({ title:next.title, content: next.content });
       setMode('markdown');
-      setStatus('AI가 문장을 수정해 팀 초안에 저장했습니다.');
+      setStatus('AI가 수정해 팀 초안에 저장했습니다.');
       requestAnimationFrame(() => {
         ta.current?.focus();
-        ta.current?.setSelectionRange(change.offset, change.offset + change.after.length);
+        ta.current?.setSelectionRange(change.offset, change.offset + (change.changes.at(-1)?.after.length ?? 0));
       });
       refresh(['document', 'revision']);
     },

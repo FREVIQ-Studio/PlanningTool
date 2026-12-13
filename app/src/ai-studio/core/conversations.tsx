@@ -20,7 +20,8 @@ import {
   isCompany,
   revoke,
   consented,
-  wantsEdit,
+  restore,
+  forget,
   type Company,
 } from './chat';
 import './conversations.css';
@@ -65,6 +66,7 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
   const published = Number(path.match(/^\/docs\/\d+\/v\/(\d+)/)?.[1]) || undefined;
   const [title, show] = useState('');
   const [canvas, setCanvas] = useState(false);
+  const [deleting, setDeleting] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const selected = localStorage.getItem('folio.studio.1.' + uid + '.provider') ?? '';
   const p = t?.provider ?? (isCompany(selected) ? selected : 'claude');
@@ -72,7 +74,17 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
     locationDoc(doc);
     return () => locationDoc();
   }, [doc]);
-  useLayoutEffect(() => () => clearChats(), []);
+  useLayoutEffect(() => {
+    let active = true;
+    if (uid)
+      void restore(uid, () => active).catch(() => {
+        if (active) show('이 PC에서 대화를 불러오지 못했습니다.');
+      });
+    return () => {
+      active = false;
+      clearChats();
+    };
+  }, [uid]);
   useEffect(() => {
     const sync = (e: StorageEvent) => {
       if (e.key && !e.key.startsWith('folio.chat.share.')) return;
@@ -81,7 +93,20 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [uid]);
-  useEffect(() => onAppEvent('doc:saved', () => refresh?.()), [refresh]);
+  useEffect(
+    () =>
+      onAppEvent('doc:saved', ({ docId }) => {
+        refresh?.();
+        if (docId === doc)
+          void head(docId).then(
+            (d) => {
+              if (getView().current === t) show(d.title);
+            },
+            () => {},
+          );
+      }),
+    [refresh, doc, t],
+  );
   useEffect(() => {
     let dead = false;
     show('');
@@ -113,6 +138,7 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
     import.meta.env.MODE === 'studio-trial'
   )
     return null;
+  if (t && t.uid !== uid) return null;
   if (!open || !t)
     return threads.length || doc || path.startsWith('/studio') ? (
       <button className="ais-chat-launch" onClick={() => (t ? notify({ open: true }) : newChat(uid, p))}>
@@ -169,6 +195,27 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
           </option>
         ))}
       </select>
+      <div className="ais-picks">
+        {canEdit && !canvas && !published ? (
+          <select
+            aria-label="수정 방식"
+            value={t.readOnly ? 'read' : 'edit'}
+            disabled={!!t.job}
+            onChange={(e) => {
+              t.readOnly = e.target.value === 'read';
+              notify();
+            }}
+          >
+            <option value="edit">바로 수정</option>
+            <option value="read">읽기만</option>
+          </select>
+        ) : (
+          <span>읽기만</span>
+        )}
+        <button disabled={!!t.job} onClick={() => setDeleting(t.key)}>
+          대화 지우기
+        </button>
+      </div>
       <div className="ais-context">
         {doc ? 'DOC-' + doc + ' · ' + title : '팀 기획서 전체'}
         {published && ' · 확정본 v' + published + ' 읽기 전용'}
@@ -181,7 +228,7 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
             <p>
               관련 기획서를 찾거나 이전 버전과 비교해 보세요. 열린 문장에서 고칠 부분을 짚어 주셔도 됩니다.
             </p>
-            <small>지난 대화는 이 창을 닫거나 로그아웃할 때까지 보관합니다.</small>
+            <small>지난 대화는 이 PC에 계정별로 보관합니다.</small>
           </div>
         )}
         {t.messages.map((m, i) => (
@@ -206,11 +253,19 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
                       <summary>
                         바뀐 점 보기 · r{m.change.base} → r{m.change.rev}
                       </summary>
-                      <del>{m.change.before}</del>
-                      <ins>{m.change.after}</ins>
+                      {m.change.changes.map((d, j) => (
+                        <div key={j}>
+                          <small>{d.label}</small>
+                          {d.before && <del>{d.before}</del>}
+                          {d.after && <ins>{d.after}</ins>}
+                        </div>
+                      ))}
                     </details>
                     <Link to={'/docs/' + m.change.id}>원본 보기</Link>{' '}
-                    <button disabled={!!t.job || m.undone || !canEdit} onClick={() => void undo(t, m)}>
+                    <button
+                      disabled={!!t.job || m.undone || !canEdit || !!t.readOnly}
+                      onClick={() => void undo(t, m)}
+                    >
                       {m.undone ? '되돌림' : '되돌리기'}
                     </button>
                   </div>
@@ -229,20 +284,44 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
           </div>
         )}
       </section>
-      {t.pending ? (
+      {deleting === t.key && !t.job ? (
         <div className="ais-share">
-          <b>{t.pending.doc ? '다른 기획서 수정 허용' : companies[p] + '와 기획서 공유'}</b>
+          <p>이 PC에서 이 대화를 지울까요? 저장된 팀 초안은 남습니다.</p>
+          <button onClick={() => setDeleting('')}>취소</button>{' '}
+          <button
+            className="ais-send"
+            onClick={() => {
+              setDeleting('');
+              void forget(t).catch(() => {
+                t.error = '대화를 지우지 못했습니다.';
+                notify();
+              });
+            }}
+          >
+            지우기
+          </button>
+        </div>
+      ) : t.pending ? (
+        <div className="ais-share">
+          <b>
+            {t.pending.reason
+              ? '삭제 확인'
+              : t.pending.doc
+                ? '다른 기획서 수정 허용'
+                : companies[p] + '와 기획서 공유'}
+          </b>
           <p>
-            {t.pending.doc
-              ? t.pending.doc + ' 문서의 팀 초안을 이 대화에서 수정하도록 허용할까요?'
-              : '질문과 저장 전 원고, 내가 볼 수 있는 모든 팀 기획서와 이전 버전이 이 회사로 전송될 수 있습니다. 설정에서 끌 수 있습니다.'}
+            {t.pending.reason ||
+              (t.pending.doc
+                ? t.pending.doc + ' 문서의 팀 초안을 이 대화에서 수정하도록 허용할까요?'
+                : '질문과 저장 전 원고, 내가 볼 수 있는 모든 팀 기획서와 이전 버전이 이 회사로 전송될 수 있습니다. 설정에서 끌 수 있습니다.')}
           </p>
-          {!t.pending.doc && p === 'claude' && (
+          {!t.pending.reason && !t.pending.doc && p === 'claude' && (
             <p>조직에서 Anthropic 상업 이용약관에 동의했을 때만 사용하세요.</p>
           )}
           <button onClick={() => t.pending?.decide(false)}>취소</button>{' '}
           <button className="ais-send" onClick={() => t.pending?.decide(true)}>
-            {t.pending.doc ? '수정 허용' : '동의하고 시작'}
+            {t.pending.reason ? '삭제 허용' : t.pending.doc ? '수정 허용' : '동의하고 시작'}
           </button>
         </div>
       ) : (
@@ -264,7 +343,7 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
               t.draft = e.target.value;
               notify();
             }}
-            placeholder="질문하거나 고칠 문장을 알려 주세요"
+            placeholder="질문하거나 고칠 내용을 알려 주세요"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -274,7 +353,7 @@ export function Conversations({ refresh }: { refresh?: () => void }) {
           />
           <div>
             <small>
-              {canEdit && wantsEdit(t.draft) && !canvas
+              {canEdit && !t.readOnly && !published && !canvas
                 ? '수정 시 저장 전 글도 팀 초안에 저장됩니다.'
                 : 'Shift + Enter로 줄바꿈'}
             </small>

@@ -172,3 +172,5 @@
     top: 10px;
   }
 }
+
+.ais-change del, .ais-change ins { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import {onAppEvent} from '../lib/events';
 import { Navigate, Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { isScenario } from '../scenario/model';
 import { useMarkSeen } from '../lib/seenMarks';
@@ -69,6 +70,9 @@ function DocumentDetail() {
       setSearch(params, { replace: true });
     }
   };
+  useEffect(() => onAppEvent('doc:saved', (event) => {
+    if (event.docId === docId && !version && !specificDraftId) setTab('draft');
+  }), [docId, version, specificDraftId]);
   const publishConfirm = usePublishConfirm();
   const ask = useAsk();
   const reason = useReason();

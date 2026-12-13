@@ -148,4 +148,14 @@ describe('알림 창', () => {
     s.click();
     expect(invoke).toHaveBeenCalledWith('popup_open', { id: f.id });
   });
+
+  it('화면 공유가 시작되면(popup://clear) 떠 있는 카드를 바로 치우고, 다음 알림은 다시 뜬다', () => {
+    emit('popup://add', card());
+    emit('popup://add', card());
+    emit('popup://clear', null);
+    expect(stack().children).toHaveLength(0);
+    expect(invoke).toHaveBeenCalledWith('popup_layout', { height: 0 });
+    emit('popup://add', card());
+    expect(live()).toHaveLength(1);
+  });
 });

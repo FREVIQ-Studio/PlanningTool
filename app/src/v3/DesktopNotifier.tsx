@@ -2,6 +2,7 @@
 // 0.6.3부터 Windows 토스트 대신 Folio 알림 창(오른쪽 아래)으로 띄운다. 알림 소리 설정도 여기서 Rust에 알린다.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { invoke } from '@tauri-apps/api/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -19,6 +20,8 @@ import { useSoundPrefsSync } from '../notify/soundPrefs';
 import { SoundSettings } from '../notify/SoundSettings';
 import { usePopupStyleSync } from '../notify/stylePrefs';
 import { StyleSettings } from '../notify/StyleSettings';
+import { currentGate, useNotifyGateSync } from '../notify/gateStore';
+import { gateAllows } from '../notify/gate';
 
 export function useDesktopPrefs(uid: string | undefined, enabled = true) {
   return useQuery({
@@ -38,6 +41,7 @@ export function DesktopNotifier() {
   const qc = useQueryClient();
   // 알림을 누르면 그 알림을 읽음 처리한다(경로 → 알림 id). v0.3.4
   const toastIds = useRef(new Map<string, number>());
+  useNotifyGateSync(isTauri ? uid : null);
   useSoundPrefsSync(isTauri ? uid : null);
   usePopupStyleSync(isTauri ? uid : null, profile?.display_name ?? null);
 
@@ -67,12 +71,14 @@ export function DesktopNotifier() {
     busy.current = true;
     void rpc<DesktopRow[]>('get_notifications_v2', { p_after: last, p_limit: FETCH_LIMIT })
       .then((rows) => {
-        const plan = planToasts(rows, { lastId: last, prefs: prefs.data!, startup });
+        // 막는 동안 온 알림은 띄우지 않고 지나간다(알림함과 안 읽은 수에는 남는다)
+        const gate = currentGate();
+        const plan = planToasts(rows.filter((r) => gateAllows(gate, r.kind === 'mention' ? 'mention' : 'other')), { lastId: last, prefs: prefs.data!, startup });
         writeLastToastId(uid, Math.max(plan.lastId, lastChange));
         // 실행 중에는 창을 보고 있으면 앱 안 알림만으로 충분하다. 시작 요약은 항상 띄운다.
         const watching = document.visibilityState === 'visible' && document.hasFocus();
         for (const t of plan.toasts) if (t.id) toastIds.current.set(t.path, t.id);
-        if (startup || !watching) for (const t of plan.toasts) void showDesktopToast(t).catch(() => {});
+        if (startup || !watching) for (const t of plan.toasts) void showDesktopToast({ ...t, mention: !gate.popup }).catch(() => {});
         // 창을 보고 있을 때도 놓치지 않도록 앱 안 알림을 짧게 띄운다(v0.3.4)
         else for (const t of plan.toasts) toast(`${t.title} — ${t.body}`);
       })
@@ -124,8 +130,8 @@ export function DesktopNotificationSettings() {
         <Button onClick={async () => {
           setTestResult(null);
           try {
-            await showDesktopToast({ title: 'Folio 알림 테스트', body: '이렇게 오른쪽 아래에 뜹니다. 누르면 알림함이 열립니다.', path: '/notifications' });
-            setTestResult('테스트 알림을 띄웠습니다. 화면 오른쪽 아래를 확인하세요.');
+            await invoke('popup_test');
+            setTestResult(`테스트 알림을 띄웠습니다. 화면 오른쪽 아래를 확인하세요.${currentGate().popup ? '' : ' 지금은 "알림 멈추기" 때문에 실제 알림은 뜨지 않습니다.'}`);
           } catch (e) {
             setTestResult(`테스트 알림을 띄우지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
           }

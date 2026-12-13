@@ -18,6 +18,7 @@ use crate::sound;
 pub const LABEL: &str = "notify";
 pub const ADD_EVENT: &str = "popup://add";
 pub const STYLE_EVENT: &str = "popup://style";
+pub const CLEAR_EVENT: &str = "popup://clear";
 pub const MAX_CARDS: usize = 5;
 /// 창 너비(CSS px). 카드 376px + 양쪽 8px. 창은 투명하고 창 그림자도 없다(카드 바깥 그림자도 두지 않는다). 높이는 창 안 내용이 알려 준다
 pub const WIDTH: f64 = 392.0;
@@ -49,6 +50,30 @@ pub struct Notice {
     pub chat: Option<ChatRef>,
     /// 설정 화면의 미리 보기(답장·읽음 처리를 보내지 않는다)
     pub test: bool,
+    /// Folio 알림함의 @멘션(카드 종류는 folio 그대로). 막는 동안 멘션만 통과시킬 때 본다
+    pub mention: bool,
+}
+
+/// 알림을 지금 띄울지. 정하는 곳은 app/src/notify/gate.ts 하나이고 여기서는 그 결과만 지킨다(true면 통과)
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+pub struct Gate {
+    pub popup: bool,
+    pub mention: bool,
+    pub ring: bool,
+    /// 이미 떠 있는 카드도 내린다
+    pub clear: bool,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate { popup: true, mention: true, ring: true, clear: false }
+    }
+}
+
+impl Gate {
+    pub fn admits(&self, kind: &str, mention: bool) -> bool {
+        self.popup || (self.mention && (mention || kind == "mention"))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -111,6 +136,7 @@ pub struct PopupState {
     tone: Mutex<Option<String>>,
     /// 지금 사용자 이름. 서버 미리보기는 멘션의 @를 빼므로 알림 창이 이 이름을 멘션 칩으로 보인다
     me: Mutex<Option<String>>,
+    gate: Mutex<Gate>,
 }
 
 /// 알림 창 모양·색과 사용자 이름(popup_style)
@@ -127,6 +153,17 @@ impl PopupState {
     }
     pub fn sound(&self) -> SoundPrefs {
         self.sound.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+    pub fn gate(&self) -> Gate {
+        *self.gate.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    /// 막을지를 바꾼다. 떠 있는 카드를 내려야 하면 비우고 true
+    pub fn set_gate(&self, gate: Gate) -> bool {
+        *self.gate.lock().unwrap_or_else(|p| p.into_inner()) = gate;
+        if gate.clear {
+            self.cards().clear();
+        }
+        gate.clear
     }
     /// 카드를 더한다. 넘치면 오래된 것부터 뺀다
     pub fn push(&self, n: Notice) -> Card {
@@ -228,13 +265,23 @@ pub fn show(app: &AppHandle, n: Notice) {
 
 fn show_with(app: &AppHandle, n: Notice, with_sound: bool) {
     let state = app.state::<PopupState>();
-    let kind = n.kind.clone();
+    // 설정 화면에서 직접 누른 미리 보기는 막지 않는다
+    if !n.test && !state.gate().admits(&n.kind, n.mention) {
+        return;
+    }
+    let (kind, test) = (n.kind.clone(), n.test);
     let card = state.push(n);
     let n = state.list().len();
     let _ = app.emit_to(LABEL, ADD_EVENT, &card);
     // 창 쪽이 높이를 알려 오기 전에 어림 높이로 먼저 보인다(창이 늦게 그려도 알림은 뜬다)
     let last = f64::from_bits(state.height.load(Ordering::Relaxed));
     place(app, if last > 0.0 { (last + CARD_GUESS).min(n as f64 * (CARD_GUESS + 40.0)) } else { n as f64 * CARD_GUESS + 8.0 });
+    // 띄우는 사이에 화면 공유가 시작됐으면 도로 내린다
+    if !test && state.gate().clear {
+        state.take(card.id);
+        take_down(app);
+        return;
+    }
     let prefs = state.sound();
     if let Some(id) = sound_for(&kind, &prefs).filter(|_| with_sound) {
         sound::play(id, prefs.volume);
@@ -282,7 +329,8 @@ pub fn popup_cards(state: tauri::State<'_, PopupState>) -> Vec<Card> {
 #[tauri::command]
 pub fn popup_layout(app: AppHandle, state: tauri::State<'_, PopupState>, height: f64) {
     if height.is_finite() {
-        let h = height.clamp(0.0, 2000.0);
+        // 카드를 막 내렸는데 그 전에 보낸 높이가 늦게 오면 빈 창이 다시 뜬다
+        let h = if state.gate().clear && state.cards().is_empty() { 0.0 } else { height.clamp(0.0, 2000.0) };
         state.height.store(h.to_bits(), Ordering::Relaxed);
         place(&app, h);
     }
@@ -329,6 +377,24 @@ pub fn notify_set_style(app: AppHandle, state: tauri::State<'_, PopupState>, sty
     let look = state.set_look(&style, &tone, me.as_deref())?;
     let _ = app.emit_to(LABEL, STYLE_EVENT, look);
     Ok(())
+}
+
+/// 알림을 막을지(본 창이 정해 바뀔 때마다 보낸다). 화면 공유가 시작되면 떠 있는 카드도 바로 내린다
+#[tauri::command]
+pub fn notify_set_gate(app: AppHandle, state: tauri::State<'_, PopupState>, gate: Gate) {
+    if state.set_gate(gate) {
+        take_down(&app);
+    }
+}
+
+/// 떠 있는 알림 창을 바로 숨긴다(카드 목록은 이미 비웠다)
+fn take_down(app: &AppHandle) {
+    let _ = app.emit_to(LABEL, CLEAR_EVENT, ());
+    app.state::<PopupState>().height.store(0, Ordering::Relaxed);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_focusable(false); // 답장을 쓰던 중이었을 수 있다
+    }
+    place(app, 0.0);
 }
 
 #[tauri::command]
@@ -378,6 +444,7 @@ pub fn popup_test(app: AppHandle) {
         title: "Folio 알림 테스트".into(),
         body: "이렇게 오른쪽 아래에 뜹니다. 누르면 알림함이 열립니다.".into(),
         path: Some("/notifications".into()),
+        test: true,
         ..Default::default()
     });
 }
@@ -394,6 +461,7 @@ pub fn samples(me: &str) -> Vec<Notice> {
         channel: Some(channel.into()),
         chat: None,
         test: true,
+        mention: false,
     };
     vec![
         s("reply", "#알림-미리보기 · 스레드", format!("@{me} 남겨 주신 스레드에 새 답글이 왔습니다. 눌러서 바로 확인하세요.")),
@@ -421,7 +489,7 @@ mod tests {
         for n in 0..8 {
             s.push(Notice {
                 kind: "message".into(), title: format!("제목{n}\n"), body: "본문".into(), path: Some("/chat/c/1?m=2".into()),
-                author: Some("김기획".into()), channel: Some("#기획\n".into()), chat: Some(chat), test: false,
+                author: Some("김기획".into()), channel: Some("#기획\n".into()), chat: Some(chat), ..Default::default()
             });
         }
         let l = s.list();
@@ -454,6 +522,23 @@ mod tests {
         assert_eq!(kind_of("thread_reply"), "reply");
         assert_eq!(kind_of("channel_all"), "message");
         assert_eq!(kind_of("dm"), "dm");
+    }
+
+    #[test]
+    fn gate_blocks_and_clears() {
+        let s = PopupState::default();
+        assert!(s.gate().admits("dm", false) && s.gate().ring);
+        s.push(Notice { kind: "dm".into(), title: "t".into(), ..Default::default() });
+        // 멘션만 통과(떠 있는 카드는 그대로)
+        assert!(!s.set_gate(Gate { popup: false, mention: true, ring: true, clear: false }));
+        assert!(s.gate().admits("mention", false) && s.gate().admits("folio", true));
+        assert!(!s.gate().admits("dm", false) && !s.gate().admits("folio", false) && !s.gate().admits("info", false));
+        assert_eq!(s.list().len(), 1);
+        // 화면 공유: 모두 막고 떠 있는 카드도 비운다
+        let g: Gate = serde_json::from_str(r#"{"popup":false,"mention":false,"ring":false,"clear":true}"#).unwrap();
+        assert!(s.set_gate(g));
+        assert!(s.list().is_empty() && !s.gate().admits("mention", true) && !s.gate().ring);
+        assert!(!s.set_gate(Gate::default()) && s.gate().admits("folio", false));
     }
 
     #[test]

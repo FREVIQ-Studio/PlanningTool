@@ -267,6 +267,8 @@ select is(
     ,('public.delete_playtest_feedback(bigint)')
     ,('public.promote_playtest(jsonb)')
     ,('public.register_playtest_attachment(bigint, text, text)')
+  -- 문단 댓글
+    ,('public.add_comment_v2(jsonb)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

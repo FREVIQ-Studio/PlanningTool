@@ -540,8 +540,8 @@ pt doc patch DOC-42 --input ops.json --reason …
 
 | 명령 | 서버 | 등급 | 사람 | AI |
 | --- | --- | --- | --- | --- |
-| `comment list --doc [--rev N/head/published] / --item / --issue` | `comments` | R | 멤버 | 읽기 |
-| `comment add` | `add_comment` (`target_type`: revision·item·issue. `--doc`은 기본 head 리비전) | W | viewer | `comment` |
+| `comment list --doc [--rev N/head/published] [--prior] / --item / --issue` | `comments`, `--prior`는 `v_doc_comments` | R | 멤버 | 읽기 |
+| `comment add` | `add_comment` (`target_type`: revision·item·issue. `--doc`은 기본 head 리비전), `--quote`는 `add_comment_v2` | W | viewer | `comment` |
 | `comment edit/delete` | `edit_comment`, `delete_comment` | W | 작성자 | `comment` |
 | `comment resolve/reopen` | `set_comment_resolved` | W | 관계별 | `comment` |
 

@@ -6,6 +6,7 @@ import { Badge, Card, EmptyState } from './ui/index';
 import { ErrorBox } from './ui';
 import { CommentThreads } from './laneA/CommentThreads';
 import { Acknowledgment } from './laneA/Acknowledgment';
+import { PriorComments } from '../docs/textComments';
 import '../styles/laneA/collaboration.css';
 import { ReviewPanel } from '../v040/ReviewPanel';
 import { DocIssuesCard } from '../v040/SpecHandoff';
@@ -43,5 +44,6 @@ export function DocExtras({ doc, revision, tab }: DocSlotProps) {
     {tab === 'published' && revision.version_no !== null && !doc.deleted_at && <Acknowledgment revisionId={revision.id} />}
     {tab === 'published' && revision.version_no !== null && doc.kind !== 'canvas' && <DataTablePanel doc={doc} revision={revision} />}
     <CommentThreads key={revision.id} target="revision" id={revision.id} owner={revision.created_by} readOnly={Boolean(doc.deleted_at)} targetName={doc.title} />
+    <PriorComments />
   </aside>;
 }

@@ -82,7 +82,7 @@ export function fromServer(body: { code?: string; message?: string; details?: un
     case 'PT429': return new PtError('LIMIT', message, { ...init, reason: reason ?? 'rate' });
     case 'PT507': return new PtError('LIMIT', message, { ...init, reason: reason ?? 'storage' });
     case 'PT422': case '22P02': case '23514': case '22023': case '23502': return new PtError('INVALID', message, init);
-    case 'PT426': case 'PGRST202': return new PtError('UNSUPPORTED', sc === 'PGRST202' ? '서버에 이 기능이 없습니다. 서버 업데이트가 필요합니다.' : message, init);
+    case 'PT426': case 'PGRST202': case 'PGRST205': return new PtError('UNSUPPORTED', sc !== 'PT426' ? '서버에 이 기능이 없습니다. 서버 업데이트가 필요합니다.' : message, init);
     case 'PGRST301': case 'PGRST302': return new PtError('AUTH', '로그인이 만료되었습니다. pt auth login으로 다시 로그인하세요.', init);
     case 'PGRST116': return new PtError('NOT_FOUND', '대상을 찾을 수 없습니다.', init);
     case '23505': return new PtError('CONFLICT', message, init);

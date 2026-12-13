@@ -21,6 +21,7 @@ import { useEditLease } from '../lib/queries/laneB';
 import { useRecordRecent } from '../v040/useRecent';
 import { DocCheckButton, descendantIds } from '../v053/docChecks';
 import { DocToc } from '../docs/DocToc';
+import { TextCommentLayer, TextComments } from '../docs/textComments';
 import { ChangeHighlight } from '../v054/changeHighlight';
 
 export function DocPage() {
@@ -161,17 +162,17 @@ function DocumentDetail() {
             {d.latest_published_rev_id && d.latest_published_rev_id !== rev.id &&
               <Link to={`/docs/${d.id}/diff?a=${d.latest_published_rev_id}&b=${rev.id}`}>확정본 v{d.latest_version_no}과 비교</Link>}</div>}
           {rev && !version && effectiveTab === 'published' && <p className="muted small">v{rev.version_no} · {fmtDateTime(rev.published_at)} 확정{rev.publish_note && ` · ${rev.publish_note}`}</p>}
-          {rev ? <div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
+          {rev ? <TextComments doc={d} revision={rev}><div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
             <div className={`a-doc-reading${d.title === rev.title ? ' a-reading-same-title' : ''}`}>
               <AiRevisionNotice doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
-              <ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
+              <TextCommentLayer doc={d} revision={rev}><ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
                 <DocToc title={rev.title} contentKey={rev.id} canvas={d.kind === 'canvas'}>
                   <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
                 </DocToc>
-              </ChangeHighlight>
+              </ChangeHighlight></TextCommentLayer>
             </div>
             <DocExtras doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
-          </div> : (version ? byVer.error : effectiveTab === 'draft' ? specificDraftId ? !specificDraft.isPending : head.error : published.error) || offline
+          </div></TextComments> : (version ? byVer.error : effectiveTab === 'draft' ? specificDraftId ? !specificDraft.isPending : head.error : published.error) || offline
             ? <ErrorBox error="표시할 리비전이 없습니다." /> : <Loading />}
         </>
       )}

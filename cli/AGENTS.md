@@ -55,6 +55,7 @@ pt doc push doc12.md --reason "병합 후 저장"
 
 - 부분 수정은 `pt doc section set DOC-12 --heading "규칙" --body-file part.md` 또는 `pt doc patch`(블록 ID는 `pt doc blocks`).
 - 콜아웃은 `> [!NOTE]`(TIP·IMPORTANT·WARNING·CAUTION), 접기는 `<details>` / `<summary>제목</summary>` / 빈 줄 / 내용 / 빈 줄 / `</details>` 모양으로 쓴다. 문서 링크는 `[제목](DOC-12)`.
+- 본문 구절에 댓글: `pt comment add --doc DOC-12 --quote "체력은 3000" --body "근거가 있나요?"`. 화면에 보이는 글자로 주고, 같은 구절이 여럿이면 `--occurrence 2`. `pt comment list --doc DOC-12`의 `anchor.quote`가 그 구절이다. 앞선 리비전 댓글은 `--prior`로 본다.
 - 확정(`doc publish`)은 D 등급이다. 사람의 요청이 있을 때만 한다.
 - 캔버스는 `pt canvas pull/push`, 표는 `pt table get/set`, UE5 DataTable은 `pt datatable check/export`.
 

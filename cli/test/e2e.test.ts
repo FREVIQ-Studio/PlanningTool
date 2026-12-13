@@ -278,6 +278,19 @@ describe('CLI e2e (PGlite)', () => {
     r = await pt('vw', ['attach', 'list', '--playtest', String(r.out.data[1].id)]);
     expect(r.out.data).toHaveLength(1);
   }, 120_000);
+  it('구절 댓글: 본문에서 찾아 달고, 앞선 리비전 댓글은 --prior로 본다', async () => {
+    let r = await pt('ed', ['doc', 'create', '--title', '구절', '--discipline', 'dev', '--body-file', file('quote.md', '# 구절\n\n보스 **체력**은 3000이다.\n\n- 공격 10\n- 공격 10\n')]);
+    expect(r.out?.ok, r.stdout + r.stderr).toBe(true);
+    const id = String(r.out.data.id ?? r.out.data.document_id);
+    r = await pt('vw', ['comment', 'add', '--doc', id, '--quote', '체력은 3000', '--body', '근거?']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('vw', ['comment', 'list', '--doc', id]);
+    expect(r.out.data[0].anchor).toMatchObject({ type: 'text', quote: '체력은 3000', suffix: '이다.공격10공격10' });
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '공격 10', '--body', 'x'])).out.error.code).toBe('AMBIGUOUS');
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '공격 10', '--occurrence', '2', '--body', 'x'])).code).toBe(0);
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '없는 글', '--body', 'x'])).code).toBe(5);
+    expect((await pt('vw', ['comment', 'list', '--doc', id, '--prior'])).out.data).toEqual([]);
+  }, 60_000);
 
   it('MCP: 위험 등급별 도구 분리, 확인 없는 D는 거절', async () => {
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');

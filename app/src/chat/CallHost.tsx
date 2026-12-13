@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { useToast } from '../components/ui';
+import { useGate } from '../notify/gateStore';
 import type { CallEndReason, CallInfo } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle } from './store';
@@ -16,7 +17,6 @@ import {
 } from './calls';
 import { getUserVolume, getUserVolumes, setUserVolume, setVoicePrefs, subscribeVoicePrefs, useVoicePrefs } from '../voice/prefs';
 import { useAudioDevices } from '../voice/devices';
-import { useGate } from '../notify/gateStore';
 import { openScreenPopout, ScreenFrames } from '../call/frames';
 
 let shared: { ctl: ChatController; m: CallManager } | null = null;

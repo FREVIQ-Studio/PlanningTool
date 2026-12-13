@@ -268,12 +268,14 @@ export const collabCommands = [
     },
   }),
   cmd({
-    name: 'attach.list', summary: '첨부 목록(--doc 또는 --issue)', risk: 'R',
-    args: z.object({ doc: A.optRef('DOC'), issue: A.optRef('ISSUE'), limit: A.limit, cursor: A.cursor, all: A.all }),
+    name: 'attach.list', summary: '첨부 목록(--doc, --issue, --playtest 중 하나)', risk: 'R',
+    args: z.object({ doc: A.optRef('DOC'), issue: A.optRef('ISSUE'), playtest: A.optInt('플레이테스트 회차 ID'), limit: A.limit, cursor: A.cursor, all: A.all }),
     async run(ctx, a) {
-      if (!!a.doc === !!a.issue) throw usage('--doc 또는 --issue 하나를 주세요.');
+      if ([a.doc, a.issue, a.playtest].filter((v) => v !== undefined).length !== 1) throw usage('--doc, --issue, --playtest 중 하나를 주세요.');
       return paged(ctx, 'attachments', { select: 'id,document_id,issue_id,original_name,mime,size_bytes,created_at,created_by', key: 'created_at', filters: {
-        document_id: a.doc ? `eq.${docId(a.doc)}` : undefined, issue_id: a.issue ? `eq.${issueId(a.issue)}` : undefined, purging_at: 'is.null' }, limit: a.limit, cursor: a.cursor, all: a.all });
+        document_id: a.doc ? `eq.${docId(a.doc)}` : undefined, issue_id: a.issue ? `eq.${issueId(a.issue)}` : undefined,
+        // 열이 없는 옛 서버에서도 다른 두 조회는 되게, 줄 때만 거른다
+        playtest_id: a.playtest !== undefined ? `eq.${a.playtest}` : undefined, purging_at: 'is.null' }, limit: a.limit, cursor: a.cursor, all: a.all });
     },
   }),
   cmd({

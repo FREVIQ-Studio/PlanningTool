@@ -18,6 +18,7 @@ import { Button, Card, Dialog } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useRecordRecent } from '../v040/useRecent';
+import { PlaytestTab } from '../playtest/PlaytestTab';
 
 export function BuildDetailPage() {
   const { id, cid } = useParams();
@@ -28,7 +29,7 @@ export function BuildDetailPage() {
   const items = useBuildItems(buildId);
   const issueStats = useIssueStats(buildId);
   const { canEdit, isAdmin } = useAuth();
-  const [tab, setTab] = useState<'items' | 'history' | 'snapshots'>('items');
+  const [tab, setTab] = useState<'items' | 'playtest' | 'history' | 'snapshots'>('items');
   const recentBuild = builds.data?.find((b) => b.id === buildId);
   useRecordRecent(recentBuild ? { kind: 'build', path: `/builds/${buildId}`, title: `Build ${recentBuild.name}`, sub: `BUILD-${recentBuild.name}` } : null);
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
@@ -181,6 +182,7 @@ export function BuildDetailPage() {
 
       <div className="tabs">
         <button className={tab === 'items' ? 'on' : ''} onClick={() => setTab('items')}>항목</button>
+        <button className={tab === 'playtest' ? 'on' : ''} onClick={() => setTab('playtest')}>플레이테스트</button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>이 빌드 이력</button>
         <button className={tab === 'snapshots' ? 'on' : ''} onClick={() => setTab('snapshots')}>완료 스냅샷</button>
       </div>
@@ -217,6 +219,7 @@ export function BuildDetailPage() {
           </DndContext>
         </>
       )}
+      {tab === 'playtest' && <PlaytestTab build={b} items={(items.data ?? []).filter((i) => i.build_id === buildId).sort((x, y) => x.sort_order - y.sort_order || x.id - y.id)} />}
       {tab === 'history' && <BuildHistory buildId={b.id} />}
       {tab === 'snapshots' && <Snapshots buildId={b.id} />}
 

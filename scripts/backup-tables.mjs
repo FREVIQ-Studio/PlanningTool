@@ -47,5 +47,11 @@ export const BACKUP_TABLES = [
   // v0.5.3
   'public.doc_checks',
   // end of section
+
+
+
+  // 플레이테스트
+  'public.playtests', 'public.playtest_items', 'public.playtest_feedback',
+  // end of section
 ];
 export const PUBLIC_TABLES = BACKUP_TABLES.filter((table) => table.startsWith('public.')).map((table) => table.slice(7));

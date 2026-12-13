@@ -14,6 +14,7 @@ describe('첨부 경로 검사', () => {
   it('앱 경로만 받고 위험한 조각은 거부한다', () => {
     expect(decodeObjectPath(['docs', '12', `${u}.png`])).toBe(`docs/12/${u}.png`);
     expect(decodeObjectPath(['issues', '3', `${u}.html`])).toBe(`issues/3/${u}.html`);
+    expect(decodeObjectPath(['playtests', '7', `${u}.webp`])).toBe(`playtests/7/${u}.webp`);
     for (const bad of [
       ['docs', '12', `${u}.exe`], ['docs', '..', `${u}.png`], ['docs', '12', '%2e%2e'], ['docs', '12%2f..', `${u}.png`],
       ['docs', '12', `${u}.png%00`], ['docs', '12', `${u}.png:ads`], ['docs', '12', `${u}.png.`], ['docs', '12', 'CON.png'],

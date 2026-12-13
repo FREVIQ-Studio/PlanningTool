@@ -65,6 +65,7 @@ pt doc push doc12.md --reason "병합 후 저장"
 ## 첨부
 
 - 기획서: PNG·JPEG·WebP·GIF·PDF·HTML, 이슈·댓글: 이미지·HTML. 10MB 이하.
+- 플레이테스트: `pt playtest start 0.4.2 --all-items` → `pt playtest get 0.4.2/1` → `pt playtest result 0.4.2/1 --pass 11 --fail 12 --note …` → `pt playtest promote --item 12`. 다음 회차는 `pt playtest start 0.4.2 --retry --close-open`(실패·미확인만). 결과를 적어도 이슈는 닫히지 않는다.
 - `pt attach upload --doc DOC-12 --files report.html`, `pt issue create … --attach shot.png`.
 - 앱은 HTML을 스크립트·네트워크를 막은 샌드박스로 미리 본다. 스크립트가 꼭 필요한 HTML이라고 가정하지 않는다.
 

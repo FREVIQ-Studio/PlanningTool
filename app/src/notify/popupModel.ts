@@ -1,3 +1,5 @@
+import { ensureContrast, fromHsl } from '../theme/color';
+
 // 알림 창 카드(popup.rs Card와 같은 모양)와 보이는 글자 (0.6.3)
 export interface PopupCard {
   id: number;
@@ -22,11 +24,21 @@ export const MAX_CARDS = 5;
 export const POPUP_STYLES = [
   { id: 'glass', label: '글래스', hint: '반투명한 유리 느낌, 위쪽 1px 하이라이트. 닫기 단추는 마우스를 올리면 보입니다.' },
   { id: 'soft', label: '소프트 모던', hint: '넉넉한 여백의 단단한 카드. 알림 창에서 바로 답장하거나 읽음 처리할 수 있습니다.' },
-  { id: 'minimal', label: '미니멀 슬릭', hint: '어두운 카드에 종류별 은은한 빛, 아래쪽 2px 막대가 남은 시간을 보여 줍니다.' },
+  { id: 'minimal', label: '미니멀 슬릭', hint: '차분한 카드에 종류별 은은한 빛, 아래쪽 2px 막대가 남은 시간을 보여 줍니다.' },
 ] as const;
 export type PopupStyle = (typeof POPUP_STYLES)[number]['id'];
 export const DEFAULT_STYLE: PopupStyle = 'glass';
 export const isPopupStyle = (v: unknown): v is PopupStyle => POPUP_STYLES.some((s) => s.id === v);
+
+/** 알림 창 색(popup.rs TONES와 같다). 화이트·다크는 앱 테마와 상관없이 알림 창에만 적용된다 */
+export const POPUP_TONES = [
+  { id: 'app', label: '앱 테마 따라가기' },
+  { id: 'light', label: '화이트' },
+  { id: 'dark', label: '다크' },
+] as const;
+export type PopupTone = (typeof POPUP_TONES)[number]['id'];
+export const DEFAULT_TONE: PopupTone = 'app';
+export const isPopupTone = (v: unknown): v is PopupTone => POPUP_TONES.some((t) => t.id === v);
 
 /** 종류 이름(배지 설명·알림 창 머리). 모르는 종류는 Folio */
 export function cardLabel(kind: string): string {
@@ -62,6 +74,12 @@ export function avatarHue(name: string): number {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return h % 360;
+}
+
+/** 화이트·다크 알림 창의 아바타 바탕(그라데이션 두 색). 흰 첫 글자가 AA(4.5:1)로 읽히게 필요한 만큼만 어둡게 한다 */
+export function avatarColors(hue: number): [string, string] {
+  const readable = (h: number, s: number, l: number) => ensureContrast(fromHsl({ h, s, l }), '#FFFFFF', 4.5);
+  return [readable(hue, 0.72, 0.58), readable(hue + 40, 0.7, 0.52)];
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -24,6 +24,8 @@ pub const WIDTH: f64 = 392.0;
 const MARGIN: f64 = 8.0;
 const CARD_GUESS: f64 = 104.0;
 pub const STYLES: [&str; 3] = ["glass", "soft", "minimal"];
+/// 알림 창 색: 앱 테마 따라가기 · 화이트 · 다크
+pub const TONES: [&str; 3] = ["app", "light", "dark"];
 
 /// 메신저 알림이 가리키는 메시지(빠른 답장·읽음 처리에 쓴다)
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -106,14 +108,16 @@ pub struct PopupState {
     cards: Mutex<VecDeque<Card>>,
     sound: Mutex<SoundPrefs>,
     style: Mutex<Option<String>>,
+    tone: Mutex<Option<String>>,
     /// 지금 사용자 이름. 서버 미리보기는 멘션의 @를 빼므로 알림 창이 이 이름을 멘션 칩으로 보인다
     me: Mutex<Option<String>>,
 }
 
-/// 알림 창 모양과 사용자 이름(popup_style)
+/// 알림 창 모양·색과 사용자 이름(popup_style)
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Look {
     pub style: String,
+    pub tone: String,
     pub me: Option<String>,
 }
 
@@ -161,14 +165,19 @@ impl PopupState {
     pub fn look(&self) -> Look {
         Look {
             style: self.style.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_else(|| STYLES[0].to_string()),
+            tone: self.tone.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_else(|| TONES[0].to_string()),
             me: self.me.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         }
     }
-    pub fn set_look(&self, style: &str, me: Option<&str>) -> Result<Look, String> {
+    pub fn set_look(&self, style: &str, tone: &str, me: Option<&str>) -> Result<Look, String> {
         if !STYLES.contains(&style) {
             return Err("모르는 알림 모양입니다".into());
         }
+        if !TONES.contains(&tone) {
+            return Err("모르는 알림 색입니다".into());
+        }
         *self.style.lock().unwrap_or_else(|p| p.into_inner()) = Some(style.to_string());
+        *self.tone.lock().unwrap_or_else(|p| p.into_inner()) = Some(tone.to_string());
         *self.me.lock().unwrap_or_else(|p| p.into_inner()) = me.map(|m| crate::clean_text(m, 40)).filter(|m| !m.is_empty());
         Ok(self.look())
     }
@@ -314,10 +323,10 @@ pub fn notify_preview_sound(id: String, volume: u8) -> Result<(), String> {
     Ok(())
 }
 
-/// 알림 창 모양(이 PC·이 사용자). 화면이 시작할 때와 바꿀 때 보낸다. 떠 있는 카드도 바로 바뀐다
+/// 알림 창 모양과 색(이 PC·이 사용자). 화면이 시작할 때와 바꿀 때 보낸다. 떠 있는 카드도 바로 바뀐다
 #[tauri::command]
-pub fn notify_set_style(app: AppHandle, state: tauri::State<'_, PopupState>, style: String, me: Option<String>) -> Result<(), String> {
-    let look = state.set_look(&style, me.as_deref())?;
+pub fn notify_set_style(app: AppHandle, state: tauri::State<'_, PopupState>, style: String, tone: String, me: Option<String>) -> Result<(), String> {
+    let look = state.set_look(&style, &tone, me.as_deref())?;
     let _ = app.emit_to(LABEL, STYLE_EVENT, look);
     Ok(())
 }
@@ -468,11 +477,12 @@ mod tests {
         assert!(v[2].body.starts_with("@김민성 "));
         assert!(samples("")[0].body.starts_with("@나 "));
         let s = PopupState::default();
-        assert_eq!(s.look(), Look { style: "glass".into(), me: None });
-        assert_eq!(s.set_look("minimal", Some(" 김민성\n")).unwrap(), Look { style: "minimal".into(), me: Some("김민성".into()) });
-        assert!(s.set_look("neon", None).is_err());
-        assert_eq!(s.look().style, "minimal");
-        assert_eq!(s.set_look("soft", Some("  ")).unwrap().me, None);
+        assert_eq!(s.look(), Look { style: "glass".into(), tone: "app".into(), me: None });
+        assert_eq!(s.set_look("minimal", "light", Some(" 김민성\n")).unwrap(), Look { style: "minimal".into(), tone: "light".into(), me: Some("김민성".into()) });
+        assert!(s.set_look("neon", "dark", None).is_err());
+        assert!(s.set_look("soft", "neon", None).is_err());
+        assert_eq!((s.look().style.as_str(), s.look().tone.as_str()), ("minimal", "light"));
+        assert_eq!(s.set_look("soft", "dark", Some("  ")).unwrap().me, None);
     }
 
     #[test]

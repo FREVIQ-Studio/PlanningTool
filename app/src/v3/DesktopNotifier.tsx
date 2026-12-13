@@ -116,7 +116,7 @@ export function DesktopNotificationSettings() {
     </fieldset>
     <p className="small muted">설정은 계정에 저장됩니다. 알림은 Folio가 직접 띄우는 작은 창으로 오른쪽 아래에 뜹니다. Windows 방해 금지·집중 모드와 상관없이 보이고, 앱 창을 닫아 트레이에 있어도 옵니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료하세요.</p>
     {isTauri && <>
-      <h4 className="fn-sub">알림 창 모양 <small className="muted">이 PC·이 사용자</small></h4>
+      <h4 className="fn-sub">알림 창 모양과 색 <small className="muted">이 PC·이 사용자</small></h4>
       <StyleSettings uid={profile?.id} me={profile?.display_name} />
       <h4 className="fn-sub">알림 소리 <small className="muted">이 PC·이 사용자</small></h4>
       <SoundSettings uid={profile?.id} />

@@ -1,6 +1,6 @@
 # Folio AI 스튜디오
 
-앱의 AI 스튜디오 메뉴에서 기획서를 고르고 오른쪽의 AI 연결 탭에서 제공자를 선택한다. 처음에는 AI 미연결 상태이고 제공자 선택 전에는 전송이 차단된다. Codex는 gpt-5.4, Claude는 claude-sonnet-4-6, Gemini는 gemini-2.5-pro로 고정한다. 설치 확인은 파일 존재만 확인한다. 질문에 사용할 자료만 입력하고 전송 내용 확인을 누른다. 제시된 대상과 본문을 검토한 뒤 이번만 동의하고 전송을 눌러야 실행된다. 직접 질문의 응답은 텍스트 미리보기로만 표시한다.
+설정 → AI 연결에서 로그인한 뒤 모델과 기본 AI를 고른다. 계정별로 공급자와 모델 이름만 브라우저 저장소에 보관한다. 처음에는 미연결 상태이며 로컬 AI는 선택 사항이다. 스튜디오의 AI 연결 탭에서도 기본 AI를 바꿀 수 있다. 외부 AI를 사용하면 매번 전송 대상과 본문을 검토한 뒤 이번만 동의하고 전송을 누른다. 응답은 미리보기나 초안으로만 표시한다.
 
 탭을 다른 탭 위에 놓으면 그 앞에, 영역의 빈 곳에 놓으면 맨 뒤에 들어간다. 위치 선택으로도 왼쪽·오른쪽·하단을 선택할 수 있다. 경계를 끌어 크기를 조절한다. 계정별 탭 위치·순서·활성 탭·비율과 제공자만 로컬에 저장한다. 같은 창 안에서 이동할 때는 마운트를 유지한다. 창을 분리하거나 다시 붙이면 도구가 새로 시작하므로 저장할 내용은 먼저 저장한다. 스튜디오에서 나가면 분리 창도 닫힌다. 다음 방문에는 도킹 상태로 복원한다.
 
@@ -41,8 +41,12 @@ pt studio source DOC-42 --rev r3 --block '전투/보상#1'
 
 ## 실행 범위와 확인
 
-Windows 기본 사용자 홈의 `.local/bin/{codex,claude,gemini}.exe` 또는 사용자 전역 npm 공식 패키지와 Program Files의 node.exe 조합만 허용한다. 사용자가 공식 CLI에 먼저 로그인해야 한다. 파일 기반 로그인 위치는 `.codex/auth.json`, `.claude/.credentials.json`, `.gemini/oauth_creds.json`이다. 다른 경로, OS 키체인 전용 로그인, 사용자 지정 서버와 프록시 설정은 지원하지 않는다.
+2026-12-13에 확인한 공식 문서에 따른다.
 
-온라인 사용자 상태를 다시 조회한다. 호출별 별도 홈과 빈 작업 폴더에 선택한 로그인 파일만 임시 복사하고 Windows 핸들이 닫히면 복사본을 지운다. CLI가 갱신한 인증 상태를 원래 홈에 쓰지 않는다. 표준입력 최대 128 KiB, 120초, 출력 최대 1 MiB, 최종 응답 최대 256 KiB다. 셸·사용자 인자·추가 브릿지 서버는 사용하지 않는다. CLI의 기본 제공 도구 제한과 설정 격리에 의존하므로 설치 파일과 시스템 관리 정책을 신뢰할 수 있는 PC에서 사용한다. Windows 작업 개체는 프로세스 종료를 관리한다. 전체 OS 파일 접근을 가상화하지 않는다.
+- [Anthropic 정책](https://code.claude.com/docs/en/legal-and-compliance)은 제3자 제품의 Claude.ai 로그인과 구독 인증 대행을 금지한다. 개인 API 키로 [모델 목록](https://platform.claude.com/docs/en/api/models/list)을 조회하고 Messages API에 직접 요청한다.
+- [Google의 Gemini CLI 약관 안내](https://google-gemini.github.io/gemini-cli/docs/tos-privacy.html)에서 외부 앱의 구독 로그인 재사용 허용을 확인하지 못했다. Gemini API 키로 [모델 목록](https://ai.google.dev/api/models)을 조회한다. generateContent를 지원하는 Gemini 중 전용 이미지·음성·로봇 모델 등을 제외한다. 두 키는 검증 뒤 Windows 자격 증명 관리자에만 저장하며 키 발급 계정 이메일은 모델 API가 제공하지 않는다.
+- [OpenAI app-server](https://developers.openai.com/codex/app-server/)는 제품 통합용 인증을 지원한다. [로그인과 저장소](https://developers.openai.com/codex/auth/)는 공식 Codex CLI에 맡긴다. 별도 API 과금과 키 관리를 피하기 위해 Codex에는 ChatGPT 로그인만 제공한다. Windows 기본 설치, 사용자 .local/bin 또는 사용자 전역 npm 패키지를 찾는다. Folio 프로필별 CODEX_HOME과 keyring을 지정해 기존 CLI 계정과 분리한다. account/read로 계정을 표시하고 model/list에서 숨긴 모델을 뺀다. 실행은 빈 작업 폴더에서 codex exec --ephemeral로 수행한다. 설치 파일과 시스템 정책을 신뢰할 수 있는 PC에서 사용한다.
 
-가상 자료 검증은 `npx vitest run app/src/ai-studio/core cli/test/studio-source.test.ts cli/test/matrix.test.ts`와 `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib studio::tests`로 수행한다. CLI 테스트 전 `npm run cli:build`로 명령 레지스트리를 갱신한다.
+로그인과 연결 확인 때 목록을 갱신한다. 선택했던 모델이 없으면 Codex 추천 모델 또는 조회 결과의 첫 모델을 선택한다. 목록 조회만으로 실제 생성 권한이나 잔여 한도까지 보장하지 않는다. 외부 전송 직전에 온라인 사용자 상태와 선택 대상을 다시 검사한다. 입력 최대 128 KiB, 120초, 출력 최대 1 MiB, 최종 응답 최대 256 KiB다.
+
+가상 자료 검증은 `npx vitest run app/src/ai-studio/core cli/test/studio-source.test.ts cli/test/matrix.test.ts`와 `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib studio::`로 수행한다. CLI 테스트 전 `npm run cli:build`로 명령 레지스트리를 갱신한다.

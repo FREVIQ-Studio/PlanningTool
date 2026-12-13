@@ -102,17 +102,19 @@ it('restores valid panels once and moves across tabs and zones', () => {
   expect(restore(['source', 'assistant', 'search'], JSON.stringify(bottom))).toEqual(bottom);
 });
 function show(connected = true) {
+  if (connected) localStorage.setItem('folio.studio.1.fixture.provider.codex', 'fixture-model');
   if (connected) localStorage.setItem('folio.studio.1.fixture.provider', 'codex');
   localStorage.setItem('folio.studio.1.fixture.layout', JSON.stringify({ active: { right: 'assistant' } }));
   render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Studio /> }])} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'AI 연결' })[0]);
 }
 it('blocks generation until a named provider and model are selected', () => {
+  localStorage.setItem('folio.studio.1.fixture.provider.claude', 'claude-test');
   show(false);
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
   expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('AI 제공자'), { target: { value: 'claude' } });
-  expect(screen.getByText(/api.anthropic.com · claude-sonnet-4-6/)).toBeTruthy();
+  expect(screen.getByText(/api.anthropic.com · claude-test/)).toBeTruthy();
   expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -185,4 +187,14 @@ it('requires fresh consent before every invoke and cancels a live request', asyn
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id }),
   );
+});
+
+it('rejects a model change after opening consent', async () => {
+  show();
+  fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
+  fireEvent.click(screen.getByText('전송 내용 확인'));
+  localStorage.setItem('folio.studio.1.fixture.provider.codex', 'changed');
+  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('전송 대상이 변경되었습니다. 다시 확인하세요.'));
+  expect(invoke).not.toHaveBeenCalled();
 });

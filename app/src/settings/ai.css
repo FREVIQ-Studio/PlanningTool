@@ -1,0 +1,34 @@
+.ai-settings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-settings section {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.ai-settings .ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-settings :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  flex: 1 1 175px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--panel);
+}
+.ai-settings small {
+  flex: 1 1 180px;
+}
+.ai-settings p {
+  margin: 8px 0 14px;
+}

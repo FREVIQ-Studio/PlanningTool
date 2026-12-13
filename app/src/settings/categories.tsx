@@ -1,4 +1,6 @@
 // 설정창 기본 카테고리(0.7.1, Orca 142). 옛 한 페이지 설정과 내 프로필의 칸을 모두 여기로 옮겼다.
+import { AIConnections } from './AIConnections';
+import { Sparkles } from 'lucide-react';
 import { Link } from 'react-router';
 import { Bell, Info, Keyboard, MessagesSquare, Mic, Palette, Shield, UserRound, IdCard } from 'lucide-react';
 import { Card } from '../components/ui/index';
@@ -39,6 +41,8 @@ function AdminLinks() {
 }
 
 export const CORE_CATEGORIES: SettingsCategory[] = [
+  { id:'ai', label:'AI 연결', group:'app', order:15, Icon:Sparkles,
+    sections:[{id:'providers',title:'AI 연결',keywords:['Claude','Codex','Gemini','API 키','모델','로그인','Qwen'],Component:AIConnections}] },
   {
     id: 'account', label: '내 계정', group: 'user', order: 10, Icon: IdCard, keywords: ['계정', 'account'],
     sections: [

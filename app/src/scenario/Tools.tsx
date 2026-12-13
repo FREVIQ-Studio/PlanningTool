@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { useNavigate } from 'react-router';
 import {
   ArrowUpRight,
   Plus,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Editor } from '../ai-studio/story/Editor';
 import '../ai-studio/story/story.css';
-import { selectedModel, vulkan } from '../ai-studio/core/LocalModels';
+import { useProvider } from '../ai-studio/core/provider';
 import { type Book, type Chapter, type Scene, type Evidence, type Entry, inspectBook, kinds } from './model';
 type Props = {
   book: Book;
@@ -32,23 +32,24 @@ const tabs = [
   ['대사', MessagesSquare],
   ['검색 · AI', Search],
 ] as const;
-const cancel = (id: string) => void invoke('studio_cancel', { id }).catch(() => {});
 function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
   const [term, search] = useState('');
   const [answer, set] = useState<{ text: string; source?: Evidence }>();
   const [busy, wait] = useState(false);
-  const job = useRef('');
+  const { generate, dialog, label, provider } = useProvider();
+  const navigate = useNavigate();
+  const job = useRef<AbortController | null>(null);
   useEffect(() => {
     set(undefined);
     wait(false);
     return () => {
-      if (job.current) cancel(job.current);
-      job.current = '';
+      job.current?.abort();
+      job.current = null;
     };
   }, [refs, term]);
   const results = term.trim() ? refs.filter((r) => r.text.includes(term.trim())).slice(0, 50) : [];
   async function ask() {
-    const id = crypto.randomUUID();
+    const id = new AbortController();
     job.current = id;
     wait(true);
     set(undefined);
@@ -67,12 +68,10 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
         JSON.stringify(selected.map((r) => r.text.slice(0, 300))) +
         ' 질문 ' +
         term;
-      const raw = await invoke<string>('local_ai', {
-        id,
-        action: 'generate',
-        model: selectedModel(),
-        vulkan: vulkan(),
+      const raw = await generate({
+        task: '시나리오 원고 질문',
         prompt,
+        signal: id.signal,
       });
       if (job.current !== id) return;
       let obj;
@@ -86,12 +85,14 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
           ? { text: obj.answer, source }
           : { text: '확인할 수 있는 인용이 없습니다. 질문을 바꿔 보세요.' },
       );
-    } catch {
+    } catch (error) {
       if (job.current === id)
-        set({ text: '로컬 추론을 완료하지 못했습니다. AI 연결에서 모델 설치 상태를 확인하세요.' });
+        set({
+          text: error instanceof Error ? error.message : 'AI 연결 설정을 확인하세요.',
+        });
     } finally {
       if (job.current === id) {
-        job.current = '';
+        job.current = null;
         wait(false);
       }
     }
@@ -107,20 +108,24 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
         placeholder="단어 또는 질문 입력"
         onChange={(e) => search(e.target.value)}
       />
-      <p>{selectedModel()} · 이 PC에서만 실행</p>
+      {dialog}
+      <p style={{ overflowWrap: 'anywhere' }}>{label ?? '질문하려면 AI를 연결하세요.'}</p>
+      <button type="button" onClick={() => void navigate('/settings?c=ai')}>
+        AI 연결 설정
+      </button>
       {busy ? (
         <button
           onClick={() => {
-            cancel(job.current);
-            job.current = '';
+            job.current?.abort();
+            job.current = null;
             wait(false);
           }}
         >
           질문 취소
         </button>
       ) : (
-        <button className="sw-save" disabled={!term.trim() || !refs.length} onClick={ask}>
-          로컬 AI에 질문
+        <button className="sw-save" disabled={!label || !term.trim() || !refs.length} onClick={ask}>
+          {provider === 'local' ? '이 PC에서 질문' : '전송 내용 확인'}
         </button>
       )}
       {answer && (
@@ -158,7 +163,9 @@ export default function Tools({ book, chapter, scene, update, jump, dirty, locke
     let worker: Worker | undefined;
     const timer = setTimeout(() => {
       try {
-        worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./worker.ts', import.meta.url), {
+          type: 'module',
+        });
         worker.onmessage = (e) => set(e.data);
         worker.onerror = () => set(inspectBook(book, chapter.id));
         worker.postMessage({ book, active: chapter.id });
@@ -173,9 +180,14 @@ export default function Tools({ book, chapter, scene, update, jump, dirty, locke
   }, [book, chapter.id]);
   const { refs, suggestions, edges } = index;
   const patch = (data: Partial<Chapter>) =>
-    update({ ...book, chapters: book.chapters.map((c) => (c === chapter ? { ...c, ...data } : c)) });
+    update({
+      ...book,
+      chapters: book.chapters.map((c) => (c === chapter ? { ...c, ...data } : c)),
+    });
   const lines = (list: Scene['lines']) =>
-    patch({ scenes: chapter.scenes.map((s) => (s === scene ? { ...s, lines: list } : s)) });
+    patch({
+      scenes: chapter.scenes.map((s) => (s === scene ? { ...s, lines: list } : s)),
+    });
   const source = (r: Evidence) => (
     <button title={r.text.slice(0, 250)} onClick={() => jump(r)}>
       <ArrowUpRight />
@@ -302,7 +314,10 @@ export default function Tools({ book, chapter, scene, update, jump, dirty, locke
                     disabled={locked}
                     onClick={() => {
                       if (confirm('위키에서 삭제할까요?'))
-                        update({ ...book, wiki: book.wiki.filter((_, j) => i !== j) });
+                        update({
+                          ...book,
+                          wiki: book.wiki.filter((_, j) => i !== j),
+                        });
                     }}
                   >
                     삭제
@@ -361,7 +376,10 @@ export default function Tools({ book, chapter, scene, update, jump, dirty, locke
                 outlineOnly
                 story={{
                   scenes: book.chapters.flatMap((c) =>
-                    c.scenes.map((s) => ({ ...s, title: c.title + ' / ' + s.title })),
+                    c.scenes.map((s) => ({
+                      ...s,
+                      title: c.title + ' / ' + s.title,
+                    })),
                   ),
                   quests: book.quests,
                   hints: book.hints,

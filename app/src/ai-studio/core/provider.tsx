@@ -8,48 +8,45 @@ import type { Request, StudioContext } from './model';
 import { LocalModels, localBuild, selectedModel, trial, vulkan } from './LocalModels';
 export const names = {
   none: 'AI 미연결',
-  local: '로컬 AI (Hugging Face)',
-  codex: 'OpenAI · Codex',
   claude: 'Anthropic · Claude',
+  codex: 'OpenAI · Codex',
   gemini: 'Google · Gemini',
+  local: '로컬 AI (Hugging Face)',
 };
-const models = {
-  local: 'GGUF',
-  none: '',
-  codex: 'gpt-5.4',
-  claude: 'claude-sonnet-4-6',
-  gemini: 'gemini-2.5-pro',
-};
+export const providerKey = (profile: string) => 'folio.studio.1.' + profile + '.provider';
 const origins = {
   local: 'PC',
   none: '',
   codex: 'https://chatgpt.com',
   claude: 'https://api.anthropic.com',
-  gemini: 'https://cloudcode-pa.googleapis.com',
+  gemini: 'https://generativelanguage.googleapis.com',
 };
-type Provider = keyof typeof names;
-export function target(p: Provider) {
+export type Provider = keyof typeof names;
+function target(p: Provider, key: string) {
+  const model = localStorage.getItem(key + '.' + p);
   if (p === 'local') return names.local + ' · ' + selectedModel() + ' · ' + (vulkan() ? 'Vulkan' : 'CPU');
-  return models[p] && origins[p] ? [names[p], origins[p], models[p]].join(' · ') : undefined;
+  return model && origins[p] ? [names[p], origins[p], model].join(' · ') : undefined;
 }
 const aborted = () => new DOMException('요청을 취소했습니다.', 'AbortError');
 type Pending = {
   id: string;
   provider: Provider;
+  label: string;
   request: Request;
   accept: () => void;
   cancel: () => void;
   running: boolean;
 };
 
-export function useProvider(key: string) {
+export function useProvider() {
   const { session, offline, profile } = useAuth();
-  const [provider, set] = useState<Provider>(() => {
+  const key = providerKey(profile?.id ?? '');
+  const read = (): Provider => {
     if (trial || localBuild) return 'local';
     const saved = localStorage.getItem(key);
     return saved && Object.hasOwn(names, saved) ? (saved as Provider) : 'none';
-  });
-  const current = useRef(provider);
+  };
+  const provider = read();
   const [, refresh] = useState(0);
   useEffect(() => {
     const update = () => refresh((x) => x + 1);
@@ -59,7 +56,7 @@ export function useProvider(key: string) {
       window.removeEventListener('studio-model', update);
       window.removeEventListener('storage', update);
     };
-  }, []);
+  }, [key]);
   const enabled = useRef(false);
   enabled.current = !!session && !offline && profile?.status === 'active' && profile.role !== 'ai_drafter';
   const job = useRef<Pending | null>(null);
@@ -76,9 +73,11 @@ export function useProvider(key: string) {
       if (!prompt.trim() || new TextEncoder().encode(prompt).length > 131072 || prompt.includes('\0'))
         throw Error('전송 본문을 확인하세요. 최대 128 KiB입니다.');
       const id = crypto.randomUUID();
-      const provider = current.current;
+      const provider = read();
+      const label = target(provider, key);
+      const model = localStorage.getItem(key + '.' + provider);
       if ((trial || localBuild) && provider !== 'local') throw Error('로컬 AI만 사용할 수 있습니다.');
-      if (!target(provider)) throw Error('AI 제공자와 모델을 설정하세요.');
+      if (!label) throw Error('AI 제공자와 모델을 설정하세요.');
       return new Promise<string>((resolve, reject) => {
         const clear = () => {
           signal?.removeEventListener('abort', cancel);
@@ -124,11 +123,13 @@ export function useProvider(key: string) {
                 fresh.must_change_password
               )
                 throw '현재 계정으로 전송할 수 없습니다.';
-              if (current.current !== provider) throw '전송 대상이 변경되었습니다. 다시 확인하세요.';
+              if (read() !== provider || target(provider, key) !== label)
+                throw '전송 대상이 변경되었습니다. 다시 확인하세요.';
               return invoke<string>('studio_generate', {
                 id,
                 provider,
-                model: models[provider],
+                model,
+                profile: profile?.id,
                 prompt,
                 consent: true,
               });
@@ -137,7 +138,15 @@ export function useProvider(key: string) {
             .finally(clear);
         }
         signal?.addEventListener('abort', cancel, { once: true });
-        job.current = { id, provider, request: { task, prompt }, cancel, accept, running: false };
+        job.current = {
+          id,
+          provider,
+          label,
+          request: { task, prompt },
+          cancel,
+          accept,
+          running: false,
+        };
         if (provider === 'local') accept();
         else show(job.current);
       });
@@ -147,11 +156,12 @@ export function useProvider(key: string) {
   return {
     generate,
     provider,
+    key,
+    label: target(provider, key),
     select: (p: Provider) => {
       if ((trial || localBuild) && p !== 'local') return;
-      current.current = p;
-      set(p);
       localStorage.setItem(key, p);
+      window.dispatchEvent(new Event('studio-model'));
     },
     dialog:
       pending &&
@@ -183,11 +193,11 @@ function Consent({ job }: { job: Pending }) {
     >
       <h2>{job.running ? '응답을 기다리는 중…' : '외부 AI 전송 확인'}</h2>
       <strong>
-        {target(job.provider)} · {job.request.task}
+        {job.label} · {job.request.task}
       </strong>
       <p>
-        설치된 CLI의 로그인 계정으로 아래 전문을 보냅니다. 팀의 반출 권한과 민감 정보를 확인하세요. 제공자
-        정책에 따라 기록되거나 비용이 발생할 수 있습니다.
+        설정에서 연결한 계정으로 아래 전문을 보냅니다. 팀의 반출 권한과 민감 정보를 확인하세요. 제공자 정책에
+        따라 기록되거나 비용이 발생할 수 있습니다.
       </p>
       <pre dir="auto">{job.request.prompt}</pre>
       <div className="ais-row">
@@ -213,15 +223,8 @@ export function Assistant({
   provider: Provider;
   select: (p: Provider) => void;
 }) {
-  const [status, setStatus] = useState<Partial<Record<Provider, string>>>({});
   const [prompt, setPrompt] = useState('');
   const [answer, setAnswer] = useState('');
-  async function check() {
-    const message = await invoke<string>('studio_check', { provider }).catch((e) =>
-      typeof e === 'string' ? e : '데스크톱 앱에서 확인하세요.',
-    );
-    setStatus((s) => ({ ...s, [provider]: message }));
-  }
   return (
     <div className="ais-pad">
       <h3>AI 연결</h3>
@@ -235,16 +238,9 @@ export function Assistant({
               </option>
             ))}
         </select>
-        <button hidden={provider === 'local'} disabled={!target(provider)} onClick={check}>
-          설치 확인
-        </button>
       </div>
-      <p>{target(provider) ?? '전송할 제공자를 먼저 선택하세요.'}</p>
-      {provider === 'local' ? (
-        <LocalModels />
-      ) : (
-        <p role="status">{status[provider] ?? '이 PC에 공식 CLI를 설치하고 터미널에서 먼저 로그인하세요.'}</p>
-      )}
+      <p>{ctx.providerLabel ?? '설정에서 AI를 연결하고 모델을 고르세요.'}</p>
+      {provider === 'local' && <LocalModels />}
       <p>도구 사용 없이 텍스트만 요청합니다. 제한 시간은 120초입니다. 기획서는 자동 첨부되지 않습니다.</p>
       <textarea
         aria-label="질문"
@@ -254,7 +250,7 @@ export function Assistant({
         placeholder="검토할 내용과 질문을 입력하세요."
       />
       <button
-        disabled={!prompt.trim() || !target(provider)}
+        disabled={!prompt.trim() || !ctx.providerLabel}
         className="ais-primary"
         onClick={() => {
           setAnswer('');

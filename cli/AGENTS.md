@@ -82,6 +82,7 @@ pt doc push doc12.md --reason "병합 후 저장"
 pt chat inbox                                   # 나를 부른 메시지(멘션·DM·구독 스레드)
 pt chat get MSG-42                              # 이슈·기획서에 적힌 메시지 링크의 원문
 pt chat thread get MSG-42                       # 맥락 읽기
+pt chat thread subscribe MSG-42                 # 답글을 쓰지 않고 새 답글 알림 받기(끄기는 unsubscribe)
 pt chat reply MSG-42 --body "정리했습니다: DOC-12@v3"
 pt chat mark-read 전투-기획
 ```

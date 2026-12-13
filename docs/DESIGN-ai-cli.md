@@ -596,6 +596,7 @@ pt doc patch DOC-42 --input ops.json --reason …
 | `admin signup-code set` | `set_signup_code` | A | admin | `admin.settings` |
 | `admin meta get/set` | `app_meta`, `update_app_meta_v2` | R/A | admin | `admin.settings` |
 | `admin usage/egress` | `get_usage_admin`, `get_egress_estimate_admin` | R | admin | `admin.ops` |
+| `admin restore-drill` | `get_restore_drills_admin` | R | admin | `admin.ops` |
 | `admin orphans list/clean` | `get_orphans_admin`, `claim/finish_orphans_admin` + Storage 삭제 | A | admin | `admin.ops` |
 
 - [제외] `record_backup*`, `verify_restored_attachment`(백업·복구 스크립트 전용), `app.bootstrap_admin`.

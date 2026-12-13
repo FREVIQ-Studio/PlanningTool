@@ -6,13 +6,12 @@ import { fmtBytes, fmtDateTime } from '../lib/format';
 import { ErrorBox, useRun } from '../components/ui';
 import { Card, ProgressBar } from '../components/ui/index';
 import { OrphanCleanup } from '../components/laneA/OrphanCleanup';
+import { RestoreDrillCard } from '../components/laneA/RestoreDrillCard';
 import { ChatAdminOps } from '../chat/ChatSettings';
 
 export function AdminOpsPage() {
   const { isAdmin, isAdminRole, meta, version } = useAuth();
   const usage = useQuery({ queryKey: ['usage'], enabled: isAdminRole, queryFn: () => rpc<Record<string, number>>('get_usage_admin') });
-  const egress = useQuery({ queryKey: ['usage', 'egress'], enabled: isAdminRole,
-    queryFn: () => rpc<{ bytes: number; limit_bytes: number }>('get_egress_estimate_admin') });
   const [f, setF] = useState({ workspace: '', min: '', latest: '', note: '' });
   const run = useRun();
   const qc = useQueryClient();
@@ -40,23 +39,21 @@ export function AdminOpsPage() {
           {isAdmin && <button className="primary" onClick={save}>저장</button>}
         </Card>
         <Card>
-          <h3>사용량 (Free 플랜 한도 대비)</h3>
+          <h3>사용량 (Folio 서버 저장 한도 대비)</h3>
           {u ? (
             <dl className="kv">
               <dt>DB</dt><dd className={u.db_bytes / u.db_limit_bytes > 0.7 ? 'warn-text' : ''}>{fmtBytes(u.db_bytes)} / {fmtBytes(u.db_limit_bytes)} ({pct(u.db_bytes, u.db_limit_bytes)})</dd>
               <dt className="a-meter"><ProgressBar label="DB 사용량" value={u.db_bytes} max={u.db_limit_bytes} /></dt><dd />
               <dt>첨부</dt><dd className={u.attachment_bytes / u.storage_limit_bytes > 0.7 ? 'warn-text' : ''}>{fmtBytes(u.attachment_bytes)} / {fmtBytes(u.storage_limit_bytes)} ({pct(u.attachment_bytes, u.storage_limit_bytes)})</dd>
               <dt className="a-meter"><ProgressBar label="첨부 사용량" value={u.attachment_bytes} max={u.storage_limit_bytes} /></dt><dd />
-              <dt>예상 전송량</dt><dd>{egress.data ? `${fmtBytes(egress.data.bytes)} / 월 5GB` : '—'}</dd>
-              {egress.data && <><dt className="a-meter"><ProgressBar label="예상 전송량" value={egress.data.bytes} max={egress.data.limit_bytes} /></dt><dd /></>}
-              <dt>공식 전송량</dt><dd>Supabase 대시보드</dd>
               <dt>기획서</dt><dd>{u.documents}개 · 리비전 {u.revisions}개 · 첨부 {u.attachments}개</dd>
             </dl>
           ) : <p className="muted">불러오는 중…</p>}
           <h3>백업</h3>
-          <p>마지막 백업: {meta?.last_backup_at ? fmtDateTime(meta.last_backup_at) : '기록 없음'}</p>
-          <p className="muted small">백업은 운영 PC에서 <code>npm run backup</code>으로 실행합니다 (README 참고). 3일 넘게 백업이 없으면 홈에 경고가 표시됩니다.</p>
+          <p>매일 백업은 Folio 서버 PC가 자동으로 합니다. 마지막 시각과 결과는 서버 PC의 <code>messenger.bat</code> 메뉴 <b>상태</b>에서 확인하세요.</p>
+          <p className="muted small">손으로 남긴 전체 백업(<code>npm run backup</code>): {meta?.last_backup_at ? fmtDateTime(meta.last_backup_at) : '기록 없음'}. 홈의 3일 경고는 이 기록만 봅니다.</p>
         </Card>
+        <RestoreDrillCard />
         <OrphanCleanup />
         <ChatAdminOps />
       </div>

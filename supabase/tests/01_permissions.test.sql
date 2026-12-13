@@ -247,6 +247,12 @@ select is(
     ,('public.list_ai_capabilities()')
     ,('public.set_messenger_endpoint(jsonb)')
   -- end of section
+
+
+
+  -- 복구 시험 결과 (20261214100001)
+    ,('public.get_restore_drills_admin()')
+  -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'
 );

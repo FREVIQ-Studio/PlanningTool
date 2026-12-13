@@ -24,6 +24,7 @@ const EXPECT: Array<[string, (ctx: Fx) => string[], Exp[]]> = [
   ['doc.delete', (f) => ['doc', 'delete', '--target', f.fresh(), '--yes', '--reason', '행렬 시험'], [4, 4, 0, 4, 4, 5, 0]],
   ['doc.delete(--yes 없음)', (f) => ['doc', 'delete', '--target', f.doc, '--reason', '행렬 시험'], [9, 9, 9, 9, 9, 9, 9]],
   ['admin.user.list', () => ['admin', 'user', 'list'], [4, 4, 0, 4, 4, 4, 0]],
+  ['admin.restore-drill', () => ['admin', 'restore-drill'], [4, 4, 0, 4, 4, 4, 0]],
   ['admin.meta.set', () => ['admin', 'meta', 'set', '--download-note', 'm', '--yes', '--reason', '행렬 시험'], [4, 4, 0, 4, 4, 4, 0]],
 ];
 

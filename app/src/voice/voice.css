@@ -75,7 +75,7 @@
 
 /* 음성 채널 화면: 말하는 사람 테두리, 내가 끈 상태 */
 .chat-voice-person { cursor: context-menu; }
-.chat-voice-person .voice-state { display: inline-flex; gap: 2px; color: var(--danger); }
+.voice-state { display: inline-flex; flex: none; vertical-align: -1px; color: var(--danger); }
 .chat-voice-body.has-screens { justify-content: flex-start; min-height: 0; overflow-y: auto; }
 .chat-voice-ptt { font-size: 12px; color: var(--muted); }
 .chat-voice-ptt.on { color: var(--ok); }

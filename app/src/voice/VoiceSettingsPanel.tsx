@@ -5,7 +5,7 @@ import { Mic, Square } from 'lucide-react';
 import { Button } from '../components/ui/index';
 import { askMicPermission, useAudioDevices } from './devices';
 import { dbToBar, MicPipeline, type MicLevel } from './micPipeline';
-import { changedPeople, DEFAULT_PREFS, resetPersonVolumes, setVoicePrefs, useVoicePrefs } from './prefs';
+import { changedPeople, DEFAULT_PREFS, getVoicePrefs, resetPersonVolumes, setVoicePrefs, useVoicePrefs } from './prefs';
 import { comboFromEvent, comboLabel, pttKeyProblem } from './ptt';
 import './voice.css';
 
@@ -75,8 +75,14 @@ function Slider({ label, value, min, max, step = 1, unit = '%', onChange, disabl
   </label>;
 }
 
-function PttKeyField() {
+type KeyPref = 'pttKey' | 'muteKey' | 'deafenKey';
+const KEY_LABEL: Record<KeyPref, string> = { pttKey: '푸시투톡 키', muteKey: '마이크 끄기·켜기', deafenKey: '헤드셋 끄기·켜기' };
+
+/** 단축키 한 줄. 다른 음성 기능이 쓰는 키는 받지 않는다 */
+function KeyField({ pref }: { pref: KeyPref }) {
   const p = useVoicePrefs();
+  const label = KEY_LABEL[pref];
+  const value = p[pref];
   const [recording, setRecording] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -87,19 +93,21 @@ function PttKeyField() {
       if (e.key === 'Escape') { setRecording(false); return; }
       const c = comboFromEvent(e);
       if (!c) return;
-      const bad = pttKeyProblem(c);
+      const prefs = getVoicePrefs();
+      const taken = (Object.keys(KEY_LABEL) as KeyPref[]).find((k) => k !== pref && prefs[k] === c);
+      const bad = pttKeyProblem(c) ?? (taken ? `'${KEY_LABEL[taken]}'에 쓰고 있는 키입니다.` : null);
       setProblem(bad);
-      if (!bad) setVoicePrefs({ pttKey: c });
+      if (!bad) setVoicePrefs({ [pref]: c });
       setRecording(false);
     };
     window.addEventListener('keydown', down, true);
     return () => window.removeEventListener('keydown', down, true);
-  }, [recording]);
-  return <div className="voice-row">
-    <span>푸시투톡 키</span>
-    <kbd className="voice-key">{recording ? '키를 누르세요… (Esc 취소)' : comboLabel(p.pttKey)}</kbd>
+  }, [recording, pref]);
+  return <div className="voice-row" role="group" aria-label={label}>
+    <span>{label}</span>
+    <kbd className="voice-key">{recording ? '키를 누르세요… (Esc 취소)' : comboLabel(value)}</kbd>
     <Button onClick={() => { setProblem(null); setRecording(!recording); }}>{recording ? '취소' : '키 정하기'}</Button>
-    {p.pttKey && !recording && <Button onClick={() => setVoicePrefs({ pttKey: null })}>지우기</Button>}
+    {value && !recording && <Button onClick={() => { setProblem(null); setVoicePrefs({ [pref]: null }); }}>지우기</Button>}
     {problem && <p className="voice-problem" role="alert">{problem}</p>}
   </div>;
 }
@@ -155,10 +163,17 @@ export function VoiceSettingsPanel() {
         {!p.sensitivityAuto && <Slider label="입력 감도" value={p.sensitivityDb} min={-100} max={0} unit="dB" onChange={(v) => setVoicePrefs({ sensitivityDb: v })} />}
         <p className="muted small">감도보다 작은 소리(키보드, 숨소리)는 보내지 않습니다. 마이크 시험을 켜고 막대의 세로선을 보며 맞추세요.</p>
       </> : <>
-        <PttKeyField />
+        <KeyField pref="pttKey" />
         <Slider label="뗀 뒤 끊기까지" value={p.pttReleaseMs} min={0} max={1000} step={20} unit="ms" onChange={(v) => setVoicePrefs({ pttReleaseMs: v })} />
         <p className="muted small">다른 프로그램을 쓰는 중에도 키를 누르는 동안 말할 수 있습니다(Windows 전역 단축키). 그 키는 다른 프로그램에 전해지지 않습니다.</p>
       </>}
+    </section>
+
+    <section>
+      <h4>마이크·헤드셋 단축키</h4>
+      <KeyField pref="muteKey" />
+      <KeyField pref="deafenKey" />
+      <p className="muted small">음성 채널이나 통화에 들어가 있는 동안 다른 프로그램을 쓰면서도 눌립니다. 그동안 그 키는 다른 프로그램에 전해지지 않으니 게임·에디터와 겹치지 않는 키를 고르세요. 누르면 짧은 소리로 알려 줍니다.</p>
     </section>
 
     <section>
@@ -175,7 +190,7 @@ export function VoiceSettingsPanel() {
         <span className="muted small">사람별 목소리·공유 소리 음량 {userCount}명 저장됨 (참여자를 오른쪽 클릭해 바꿉니다)</span>
         <Button disabled={!userCount} onClick={() => { resetPersonVolumes(); setUserCount(0); }}>모두 되돌리기</Button>
       </div>
-      <Button onClick={() => setVoicePrefs({ ...DEFAULT_PREFS, inputDeviceId: p.inputDeviceId, outputDeviceId: p.outputDeviceId, pttKey: p.pttKey })}>기본값으로</Button>
+      <Button onClick={() => setVoicePrefs({ ...DEFAULT_PREFS, inputDeviceId: p.inputDeviceId, outputDeviceId: p.outputDeviceId, pttKey: p.pttKey, muteKey: p.muteKey, deafenKey: p.deafenKey })}>기본값으로</Button>
     </section>
   </div>;
 }

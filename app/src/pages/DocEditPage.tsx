@@ -21,6 +21,8 @@ import { editorSaveKey } from '../lib/editorKeys';
 import { Button } from '../components/ui/index';
 import type { BlockEditorApi } from '../editor/BlockEditor';
 import { useBlockModule } from '../editor/lazy';
+import { useTextareaDocLink } from '../editor/docLinkSuggest';
+import { useLinkDocs } from '../docs/useLinkDocs';
 
 type EditorMode = 'block' | 'markdown';
 const MODE_KEY = 'pt:editor-mode';
@@ -68,6 +70,8 @@ function DocumentEdit() {
   const plainPaste = useRef(false);
   const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
   const reason = useReason();
+  const linkDocs = useLinkDocs(docId);
+  const docLink = useTextareaDocLink(ta, linkDocs, setContent);
   // 편집 잠금 (v0.4.0): 다른 사람이 편집 중이면 읽기 전용. 잠금을 확인할 수 없으면(이전 서버·오류) 그대로 편집한다
   const editLease = useDocEditLease(docId, canEdit && !!doc.data && doc.data.kind !== 'canvas' && !doc.data.deleted_at);
   const writable = editLease.held || editLease.lease.status === 'error';
@@ -254,11 +258,12 @@ function DocumentEdit() {
       <DocEditor doc={doc.data} markdown={!writable ? (
         <div className="editor a-markdown-editor"><div className="preview v040-readonly" aria-label="읽기 전용 미리보기"><MarkdownView source={content} tableTools={false} /></div></div>
       ) : mode === 'block' && block ? (
-        <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi}
+        <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi} linkDocs={linkDocs}
           onChange={setContent} onUpload={upload} onPickImage={() => filePick.current?.click()}
           onSheetPaste={(truncated) => toast(truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', truncated ? 'err' : 'ok')} />
       ) : <div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
-        <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
+        <textarea ref={ta} value={content} onChange={(e) => { setContent(e.target.value); docLink.sync(); }} spellCheck={false}
+          onClick={docLink.sync} onBlur={docLink.close}
           onPaste={(e) => {
             const pasteAsText = plainPaste.current;
             plainPaste.current = false;
@@ -273,9 +278,10 @@ function DocumentEdit() {
               toast(t.truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', t.truncated ? 'err' : 'ok');
             }
           }}
-          onKeyDown={(e) => { plainPaste.current = e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v'; }}
+          onKeyDown={(e) => { docLink.onKeyDown(e); plainPaste.current = e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v'; }}
           onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); upload(f); } }}
-          placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다." />
+          placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다. [[ 를 치면 기획서를 찾아 링크합니다." />
+        {docLink.node}
         {preview && <div className="preview"><MarkdownView source={content} tableTools={false} /></div>}
       </div>} />
 

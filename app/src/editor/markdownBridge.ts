@@ -8,6 +8,7 @@ import { TaskList, TaskItem } from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
 import Paragraph from '@tiptap/extension-paragraph';
 import { renderMarkdown } from '../lib/markdown';
+import { CalloutBlockquote, Details, DetailsSummary } from './docBlocks';
 
 // 앱의 마크다운 렌더러(marked)와 같은 규칙: GFM + 줄바꿈 한 번은 <br>
 const MARKED_OPTIONS = { gfm: true, breaks: true };
@@ -29,10 +30,14 @@ export function markdownExtensions(image: AnyExtension = Image.configure({ inlin
       // 앱 마크다운에 없는 밑줄(++text++)은 만들지 않는다
       underline: false,
       paragraph: false,
+      blockquote: false,
       // 링크를 눌러도 편집기 창이 이동하지 않게. 자동 링크는 본문을 바꾸므로 끈다
       link: { openOnClick: false, autolink: false, linkOnPaste: true },
     }),
     InlineImageParagraph,
+    CalloutBlockquote,
+    Details,
+    DetailsSummary,
     Markdown.configure({ markedOptions: MARKED_OPTIONS }),
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
@@ -65,7 +70,9 @@ export function tidyMarkdown(md: string): string {
     }
     blank = 0;
     let l = line.replace(/ {2,}$/, '');
-    if (/^\s*\|.*\|\s*$/.test(l)) l = tidyRow(l);
+    const quote = /^(?:\s*>)+\s*(?=\|)/.exec(l)?.[0] ?? ''; // 인용문·콜아웃 안의 표
+    const row = l.slice(quote.length);
+    if (/^\s*\|.*\|\s*$/.test(row)) l = quote + tidyRow(row);
     out.push(l);
   }
   while (out.length && out[out.length - 1] === '') out.pop();

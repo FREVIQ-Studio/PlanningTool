@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useToast } from './ui';
 import { HtmlPreview } from './HtmlPreview';
 import type { ShareTarget } from '../lib/shareCode';
+import '../docs/docBody.css';
 import { markChanges, type ChangeSummary } from '../v054/changeMarks';
 
 export const embedRenderers: Array<{

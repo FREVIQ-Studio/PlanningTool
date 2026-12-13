@@ -15,6 +15,7 @@ import { renderMarkdown } from '../lib/markdown';
 import type { DocumentRow, Revision } from '../lib/types';
 import { docCheckInfo, useDocChecks } from '../v053/docChecks';
 import type { ChangeSummary } from './changeMarks';
+import { openAncestors } from '../docs/DocToc';
 import './changes.css';
 
 interface ChangeCtxValue { baselineHtml: string; report: (s: ChangeSummary) => void }
@@ -76,6 +77,7 @@ export function ChangeHighlight({ doc, revision, tab, version, children }: {
     setNav({ base: baselineHtml, idx: n });
     els.forEach((e) => e.classList.remove('v054-focus'));
     els[n].classList.add('v054-focus');
+    openAncestors(els[n]);
     els[n].scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, [idx, baselineHtml]);
 

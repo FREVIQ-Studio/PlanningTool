@@ -1,8 +1,8 @@
 // 첨부 경로 안전 검사(설계 4.3, Windows). 한 번만 디코드하고, 앱이 만드는 경로 모양만 받는다.
 import { resolve, sep } from 'node:path';
 
-/** 앱·CLI가 만드는 경로: docs/<문서 id>/<uuid>.<확장자>, issues/<이슈 id>/<uuid>.<확장자> */
-export const APP_PATH_RE = /^(docs|issues)\/[1-9][0-9]{0,17}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|webp|gif|pdf|html)$/;
+/** 앱·CLI가 만드는 경로: docs/<문서 id>/<uuid>.<확장자>, issues/<이슈 id>/<uuid>.<확장자>, playtests/<회차 id>/<uuid>.<확장자> */
+export const APP_PATH_RE = /^(docs|issues|playtests)\/[1-9][0-9]{0,17}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|webp|gif|pdf|html)$/;
 export const BUCKET_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** 확장자와 MIME이 맞아야 한다(HTML이 이미지 이름으로 들어오는 것 등을 막는다) */

@@ -16,7 +16,7 @@ select is(
 
 select is(
   array(select sig from fn where has_function_privilege('authenticated', oid, 'execute') and sig like 'app.%' order by sig collate "C"),
-  array['app.ai_upload_allowed()', 'app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.like_prefix(text)', 'app.my_role()', 'app.read_usage_level()', 'app.title_rank(text, text)', 'app.valid_attachment_path(text)', 'app.valid_issue_attachment_path(text)'],
+  array['app.ai_upload_allowed()', 'app.can_read_own_profile()', 'app.is_member()', 'app.is_orphan_object(text)', 'app.like_pattern(text)', 'app.like_prefix(text)', 'app.my_role()', 'app.read_usage_level()', 'app.title_rank(text, text)', 'app.valid_attachment_path(text)', 'app.valid_issue_attachment_path(text)', 'app.valid_playtest_attachment_path(text)'],
   'authenticated가 실행할 수 있는 app 함수는 RLS·검색·사용량 조회용'
 );
 
@@ -252,6 +252,21 @@ select is(
 
   -- 복구 시험 결과 (20261214100001)
     ,('public.get_restore_drills_admin()')
+  -- end of section
+
+
+
+  -- 플레이테스트 (20261214100101)
+    ,('public.create_playtest(jsonb)')
+    ,('public.update_playtest(bigint, jsonb)')
+    ,('public.delete_playtest(bigint, text)')
+    ,('public.add_playtest_items(bigint, jsonb)')
+    ,('public.remove_playtest_item(bigint)')
+    ,('public.set_playtest_results(bigint, jsonb)')
+    ,('public.add_playtest_feedback(jsonb)')
+    ,('public.delete_playtest_feedback(bigint)')
+    ,('public.promote_playtest(jsonb)')
+    ,('public.register_playtest_attachment(bigint, text, text)')
   -- end of section
   ) as allowed(sig) order by sig collate "C"),
   'authenticated의 public RPC 실행 권한이 시그니처 허용 목록과 같다'

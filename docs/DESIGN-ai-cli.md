@@ -527,6 +527,12 @@ pt doc patch DOC-42 --input ops.json --reason …
 | `issue dep add/rm/list` | `add/remove_issue_dependency`(editor 또는 blocked 이슈 담당·보고자), `v_issue_dependencies` | W/R | 관계별 | `issue.write` |
 | `issue spec list/link/unlink/repin` | `v_issue_spec_links`, `link/unlink/repin_issue_spec` | R/W | editor | `issue.write` |
 | `issue from-revision` | `create_issues_from_revision` | W | editor | `issue.write` |
+| `playtest list/get` | `v_playtests`, `v_playtest_items`, `v_playtest_feedback` | R | 회원 | — |
+| `playtest start/update`, `playtest items add` | `create_playtest`, `update_playtest`, `add_playtest_items` | W | editor | `build.write` |
+| `playtest items remove` | `remove_playtest_item` | D | editor | `build.write` |
+| `playtest delete` | `delete_playtest` | D | 만든 사람·admin | `build.close` |
+| `playtest result`, `playtest promote` | `set_playtest_results`, `promote_playtest` | W | viewer | `issue.write` |
+| `playtest feedback add/delete` | `add_playtest_feedback`, `delete_playtest_feedback`(첨부는 `register_playtest_attachment`) | W/D | viewer / 쓴 사람·admin | `comment`(+`attachment`) |
 | `issue attach` | Storage + `register_issue_attachment` | W | viewer | `attachment` |
 | `issue delete` | `delete_issue_v2` | D | 관계별 | `issue.delete` |
 

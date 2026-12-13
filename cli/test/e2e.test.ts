@@ -241,6 +241,44 @@ describe('CLI e2e (PGlite)', () => {
     expect(r.out.data.user_id).toBe(U.ed.id);
   }, 90_000);
 
+  it('플레이테스트: 시작 → 결과·스크린샷 피드백 → 이슈 → 다음 회차는 실패·미확인만', async () => {
+    let r = await pt('adm', ['build', 'create', '--name', '7.1.0', '--title', '플레이테스트']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('ed', ['playtest', 'start', '7.1.0']);
+    expect(r.code).toBe(2);
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--title', '문 열기', '--title', '4인 접속, 30분', '--title', '저장', '--exe-version', '7.1.0-5']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data).toMatchObject({ round: 1, items_total: 3, items_unchecked: 3, exe_version: '7.1.0-5' });
+    r = await pt('vw', ['playtest', 'get', '7.1.0/1']);
+    const [door, join4, save] = r.out.data.items as Array<{ id: number; title: string }>;
+    expect(join4.title).toBe('4인 접속, 30분');
+    r = await pt('vw', ['playtest', 'result', '7.1.0/1', '--pass', String(save.id), '--fail', String(door.id), '--note', '호스트만 열림']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data.playtest).toMatchObject({ items_pass: 1, items_fail: 1, items_unchecked: 1 });
+    const png = file('shot.png', 'png');
+    r = await pt('vw', ['playtest', 'feedback', 'add', '7.1.0/1', '--text', '왼쪽 문이 닫혀 보임', '--item', String(door.id), '--attach', png]);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('vw', ['playtest', 'feedback', 'add', '7.1.0/1', '--attach', file('x.html', '<p>')]);
+    expect(r.code).toBe(2);
+    r = await pt('ed', ['playtest', 'promote', '--item', String(door.id)]);
+    expect(r.out.data.created).toBe(true);
+    const issue = r.out.data.issue_id;
+    r = await pt('ed', ['playtest', 'promote', '--item', String(door.id)]);
+    expect(r.out.data).toEqual({ issue_id: issue, created: false });
+    r = await pt('ed', ['issue', 'get', String(issue)]);
+    expect(JSON.stringify(r.out.data)).toContain('왼쪽 문이 닫혀 보임');
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--retry']);
+    expect(r.out.error.code).toBe('CONFLICT');
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--retry', '--close-open']);
+    expect(r.out.data).toMatchObject({ round: 2, items_total: 2, items_unchecked: 2, from_round: 1 });
+    r = await pt('vw', ['playtest', 'result', '7.1.0/1', '--pass', String(door.id)]);
+    expect(r.code, '종료된 회차는 바꾸지 못한다').not.toBe(0);
+    r = await pt('vw', ['playtest', 'list', '7.1.0']);
+    expect(r.out.data.map((x: { round: number; status: string }) => [x.round, x.status])).toEqual([[2, 'open'], [1, 'closed']]);
+    r = await pt('vw', ['attach', 'list', '--playtest', String(r.out.data[1].id)]);
+    expect(r.out.data).toHaveLength(1);
+  }, 120_000);
+
   it('MCP: 위험 등급별 도구 분리, 확인 없는 D는 거절', async () => {
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
     const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');

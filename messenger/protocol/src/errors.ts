@@ -50,6 +50,7 @@ export const ERROR_REASONS = [
   'not_dm_channel', // 통화는 DM·그룹 DM에서만(0.7.1)
   'no_call', // DM 음성 입장은 진행 중인 통화가 있을 때만(0.7.1)
   'call_not_found', // 받을 통화가 없다(이미 끝났다)
+  'callee_dnd', // 받을 사람이 모두 방해 금지 중이다. force로 다시 걸면 벨 없이 남긴다. details.user_ids·until
   'no_one_to_call', // 통화를 걸 상대가 없다
   // 401 인증
   'session_missing',

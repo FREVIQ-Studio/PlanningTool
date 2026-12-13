@@ -4,11 +4,12 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
-import { useToast } from '../components/ui';
+import { useAsk, useToast } from '../components/ui';
 import { useGate } from '../notify/gateStore';
 import type { CallEndReason, CallInfo } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle } from './store';
+import { startCall } from './dnd';
 import { chat, onFrame } from './transport';
 import { useVoice, voiceClient } from './voice';
 import {
@@ -22,15 +23,19 @@ import { ScreenFrames } from '../call/frames';
 import { openPopout, useWatchingFullscreen } from '../voice/screenPopout';
 import { ScreenPopouts, shareLabel } from '../voice/ScreenShareView';
 
+/** 걸 때 상대가 방해 금지 중이면 묻는 창(CallHost가 붙인다) */
+let askDnd: ReturnType<typeof useAsk> = async () => null;
+
 let shared: { ctl: ChatController; m: CallManager } | null = null;
 
 /** 앱 하나에 하나(DM 머리의 통화 버튼도 이것을 쓴다) */
 export function callManager(ctl: ChatController): CallManager {
   if (shared?.ctl === ctl) return shared.m;
   shared?.m.dispose();
-  const m = new CallManager({
+  const nameOf = (id: string) => ctl.store.get().users[id]?.display_name ?? '상대';
+  const m: CallManager = new CallManager({
     me: () => ctl.store.get().me?.id,
-    request: (route, channelId) => chat.request(route, { params: { channel_id: channelId } }),
+    request: (route, channelId) => route === 'callStart' ? startCall(channelId, async (o) => !!await askDnd(o), (t) => m.note(t), nameOf) : chat.request(route, { params: { channel_id: channelId } }),
     voice: voiceClient(ctl) as unknown as VoiceLike,
   });
   shared = { ctl, m };
@@ -63,6 +68,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
   const toastRef = useRef(toast);
   toastRef.current = toast;
   const m = useMemo(() => callManager(ctl), [ctl]);
+  askDnd = useAsk();
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
   const calls = useCalls(m);
@@ -115,7 +121,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
     return () => clearInterval(t);
   }, [ringing]);
 
-  // 조용한 시간에 전화를 받지 않기로 했으면 수신 창과 벨을 모두 띄우지 않는다(notify/gate.ts)
+  // 방해 금지 중이거나 조용한 시간에 전화를 받지 않기로 했으면 수신 창과 벨을 모두 띄우지 않는다(notify/gate.ts)
   const incoming = useGate().callWindow ? m.incoming() : null;
   const screenFn = typeof (voice as unknown as { startScreenShare?: unknown }).startScreenShare === 'function';
   const view: CallWindowView = useMemo(() => callWindowView({

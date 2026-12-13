@@ -6,11 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const voice = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock('../components/ui', () => ({ useToast: () => vi.fn(), useAsk: () => vi.fn(async () => true) }));
 vi.mock('./voice', async (orig) => ({ ...(await orig<typeof import('./voice')>()), voiceClient: () => ({}), useVoice: () => voice.state }));
-vi.mock('./CallParts', () => ({ CallBanner: () => null, CallButton: () => null, CallRecord: () => null, isCallRecord: () => false }));
+vi.mock('./CallParts', () => ({ CallBanner: () => null, CallButton: () => null, CallRecord: () => null, CallScreens: () => null, isCallRecord: () => false }));
 
 import { VoiceChannel } from './VoiceChat';
 import { ChatController } from './controller';
-import { applyPage, applySync, emptyData, hasFeature, type ChatData } from './store';
+import { applyPage, applySync, ChatStore, emptyData, hasFeature, type ChatData } from './store';
 import type { ChannelView, Message } from './protocol';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -34,7 +34,7 @@ function data(features: string[]): ChatData {
   });
   return applyPage({ ...d, features }, 7, { messages: [msg(1), msg(2)], has_more_before: false, has_more_after: false }, 'latest');
 }
-const fakeCtl = () => ({ setOpen: vi.fn(), loadLatest: vi.fn(async () => {}), loadReplies: vi.fn(async () => {}), locate: vi.fn(async () => msg(1)), markRead: vi.fn(async () => {}), typing: vi.fn(), send: vi.fn(async () => {}) });
+const fakeCtl = () => ({ store: new ChatStore(), setOpen: vi.fn(), loadLatest: vi.fn(async () => {}), loadReplies: vi.fn(async () => {}), locate: vi.fn(async () => msg(1)), markRead: vi.fn(async () => {}), typing: vi.fn(), send: vi.fn(async () => {}) });
 
 function Page({ d, ctl }: { d: ChatData; ctl: ReturnType<typeof fakeCtl> }) {
   const [sp] = useSearchParams();

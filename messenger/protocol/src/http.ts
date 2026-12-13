@@ -17,7 +17,7 @@ import {
 } from './ids';
 import {
   CallInfo, ChannelKind, ChannelMember, ChannelMode, ChannelName, ChannelView, ClientKind, Emoji, FileMeta, LIMITS,
-  Message, MyMembership, NotificationItem, NotificationPrefs, NotifyLevel, SessionInfo, User,
+  Message, MyMembership, NotificationItem, NotificationPrefs, NotifyLevel, SessionInfo, User, PresenceStatus, PresenceMode,
 } from './models';
 
 // ── 공통 조각 ───────────────────────────────────
@@ -120,10 +120,24 @@ export const SyncResponse = z.object({
   channel_order: z.array(ChannelId).default([]),
   /** 내 저장함에 든 메시지 ID(오름차순). 'saved' 기능이 있는 서버만 준다 */
   saved_message_ids: z.array(MessageId).optional(),
+  /** 상태가 있는 사용자(자리 비움·방해 금지·한 줄 상태). 없으면 이 기능을 모르는 서버다 */
+  user_statuses: z.array(PresenceStatus).optional(),
 });
 
 // ── 사용자 ─────────────────────────────────────
 export const UserListResponse = z.object({ users: z.array(User) });
+
+// ── 상태 ─────────────────────────────────────
+/** 목록에 없는 사용자는 상태가 없다(auto, 빈 글, idle 아님) */
+export const StatusListResponse = z.object({ statuses: z.array(PresenceStatus), online_user_ids: z.array(UserId) });
+/** 내 상태를 통째로 바꾼다. {mode:'auto', text:''}이면 지운다 */
+export const StatusSetRequest = z.object({
+  mode: PresenceMode.default('auto'),
+  text: z.string().trim().max(LIMITS.statusTextMax).default(''),
+  /** 지금보다 뒤여야 한다 */
+  expires_at: Timestamp.nullable().default(null),
+});
+export const StatusSetResponse = z.object({ status: PresenceStatus, ...Dup });
 
 // ── 채널 ─────────────────────────────────────
 export const ChannelListQuery = z.object({
@@ -326,6 +340,10 @@ export const SearchResponse = z.object({ hits: z.array(SearchHit), next_cursor: 
 // POST /v1/files: 본문은 파일 바이트 그대로. 헤더 content-type, content-length,
 // x-pt-file-name(encodeURIComponent), x-pt-file-sha256. 파일 ID는 요청 ID에서 만든다(fileIdFromRequestId).
 /** DM 통화(0.7.1). 끝났거나 없으면 call: null */
+export const CallStartRequest = z.object({
+  /** 받을 사람이 방해 금지 중이어도 건다(벨은 울리지 않고 부재중 기록이 남는다) */
+  force: z.boolean().default(false),
+});
 export const CallResponse = z.object({ call: CallInfo.nullable() });
 // GET /v1/files/{id}: 바이트. Content-Disposition: attachment, X-Content-Type-Options: nosniff.
 export const FileUploadHeaders = z.object({
@@ -422,7 +440,7 @@ export const ROUTES = {
   channelDecline: P('channels.decline_invite', 'POST', '/v1/channels/{channel_id}/invite/decline', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ChannelParams, response: ChannelDeclineResponse }),
   channelOrder: P('channels.order', 'PUT', '/v1/me/channel-order', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, body: ChannelOrderRequest, response: ChannelOrderResponse }),
   voiceJoin: P('voice.join', 'POST', '/v1/channels/{channel_id}/voice/join', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: VoiceJoinResponse }),
-  callStart: P('calls.start', 'POST', '/v1/channels/{channel_id}/call', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
+  callStart: P('calls.start', 'POST', '/v1/channels/{channel_id}/call', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, body: CallStartRequest, response: CallResponse }),
   callAnswer: P('calls.answer', 'POST', '/v1/channels/{channel_id}/call/answer', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
   callDecline: P('calls.decline', 'POST', '/v1/channels/{channel_id}/call/decline', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
   callEnd: P('calls.end', 'POST', '/v1/channels/{channel_id}/call/end', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: CallResponse }),
@@ -459,6 +477,9 @@ export const ROUTES = {
 
   prefsGet: P('prefs.get', 'GET', '/v1/prefs', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, response: PrefsResponse }),
   prefsUpdate: P('prefs.update', 'PATCH', '/v1/prefs', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, body: PrefsUpdateRequest, response: PrefsUpdateResponse }),
+
+  statusList: P('status.list', 'GET', '/v1/statuses', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, response: StatusListResponse }),
+  statusSet: P('status.set', 'PUT', '/v1/me/status', { auth: 'session', write: true, aiCap: 'chat.write', phase: 2, ...N, body: StatusSetRequest, response: StatusSetResponse }),
 
   adminStats: P('admin.stats', 'GET', '/v1/admin/stats', { auth: 'admin', write: false, aiCap: 'chat.admin', phase: 1, ...N, response: AdminStatsResponse }),
 } as const satisfies Record<string, RouteDef>;

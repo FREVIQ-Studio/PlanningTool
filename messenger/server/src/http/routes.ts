@@ -13,6 +13,7 @@ import { search } from '../services/search';
 import { joinVoice } from '../services/voice';
 import { actorSeesVoiceChat, channelForClient } from '../services/voiceChat';
 import { answerCall, declineCall, endCall, startCall } from '../services/calls';
+import { listStatuses, setStatus, statusOf, type StatusInput } from '../services/status';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
 import { E } from '../util/errors';
@@ -157,6 +158,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           invites: ch.listInvites(c.ctx, c.actor),
           channel_order: ch.channelOrder(c.ctx, c.actor.id),
           saved_message_ids: pins.savedIds(c.ctx, c.actor.id),
+          user_statuses: listStatuses(c.ctx),
         };
       }),
   },
@@ -276,7 +278,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
   },
   voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
   // DM 통화(0.7.1): 신호만, 상태는 메모리. 판정은 services/calls.ts(DM 구성원, 사람만)
-  callStart: { policy: 'channel.member', kind: 'read', run: (c) => startCall(c.ctx, c.actor, P(c, 'channel_id')) },
+  callStart: { policy: 'channel.member', kind: 'read', run: (c) => startCall(c.ctx, c.actor, P(c, 'channel_id'), B<{ force: boolean }>(c).force) },
   callAnswer: { policy: 'channel.member', kind: 'read', run: (c) => answerCall(c.ctx, c.actor, P(c, 'channel_id')) },
   callDecline: { policy: 'channel.member', kind: 'read', run: (c) => declineCall(c.ctx, c.actor, P(c, 'channel_id')) },
   callEnd: { policy: 'channel.member', kind: 'read', run: (c) => endCall(c.ctx, c.actor, P(c, 'channel_id')) },
@@ -464,6 +466,14 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
       return { result: { prefs: next }, ref: c.actor.id };
     },
     replay: (c) => ({ prefs: prefsOf(c.ctx.db, c.actor.id) }),
+  },
+
+  statusList: { policy: 'self', kind: 'read', run: (c) => ({ statuses: listStatuses(c.ctx), online_user_ids: c.ctx.sink.onlineUserIds() }) },
+  statusSet: {
+    policy: 'self',
+    kind: 'write',
+    write: (c) => ({ result: { status: setStatus(c.ctx, c.actor, B<StatusInput>(c)) }, ref: c.actor.id }),
+    replay: (c) => ({ status: statusOf(c.ctx, c.actor.id) }),
   },
 
   adminStats: {

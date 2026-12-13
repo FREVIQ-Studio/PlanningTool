@@ -294,4 +294,19 @@ create index saved_messages_time on saved_messages(user_id, saved_at);
 create index saved_messages_message on saved_messages(message_id);
 `,
   },
+  {
+    version: 5,
+    name: 'user_status',
+    // 자리 비움·방해 금지·한 줄 상태. auto이고 글이 없으면 행을 두지 않는다.
+    sql: `
+create table user_status (
+  user_id text primary key references users(id),
+  mode text not null check (mode in ('auto','away','dnd')),
+  text text not null default '',
+  expires_at integer,
+  updated_at integer not null
+);
+create index user_status_expires on user_status(expires_at) where expires_at is not null;
+`,
+  },
 ];

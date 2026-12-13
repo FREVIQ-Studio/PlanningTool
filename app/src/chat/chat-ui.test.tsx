@@ -62,7 +62,7 @@ describe('ChannelPanel', () => {
     expect(screen.getByLabelText('멘션 2개').textContent).toBe('2');
     expect(screen.getByLabelText('안 읽은 메시지 3개').textContent).toBe('3');
     expect(screen.getByText('일반').closest('a')?.className).toContain('chat-ch-unread');
-    expect(screen.getByText('밥').closest('a')?.querySelector('.chat-presence.on')).not.toBeNull();
+    expect(screen.getByText('밥').closest('a')?.querySelector('.chat-pr-online')).not.toBeNull();
     expect(screen.queryByLabelText('채널 만들기')).toBeNull();
   });
 });

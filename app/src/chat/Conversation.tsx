@@ -15,6 +15,7 @@ import { ChatComposer } from './ChatComposer';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
 import { CallBanner, CallButton, CallRecord, CallScreens, isCallRecord } from './CallParts';
+import { DmHeadStatus } from './StatusView';
 import { errorText } from './transport';
 
 export function useMembers(data: ChatData): Mentionable[] {
@@ -144,6 +145,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
       </div>
     </header> : <header className="chat-conv-head">
       <h2>{isDm ? <Users size={16} /> : channel.kind === 'private' ? <Lock size={16} /> : <Hash size={16} />}<span>{title}</span></h2>
+      <DmHeadStatus data={data} channel={channel} />
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
         <CallButton ctl={ctl} channel={channel} />

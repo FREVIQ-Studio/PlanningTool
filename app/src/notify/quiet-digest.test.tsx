@@ -102,7 +102,7 @@ describe('하루 요약', () => {
     expect(await checkDigest(ME, clock)).toBe('wait');
     expect(readDigestState(ME)).toEqual({ at: at(14, 9).getTime(), shown: null });
     now = at(14, 10, 1);
-    setGate(decideGate({ sharing: true, quiet: null }));
+    setGate(decideGate({ sharing: true, dnd: false, quiet: null }));
     expect(await checkDigest(ME, clock)).toBe('wait');
     expect(rpc).not.toHaveBeenCalled();
     setGate(OPEN_GATE);

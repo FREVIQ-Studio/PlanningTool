@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { z } from 'zod';
-import { LIMITS, SERVER_FEATURES, UUID_RE, type ChannelView, type Message, type User } from '../../../messenger/protocol/src/index';
+import { LIMITS, SERVER_FEATURES, UUID_RE, type ChannelView, type Message, type PresenceStatus, type User } from '../../../messenger/protocol/src/index';
 import type { Ctx } from '../core/context';
 import { PtError, usage } from '../core/errors';
 import { aiSendCheck, aiSendRecord, messenger, type MessengerClient } from '../core/messenger';
@@ -99,6 +99,37 @@ class Resolver {
     if (hit.length === 1) return hit[0];
     const near = all.filter((c) => lower(c.name!).includes(lower(t.name))).slice(0, 10).map((c) => ({ id: c.id, name: c.name, kind: c.kind }));
     throw new PtError('NOT_FOUND', `채널을 찾을 수 없습니다: ${t.name}`, { details: { candidates: near } });
+  }
+}
+
+// ── 상태(자리 비움·방해 금지·한 줄 상태) ────────────────────
+/** --for 30m·2h·1d·today·none 또는 --until ISO 시각 → 만료 시각. 아무것도 없으면 undefined(지금 값 그대로) */
+export function statusExpiry(a: { for?: string; until?: string }, now = Date.now()): string | null | undefined {
+  if (a.for !== undefined && a.until !== undefined) throw usage('--for와 --until 중 하나만 주세요.');
+  if (a.until !== undefined) {
+    const t = Date.parse(a.until);
+    if (Number.isNaN(t)) throw usage(`시각 형식이 올바르지 않습니다: ${a.until} (예: 2026-12-13T18:00:00+09:00)`);
+    if (t <= now) throw usage('--until은 지금보다 뒤여야 합니다.');
+    return new Date(t).toISOString();
+  }
+  if (a.for === undefined) return undefined;
+  if (a.for === 'none') return null;
+  if (a.for === 'today') { const d = new Date(now); d.setHours(24, 0, 0, 0); return d.toISOString(); }
+  const m = /^([1-9]\d{0,4})([mhd])$/.exec(a.for);
+  if (!m) throw usage(`기간 형식이 올바르지 않습니다: ${a.for} (예: 30m, 2h, 1d, today, none)`);
+  return new Date(now + Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as 'm' | 'h' | 'd']).toISOString();
+}
+
+const noStatus = (user_id: string): PresenceStatus => ({ user_id, mode: 'auto', text: '', expires_at: null, idle: false });
+const slimStatus = (s: PresenceStatus, online: boolean) => ({
+  presence: !online ? 'offline' : s.mode === 'dnd' ? 'dnd' : s.mode === 'away' || s.idle ? 'away' : 'online',
+  mode: s.mode, text: s.text, expires_at: s.expires_at,
+});
+/** 이 경로들에는 대상별 404가 없다. 404는 상태를 모르는 옛 메신저 서버다 */
+async function statusCall<T>(p: Promise<T>): Promise<T> {
+  try { return await p; } catch (e) {
+    if (e instanceof PtError && e.status === 404) throw new PtError('UNSUPPORTED', '메신저 서버가 상태를 지원하지 않습니다. 서버 업데이트가 필요합니다.', { reason: 'server_outdated' });
+    throw e;
   }
 }
 
@@ -529,6 +560,46 @@ export const chatCommands = [
       const { m, r } = await open(ctx);
       const c = await r.channel(a.channel);
       return { data: await m.write('markRead', { params: { channel_id: c.id }, body: a.upto === undefined ? {} : { upto_seq: a.upto }, target: c.id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.list', summary: '사람들의 상태(online·away·dnd·offline)와 한 줄 글. 사용자를 주면 그 사람만', risk: 'R', human: 'member', untrusted: true, positional: ['user'],
+    args: z.object({ user: A.optRef('사용자(@이름·@me·UUID)'), all: A.bool('접속하지 않은 사람도(기본은 접속했거나 상태가 있는 사람만)') }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      const res = await statusCall(m.get('statusList'));
+      const online = new Set(res.online_user_ids);
+      const by = new Map(res.statuses.map((s) => [s.user_id, s]));
+      const users = a.user ? [await r.user(a.user.replace(/^@/, ''))]
+        : (await r.allUsers()).filter((u) => !u.deleted && u.status === 'active' && (a.all || online.has(u.id) || by.has(u.id)));
+      return { data: users.map((u) => ({ ...brief(u), ...slimStatus(by.get(u.id) ?? noStatus(u.id), online.has(u.id)) })) };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.set', summary: '내 상태 바꾸기: 자리 비움·방해 금지·한 줄 글과 지울 때. 주지 않은 값은 그대로', risk: 'W', cap: 'chat.write', human: 'member',
+    args: z.object({
+      mode: z.enum(['auto', 'away', 'dnd']).optional().describe('auto(접속 상태대로), away(자리 비움), dnd(방해 금지: 알림 창·소리·벨을 막는다)'),
+      text: z.string().max(LIMITS.statusTextMax).optional().describe(`한 줄 상태(${LIMITS.statusTextMax}자까지, 빈 글이면 지운다)`),
+      for: z.string().optional().describe('이만큼 뒤에 지운다: 30m, 2h, 1d, today(오늘까지), none(지우지 않음)'),
+      until: z.string().optional().describe('이 시각에 지운다(ISO 8601)'),
+    }),
+    async run(ctx, a) {
+      const expires = statusExpiry(a);
+      if (a.mode === undefined && a.text === undefined && expires === undefined) throw usage('--mode, --text, --for·--until 가운데 하나는 주세요. 지우려면 pt chat presence clear');
+      const { m } = await open(ctx);
+      const cur = (await statusCall(m.get('statusList'))).statuses.find((s) => s.user_id === m.me.id) ?? noStatus(m.me.id);
+      const body = { mode: a.mode ?? cur.mode, text: a.text ?? cur.text, expires_at: expires === undefined ? cur.expires_at : expires };
+      const res = await statusCall(m.write('statusSet', { body, target: m.me.id }));
+      return { data: { mode: res.status.mode, text: res.status.text, expires_at: res.status.expires_at, duplicate: res.duplicate } };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.clear', summary: '내 상태 지우기(온라인으로)', risk: 'W', cap: 'chat.write', human: 'member',
+    args: z.object({}),
+    async run(ctx) {
+      const { m } = await open(ctx);
+      const res = await statusCall(m.write('statusSet', { body: { mode: 'auto', text: '', expires_at: null }, target: m.me.id }));
+      return { data: { mode: res.status.mode, text: res.status.text, expires_at: res.status.expires_at, duplicate: res.duplicate } };
     },
   }),
   cmd({

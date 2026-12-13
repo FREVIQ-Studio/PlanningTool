@@ -101,6 +101,8 @@ pub const ROUTES: &[Route] = &[
     Route { name: "fileGet", op: "files.get", method: Method::Get, path: "/v1/files/{file_id}", auth: Auth::Session, write: false },
     Route { name: "prefsGet", op: "prefs.get", method: Method::Get, path: "/v1/prefs", auth: Auth::Session, write: false },
     Route { name: "prefsUpdate", op: "prefs.update", method: Method::Patch, path: "/v1/prefs", auth: Auth::Session, write: true },
+    Route { name: "statusList", op: "status.list", method: Method::Get, path: "/v1/statuses", auth: Auth::Session, write: false },
+    Route { name: "statusSet", op: "status.set", method: Method::Put, path: "/v1/me/status", auth: Auth::Session, write: true },
     Route { name: "adminStats", op: "admin.stats", method: Method::Get, path: "/v1/admin/stats", auth: Auth::Admin, write: false },
 ];
 

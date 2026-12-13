@@ -91,6 +91,9 @@ export class CallManager {
     this.deps.notify = fn;
     return () => { if (this.deps.notify === fn) this.deps.notify = undefined; };
   }
+  note(text: string): void {
+    this.deps.notify?.(text);
+  }
   dispose(): void {
     this.stopVoice();
     this.listeners.clear();

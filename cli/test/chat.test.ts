@@ -131,6 +131,24 @@ describe.skipIf(!openssl)('pt chat e2e (PGlite + 메신저 흉내)', () => {
     expect(r.out.data).toMatchObject({ channel_id: plan, unread_count: 0 });
   }, 90_000);
 
+  it('상태: 바꾸고(주지 않은 값은 그대로), 남이 보고, 지운다', async () => {
+    let r = await pt('ed', ['chat', 'presence', 'set', '--mode', 'dnd', '--text', '집중 작업 중', '--for', '2h']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data).toMatchObject({ mode: 'dnd', text: '집중 작업 중' });
+    const until = r.out.data.expires_at as string;
+    expect(Math.abs(Date.parse(until) - Date.now() - 7_200_000)).toBeLessThan(60_000);
+    r = await pt('ed', ['chat', 'presence', 'set', '--text', '회의 중']);
+    expect(r.out.data).toMatchObject({ mode: 'dnd', text: '회의 중', expires_at: until });
+    r = await pt('vw', ['chat', 'presence', 'list', '@c_ed']);
+    expect(r.out.data).toEqual([expect.objectContaining({ display_name: 'c_ed', presence: 'dnd', text: '회의 중', expires_at: until })]);
+    expect(r.out.untrusted_content).toBe(true);
+    expect((await pt('ed', ['chat', 'presence', 'set'])).code).toBe(2);
+    r = await pt('ed', ['chat', 'presence', 'clear']);
+    expect(r.out.data).toMatchObject({ mode: 'auto', text: '', expires_at: null });
+    r = await pt('vw', ['chat', 'presence', 'list']);
+    expect(r.out.data.find((u: any) => u.display_name === 'c_ed')).toMatchObject({ presence: 'online', mode: 'auto', text: '' });
+  }, 90_000);
+
   it('같은 요청 ID는 한 번만 실행(duplicate), 다른 내용이면 REQUEST_ID_REUSED', async () => {
     const rid = '3f0e7c3e-5a3b-4f1e-9b8e-1c2d3e4f5a6b';
     const before = mock.state.counts.send;

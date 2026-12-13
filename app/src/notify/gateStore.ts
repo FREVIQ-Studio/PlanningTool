@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../lib/native';
 import { useChatController } from '../chat/ChatProvider';
+import { dndOf } from '../chat/presence';
+import { emptyData } from '../chat/store';
 import { voiceClient, type VoiceState } from '../chat/voice';
 import { OPEN_GATE, decideGate, sameGate, type Gate } from './gate';
 import { useGatePrefs } from './gatePrefs';
@@ -38,6 +40,23 @@ function useSharing(): boolean {
   return useSyncExternalStore(voice?.subscribe ?? noop, useCallback(() => !!voice && isSharing(voice.get()), [voice]));
 }
 
+const NO_CHAT = emptyData();
+const noChat = () => NO_CHAT;
+const MAX_TIMER = 2 ** 31 - 1;
+/** 내가 방해 금지 중인가와 끝나는 시각(ms, 끌 때까지면 null). 메신저가 꺼져 있거나 로그아웃하면 아니다 */
+export function useDnd(): { on: boolean; until: number | null } {
+  const ctl = useChatController();
+  const data = useSyncExternalStore(ctl?.store.subscribe ?? noop, ctl?.store.get ?? noChat, noChat);
+  const [, tick] = useState(0);
+  const { on, until } = dndOf(data);
+  useEffect(() => {
+    if (!on || until === null) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(Math.max(until - Date.now(), 0) + 50, MAX_TIMER));
+    return () => clearTimeout(t);
+  }, [on, until]);
+  return useMemo(() => ({ on, until }), [on, until]);
+}
+
 /** 분이 바뀔 때마다 다시 그린다. 절전에서 깨어난 뒤에도 15초 안에 맞춘다 */
 function useMinute(): number {
   const read = () => Math.floor(Date.now() / 60_000);
@@ -53,14 +72,16 @@ function useMinute(): number {
 export function useNotifyGateSync(uid: string | null | undefined): void {
   const prefs = useGatePrefs(uid);
   const sharing = useSharing();
+  const dnd = useDnd().on;
   const minute = useMinute();
   const gate = useMemo(() => (uid ? decideGate({
     sharing: sharing && prefs.hideWhileSharing,
+    dnd,
     quiet: prefs.quiet.enabled && inQuiet(prefs.quiet.rules, new Date()) ? prefs.quiet : null,
   }) : OPEN_GATE),
   // minute: 시간이 지나 바뀌는 값(조용한 시간)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [uid, sharing, prefs, minute]);
+  [uid, sharing, dnd, prefs, minute]);
   useEffect(() => { setGate(gate); }, [gate]);
   useEffect(() => {
     // 화면을 다시 불러왔을 때 Rust에 남은 옛 값을 덮는다

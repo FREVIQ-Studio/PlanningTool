@@ -15,7 +15,7 @@ import {
   AdminStatsResponse, AuthReverifyResponse, AuthTicketResponse, buildPath, ChannelInviteResponse, ChannelListResponse,
   ChannelMembersResponse, ChannelResponse, ErrorBody, FileMetaResponse, FileResponse, HEADERS, InboxResponse, MarkReadResponse,
   MessageDeleteResponse, MessageGetResponse, MessageListResponse, MessageResponse, MessengerEndpoint, MetaResponse, ReactionResponse,
-  RepliesResponse, ROUTES, SearchResponse, TicketFunctionResponse, UnreadResponse, UserListResponse, computeInputHash,
+  RepliesResponse, ROUTES, SearchResponse, StatusListResponse, StatusSetResponse, TicketFunctionResponse, UnreadResponse, UserListResponse, computeInputHash,
   type RouteName, type User,
 } from '../../../messenger/protocol/src/node';
 import type { Ctx } from './context';
@@ -42,6 +42,7 @@ const RESP = {
   messageGet: MessageGetResponse, messageDelete: MessageDeleteResponse, replies: RepliesResponse, reactionAdd: ReactionResponse,
   reactionRemove: ReactionResponse, unread: UnreadResponse, inbox: InboxResponse, search: SearchResponse, markRead: MarkReadResponse,
   fileMeta: FileMetaResponse, adminStats: AdminStatsResponse,
+  statusList: StatusListResponse, statusSet: StatusSetResponse,
 } satisfies Partial<Record<RouteName, z.ZodType>>;
 type Typed = keyof typeof RESP;
 type Resp<K extends Typed> = z.output<(typeof RESP)[K]>;

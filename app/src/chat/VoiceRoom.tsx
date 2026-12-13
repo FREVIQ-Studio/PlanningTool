@@ -1,6 +1,6 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
 // 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·전체화면·팝업창으로 뺀다.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
 import { useToast } from '../components/ui';
 import { Button, Dialog, IconButton } from '../components/ui/index';
@@ -13,6 +13,7 @@ import { latencyLevel, latencyText } from './calls';
 import { comboLabel } from '../voice/ptt';
 import { UserVolumeBadge, useUserVolumeMenu } from '../voice/UserVolumeMenu';
 import { ScreenShareView } from '../voice/ScreenShareView';
+import { ShareQualityMenu } from '../voice/ShareQualityMenu';
 import { VoiceSettingsPanel } from '../voice/VoiceSettingsPanel';
 
 const PHASE_TEXT: Record<VoiceState['phase'], string> = {
@@ -40,13 +41,25 @@ export function VoiceSettingsButton({ size = 16 }: { size?: number }) {
   </>;
 }
 
-/** 화면 공유 단추. 서버가 아직 허락하지 않으면(옛 서버) 눌리지 않는다 */
-function ScreenShareButton({ voice, v, icon }: { voice: VoiceClient; v: VoiceState; icon?: boolean }) {
+/** 화면 공유 단추: 화질을 고르면 시작한다. 서버가 아직 허락하지 않으면(옛 서버) 눌리지 않는다 */
+export function ScreenShareButton({ voice, v, icon }: { voice: VoiceClient; v: VoiceState; icon?: boolean }) {
   const label = v.screenSharing ? '화면 공유 중지' : '화면 공유';
   const title = v.canScreenShare ? label : '메신저 서버를 업데이트하면 화면을 공유할 수 있습니다';
   const glyph = v.screenSharing ? <MonitorOff size={icon ? 16 : 14} /> : <Monitor size={icon ? 16 : 14} />;
-  if (icon) return <IconButton label={label} title={title} disabled={!v.canScreenShare && !v.screenSharing} className={`ui-icon-button${v.screenSharing ? ' live' : ''}`} onClick={() => void voice.toggleScreenShare()}>{glyph}</IconButton>;
-  return <Button title={title} disabled={!v.canScreenShare && !v.screenSharing} aria-pressed={v.screenSharing} onClick={() => void voice.toggleScreenShare()}>{glyph} {label}</Button>;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { shareQuality } = useVoicePrefs();
+  const close = useCallback(() => setAnchor(null), []);
+  const props = {
+    title, disabled: !v.canScreenShare && !v.screenSharing,
+    ...(v.screenSharing ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!anchor }),
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      if (v.screenSharing) void voice.stopScreenShare();
+      else setAnchor(anchor ? null : e.currentTarget);
+    },
+  };
+  const menu = anchor && !v.screenSharing && <ShareQualityMenu anchor={anchor} value={shareQuality} onClose={close} onPick={(q) => void voice.startScreenShare(q)} />;
+  if (icon) return <><IconButton label={label} {...props} className={`ui-icon-button${v.screenSharing ? ' live' : ''}`}>{glyph}</IconButton>{menu}</>;
+  return <><Button {...props} aria-pressed={v.screenSharing}>{glyph} {label}</Button>{menu}</>;
 }
 
 function PttHint({ v }: { v: VoiceState }) {

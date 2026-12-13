@@ -5,6 +5,7 @@
 // - React 밖에서도 읽고(음성 연결, 마이크 처리) React 안에서는 useVoicePrefs로 구독한다.
 // - 음성 채널(chat/voice.ts)과 DM 통화가 함께 쓴다.
 import { useSyncExternalStore } from 'react';
+import { DEFAULT_SHARE_QUALITY, isShareQuality, type ShareQuality } from './shareQuality';
 
 export type TalkMode = 'voice' | 'ptt';
 
@@ -31,6 +32,8 @@ export interface VoicePrefs {
   pttReleaseMs: number;
   /** 입장·퇴장·음소거 소리 */
   sounds: boolean;
+  /** 화면 공유 화질(마지막에 고른 것) */
+  shareQuality: ShareQuality;
 }
 
 export interface UserVolume {
@@ -53,6 +56,7 @@ export const DEFAULT_PREFS: VoicePrefs = {
   pttKey: null,
   pttReleaseMs: 200,
   sounds: true,
+  shareQuality: DEFAULT_SHARE_QUALITY,
 };
 
 export const DEFAULT_USER_VOLUME: UserVolume = { volume: 100, muted: false };
@@ -84,6 +88,7 @@ export function normalizePrefs(raw: unknown): VoicePrefs {
     pttKey: typeof o.pttKey === 'string' && o.pttKey.trim() && o.pttKey.length <= 40 ? o.pttKey : null,
     pttReleaseMs: Math.round(clamp(o.pttReleaseMs, 0, 2000, d.pttReleaseMs)),
     sounds: bool(o.sounds, d.sounds),
+    shareQuality: isShareQuality(o.shareQuality) ? o.shareQuality : d.shareQuality,
   };
 }
 

@@ -66,6 +66,9 @@ describe('call window view 0.7.2', () => {
     expect(isCallAction({ type: 'userVolume', userId: BOB, volume: 50 })).toBe(true);
     expect(isCallAction({ type: 'userVolume', userId: BOB, muted: 'yes' })).toBe(false);
     expect(isCallAction({ type: 'settings' })).toBe(true);
+    expect(isCallAction({ type: 'screen' })).toBe(true);
+    expect(isCallAction({ type: 'screen', quality: 'text' })).toBe(true);
+    expect(isCallAction({ type: 'screen', quality: '4k' })).toBe(false);
   });
 
   it('describes connection quality', () => {

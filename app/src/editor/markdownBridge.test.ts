@@ -75,6 +75,9 @@ describe('마크다운 하위 호환', () => {
     expect(isBlockSafe('')).toBe(true);
     expect(isBlockSafe('제목 줄\n===\n\n* 별표 목록\n')).toBe(true);
     expect(isBlockSafe('<div>상자</div>\n\n내용\n')).toBe(false);
+    // 블록 편집기가 버리는 주석(시나리오 구역 등)이 있으면 마크다운 모드로 연다
+    expect(isBlockSafe('앞 글\n\n<!-- folio-story:v1 {"a":1} -->\n\n### 장면\n\n<!-- /folio-story -->\n')).toBe(false);
+    expect(isBlockSafe('```html\n<!-- 예시 -->\n```\n')).toBe(true);
   });
 
   it('tidyMarkdown은 표 공백·강제 줄바꿈·빈 줄을 정리하고 코드 블록은 그대로 둔다', () => {

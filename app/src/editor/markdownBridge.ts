@@ -109,12 +109,16 @@ function normalizeHtml(html: string): string {
     .trim();
 }
 
+const comments = (md: string) => (md.match(/<!--[\s\S]*?-->/g) ?? []).join('\n');
+
 // 블록 편집기로 열어도 보이는 결과가 같은지 (같지 않으면 마크다운 모드로 연다).
+// 주석은 화면에 안 보이지만 AI 스튜디오의 시나리오 구역(folio-story) 같은 데이터가 들어 있어, 사라지면 안전하지 않다.
 // 실패하면 안전하게 false.
 export function isBlockSafe(md: string): boolean {
   if (!md.trim()) return true;
   try {
-    return normalizeHtml(renderMarkdown(md)) === normalizeHtml(renderMarkdown(roundtripMarkdown(md)));
+    const back = roundtripMarkdown(md);
+    return comments(md) === comments(back) && normalizeHtml(renderMarkdown(md)) === normalizeHtml(renderMarkdown(back));
   } catch {
     return false;
   }

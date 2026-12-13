@@ -35,7 +35,7 @@ function preferredMode(): EditorMode {
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
 import { scenarioMarker, decodeBook } from '../scenario/model';
-import { BrokenManuscript } from '../scenario/Broken';
+import { BrokenManuscript, maybeFormer } from '../scenario/Broken';
 const Writer = lazy(() => import('../scenario/Writer'));
 export function DocEditPage() {
   const { id } = useParams();
@@ -56,7 +56,8 @@ function EditRoute({ docId }: { docId: number }) {
   if (!doc.data || doc.data.deleted_at || doc.data.kind === 'canvas') return <DocumentEdit />;
   const opened = first ?? revision;
   if (!opened) return <ErrorBox error={head.error ?? '리비전을 열 수 없습니다.'} />;
-  if (!opened.content.startsWith(scenarioMarker)) return <DocumentEdit />;
+  if (!opened.content.startsWith(scenarioMarker)) return maybeFormer(opened.content)
+    ? <><BrokenManuscript former docId={docId} head={revision ?? opened} canEdit={canEdit} /><DocumentEdit /></> : <DocumentEdit />;
   if (!canEdit || !session) return <ErrorBox error="편집 권한이 없습니다." />;
   const book = decodeBook(opened.content);
   // 열 때부터 깨져 있었으면 최신 리비전을 따라간다(되돌린 뒤 바로 집필 화면이 열리게)

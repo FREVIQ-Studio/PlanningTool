@@ -153,7 +153,7 @@ describe('call window view', () => {
     expect(v.screen.available).toBe(false);
     // (A)의 화면 공유가 있고 서버가 허락하면 버튼이 생긴다
     const s = callWindowView(input({ screenFn: true, voice: { ...idleVoice, channelId: 4, phase: 'connected', canScreenShare: true, screenSharing: true } as VoiceState }));
-    expect(s.screen).toEqual({ available: true, on: true });
+    expect(s.screen).toEqual({ available: true, on: true, quality: 'normal' });
   });
 
   it('shows the call state and timer for a DM call and hides when Folio is in front if asked', () => {
@@ -198,8 +198,15 @@ describe('call window card', () => {
     fireEvent.click(screen.getByRole('button', { name: '빠른 설정' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Folio 창이 앞에 있으면 숨기기' }));
     expect(sent.at(-1)).toEqual({ type: 'hideWhenFocused' });
-    rerender(<CallCard view={{ ...view, screen: { available: true, on: false } }} send={(a) => sent.push(a)} />);
+    rerender(<CallCard view={{ ...view, screen: { available: true, on: false, quality: 'normal' } }} send={(a) => sent.push(a)} />);
     fireEvent.click(screen.getByRole('button', { name: '화면 공유' }));
+    expect(sent.at(-1)).toEqual({ type: 'hideWhenFocused' });
+    expect(screen.getByRole('button', { name: /일반/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /움직임 부드럽게/ }));
+    expect(sent.at(-1)).toEqual({ type: 'screen', quality: 'motion' });
+    expect(screen.queryByRole('group', { name: '화면 공유 화질' })).toBeNull();
+    rerender(<CallCard view={{ ...view, screen: { available: true, on: true, quality: 'motion' } }} send={(a) => sent.push(a)} />);
+    fireEvent.click(screen.getByRole('button', { name: '화면 공유 멈추기' }));
     expect(sent.at(-1)).toEqual({ type: 'screen' });
     rerender(<CallCard view={{ ...view, collapsed: true }} send={(a) => sent.push(a)} />);
     expect(screen.getByRole('region', { name: '#회의 통화 막대(접힘)' })).toBeTruthy();

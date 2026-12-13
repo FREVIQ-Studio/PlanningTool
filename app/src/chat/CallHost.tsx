@@ -16,6 +16,7 @@ import {
   type CallAudio, type CallFrame, type CallWindowView, type FloatPrefs, type VoiceLike,
 } from './calls';
 import { getUserVolume, getUserVolumes, setUserVolume, setVoicePrefs, subscribeVoicePrefs, useVoicePrefs } from '../voice/prefs';
+import type { ShareQuality } from '../voice/shareQuality';
 import { useAudioDevices } from '../voice/devices';
 import { ScreenFrames } from '../call/frames';
 import { openPopout, useWatchingFullscreen } from '../voice/screenPopout';
@@ -124,10 +125,10 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
       return c ? channelTitle(c, data.users, data.me?.id) : '음성 통화';
     },
     voiceUsers: (id) => data.channels[id]?.voice_user_ids ?? [],
-    audio, latencyMs: latency, userVolume: (u) => userVols[u] ?? getUserVolume(u),
+    audio, latencyMs: latency, userVolume: (u) => userVols[u] ?? getUserVolume(u), shareQuality: vp.shareQuality,
   // tick: 시간이 지나 바뀌는 값(수신 만료)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [calls, incoming?.id, v, screenFn, data.me?.id, data.users, data.channels, prefs, focused, watchingFull, tick, audio, latency, userVols]);
+  }), [calls, incoming?.id, v, screenFn, data.me?.id, data.users, data.channels, prefs, focused, watchingFull, tick, audio, latency, userVols, vp.shareQuality]);
 
   // 통화 창으로 보낸다
   const lastMode = useRef<CallWindowView['mode']>('none');
@@ -178,7 +179,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
     void listen<unknown>(CALL_ACTION_EVENT, (e) => {
       const a = e.payload;
       if (!isCallAction(a)) return;
-      const anyVoice = voice as unknown as { toggleScreenShare?: () => Promise<void> };
+      const anyVoice = voice as unknown as { toggleScreenShare?: (quality?: ShareQuality) => Promise<void> };
       switch (a.type) {
         case 'hello': void emitTo('call', CALL_STATE_EVENT, viewRef.current).catch(() => {}); break;
         case 'answer': void m.answer(a.channelId); break;
@@ -186,7 +187,7 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
         case 'hangup': void m.hangup(); break;
         case 'mute': void voice.toggleMute(); break;
         case 'deafen': void voice.toggleDeafen(); break;
-        case 'screen': void anyVoice.toggleScreenShare?.().catch((err: unknown) => toastRef.current(String(err), 'err')); break;
+        case 'screen': void anyVoice.toggleScreenShare?.(a.quality).catch((err: unknown) => toastRef.current(String(err), 'err')); break;
         case 'open': void invoke('call_open_main', { path: viewRef.current.openPath }).catch(() => {}); break;
         case 'collapse': { const p = readFloatPrefs(); update({ ...p, collapsed: !p.collapsed }); break; }
         case 'hideWhenFocused': { const p = readFloatPrefs(); update({ ...p, hideWhenFocused: !p.hideWhenFocused }); break; }

@@ -14,6 +14,7 @@ import { ChatComposer } from './ChatComposer';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
 import { CallBanner, CallButton, CallRecord, isCallRecord } from './CallParts';
+import { useFocusReply } from './mentioned';
 import { errorText } from './transport';
 
 export function useMembers(data: ChatData): Mentionable[] {
@@ -181,6 +182,7 @@ export function ThreadPanel({ ctl, data, rootId, channel, onClose, readOnly }: {
     end.current?.scrollIntoView?.({ block: 'end' });
     if (last) void ctl.markThreadRead(rootId, last).catch(() => {});
   }, [last, ctl, rootId]);
+  const focusReply = useFocusReply(ctl, rootId, t);
   const pending = data.pending.filter((p) => p.threadRootId === rootId);
   const isPost = channel?.mode === 'forum';
   const noun = isPost ? '댓글' : '답글';
@@ -192,7 +194,7 @@ export function ThreadPanel({ ctl, data, rootId, channel, onClose, readOnly }: {
       {!t?.root ? <div className="chat-loading">불러오는 중…</div> : <>
         <MessageRow m={t.root} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />
         <div className="chat-thread-count">{t.replies.length ? `${noun} ${t.root.reply_count}개` : `아직 ${noun}이 없습니다.`}</div>
-        {t.replies.map((m, i) => <MessageRow key={m.id} m={m} prev={t.replies[i - 1]} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />)}
+        {t.replies.map((m, i) => <MessageRow key={m.id} m={m} prev={t.replies[i - 1]} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread highlight={m.id === focusReply} />)}
         {t.hasMore && <button type="button" className="v055-text-btn" onClick={() => void ctl.loadReplies(rootId, true)}>답글 더 보기</button>}
         {pending.map((p) => <PendingRow key={p.requestId} p={p} ctl={ctl} />)}
       </>}

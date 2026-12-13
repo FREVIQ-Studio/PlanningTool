@@ -90,6 +90,7 @@ pub const ROUTES: &[Route] = &[
     Route { name: "threadSubscribe", op: "threads.subscribe", method: Method::Put, path: "/v1/threads/{message_id}/subscription", auth: Auth::Session, write: true },
     Route { name: "threadUnsubscribe", op: "threads.unsubscribe", method: Method::Delete, path: "/v1/threads/{message_id}/subscription", auth: Auth::Session, write: true },
     Route { name: "search", op: "search", method: Method::Get, path: "/v1/search", auth: Auth::Session, write: false },
+    Route { name: "refMessages", op: "refs.messages", method: Method::Get, path: "/v1/refs", auth: Auth::Session, write: false },
     Route { name: "fileUpload", op: "files.upload", method: Method::Post, path: "/v1/files", auth: Auth::Session, write: true },
     Route { name: "fileMeta", op: "files.meta", method: Method::Get, path: "/v1/files/{file_id}/meta", auth: Auth::Session, write: false },
     Route { name: "fileGet", op: "files.get", method: Method::Get, path: "/v1/files/{file_id}", auth: Auth::Session, write: false },

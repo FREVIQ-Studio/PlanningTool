@@ -15,6 +15,7 @@ import type { Ctx } from '../core/context';
 import { PtError, usage } from '../core/errors';
 import { aiSendCheck, aiSendRecord, messenger, type MessengerClient } from '../core/messenger';
 import { A, cmd } from '../registry/types';
+import { parseShareCode, shareCode } from '../../../app/src/lib/shareCode';
 
 // ── 대상 해석 ──────────────────────────────────────
 const nfc = (s: string) => s.normalize('NFC').trim();
@@ -45,6 +46,14 @@ export function parseTarget(ref: string): TargetRef {
   const id = /^(?:c:)?([1-9]\d{0,15})$/i.exec(r);
   if (id) return { kind: 'channel_id', id: Number(id[1]) };
   return { kind: 'channel_name', name: r.replace(/^#/, '').trim() };
+}
+
+/** 공유 코드 → 언급된 대화 조건. ITEM의 @DOC-…는 어느 문서 기준인지라 조건에 넣지 않는다 */
+export function refQuery(code: string): { code: string; query: { kind: 'doc' | 'item' | 'issue' | 'build'; target: string; version?: number } } {
+  const t = parseShareCode(code.trim());
+  if (!t || t.kind === 'chat') throw usage(`공유 코드 형식이 올바르지 않습니다: ${code} (예: DOC-12, DOC-12@v3, ISSUE-5, ITEM-45, BUILD-0.0.3)`);
+  if (t.kind === 'build') return { code: shareCode(t), query: { kind: 'build', target: t.name } };
+  return { code: shareCode(t), query: { kind: t.kind, target: String(t.id), ...('version' in t && t.version ? { version: t.version } : {}) } };
 }
 
 class Resolver {
@@ -432,6 +441,26 @@ export const chatCommands = [
       const res = await m.get('search', { query: { q: a.query, channel_id: c?.id, include_dm: c ? isDm(c) || includeDm(m, a.include_dm) : includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
       return {
         data: res.hits.map((h) => ({ channel_name: h.channel_name, channel_kind: h.channel_kind, ...slim(h.message) })),
+        page: { next_cursor: res.next_cursor, limit: a.limit },
+      };
+    },
+  }),
+  cmd({
+    name: 'chat.refs', summary: '언급된 대화: 공유 코드를 인용한 메시지(내가 참여한 채널만), 최신순', risk: 'R', human: 'member', untrusted: true, positional: ['code'],
+    args: z.object({ code: A.ref('공유 코드: DOC-12, DOC-12@v3(그 버전만), ITEM-45, ISSUE-5, BUILD-0.0.3'), include_dm: includeDmArg, limit: A.limit, cursor: A.cursor }),
+    async run(ctx, a) {
+      const q = refQuery(a.code);
+      const { m } = await open(ctx);
+      let res;
+      try {
+        res = await m.get('refMessages', { query: { ...q.query, include_dm: includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
+      } catch (e) {
+        // 이 경로에는 대상별 404가 없다. 404는 경로를 모르는 옛 메신저 서버다
+        if (e instanceof PtError && e.status === 404) throw new PtError('UNSUPPORTED', '메신저 서버가 언급된 대화를 지원하지 않습니다. 서버 업데이트가 필요합니다.', { reason: 'server_outdated' });
+        throw e;
+      }
+      return {
+        data: { code: q.code, total: res.total, messages: res.hits.map((h) => ({ channel_name: h.channel_name, channel_kind: h.channel_kind, versions: h.versions, ...slim(h.message) })) },
         page: { next_cursor: res.next_cursor, limit: a.limit },
       };
     },

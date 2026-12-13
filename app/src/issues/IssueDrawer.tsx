@@ -29,6 +29,7 @@ import { ISSUE_ACCEPT, stripImageRefs, useIssueImageDrop } from '../lib/issueAtt
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
 import { IssueDependencies } from '../v040/IssueDependencies';
 import { useRecordRecent } from '../v040/useRecent';
+import { MentionedChats } from '../chat/MentionedChats';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -329,6 +330,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
       </div>
 
       <IssueDependencies issueId={issue.id} editable={canEditFields} />
+      <MentionedChats target={{ kind: 'issue', id: issue.id }} frame="section" />
 
       {/* 댓글 / 이력 탭 */}
       <div className="b-issue-section">

@@ -9,6 +9,7 @@ import { revokeSession, epoch } from '../auth/sessions';
 import * as ch from '../services/channels';
 import * as msg from '../services/messages';
 import { search } from '../services/search';
+import { refMessages } from '../services/refs';
 import { joinVoice } from '../services/voice';
 import { answerCall, declineCall, endCall, startCall } from '../services/calls';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
@@ -395,6 +396,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
   },
 
   search: { policy: 'self', kind: 'read', run: (c) => search(c.ctx, c.actor, Q(c)) },
+  refMessages: { policy: 'self', kind: 'read', run: (c) => refMessages(c.ctx, c.actor, Q(c)) },
 
   fileUpload: { policy: 'file.upload', kind: 'special' },
   fileMeta: { policy: 'file.reader', kind: 'read', run: (c) => ({ file: fileView(fileFor(c.ctx.db, c.actor, P(c, 'file_id'))) }) },

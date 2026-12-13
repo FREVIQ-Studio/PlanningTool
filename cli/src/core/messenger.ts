@@ -13,7 +13,7 @@ import { z } from 'zod';
 import {
   AdminStatsResponse, AuthReverifyResponse, AuthTicketResponse, buildPath, ChannelInviteResponse, ChannelListResponse,
   ChannelMembersResponse, ChannelResponse, ErrorBody, FileMetaResponse, FileResponse, HEADERS, InboxResponse, MarkReadResponse,
-  MessageDeleteResponse, MessageGetResponse, MessageListResponse, MessageResponse, MessengerEndpoint, MetaResponse, ReactionResponse,
+  MessageDeleteResponse, MessageGetResponse, MessageListResponse, MessageResponse, MessengerEndpoint, MetaResponse, ReactionResponse, RefMessagesResponse,
   RepliesResponse, ROUTES, SearchResponse, TicketFunctionResponse, UnreadResponse, UserListResponse, computeInputHash,
   type RouteName, type User,
 } from '../../../messenger/protocol/src/node';
@@ -38,7 +38,7 @@ const RESP = {
   channelLeave: z.object({ channel_id: z.number(), duplicate: z.boolean() }), channelMembers: ChannelMembersResponse,
   channelInvite: ChannelInviteResponse, messageList: MessageListResponse, messageSend: MessageResponse, messageEdit: MessageResponse,
   messageGet: MessageGetResponse, messageDelete: MessageDeleteResponse, replies: RepliesResponse, reactionAdd: ReactionResponse,
-  reactionRemove: ReactionResponse, unread: UnreadResponse, inbox: InboxResponse, search: SearchResponse, markRead: MarkReadResponse,
+  reactionRemove: ReactionResponse, unread: UnreadResponse, inbox: InboxResponse, search: SearchResponse, refMessages: RefMessagesResponse, markRead: MarkReadResponse,
   fileMeta: FileMetaResponse, adminStats: AdminStatsResponse,
 } satisfies Partial<Record<RouteName, z.ZodType>>;
 type Typed = keyof typeof RESP;

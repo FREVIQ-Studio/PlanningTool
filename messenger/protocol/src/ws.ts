@@ -22,7 +22,10 @@ export const HelloFrame = z.object({
   v: z.number().int(),
   token: z.string().min(1).max(256),
   resume: ResumeCursor.nullable().optional(),
-  client: z.object({ kind: ClientKind, version: z.string().max(32), agent: z.string().max(64).nullable().optional() }),
+  client: z.object({ kind: ClientKind, version: z.string().max(32), agent: z.string().max(64).nullable().optional(),
+    /** 앱이 아는 기능(CLIENT_FEATURES 값). 없으면 옛 앱 */
+    features: z.array(z.string().max(64)).max(32).optional(),
+  }),
 });
 export const PongFrame = z.object({ t: z.literal('pong') });
 /** 입력 중 신호(2단계 화면). 서버는 채널 구성원에게 typing으로 전한다 */

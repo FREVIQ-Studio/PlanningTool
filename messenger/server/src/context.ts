@@ -65,4 +65,6 @@ export interface Actor {
   session: SessionRow;
   /** 사람 admin이고 마지막 재확인 30분 안(설계 5.4) */
   adminWindow: boolean;
+  /** 이 요청을 보낸 앱이 안다고 알린 기능(CLIENT_FEATURES). 알리지 않았으면 빈 집합 */
+  clientFeatures: ReadonlySet<string>;
 }

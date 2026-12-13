@@ -169,7 +169,7 @@ fn hello(cfg: &Config, cursor: &Option<(String, u64)>) -> String {
         "v": PROTOCOL_VERSION,
         "token": cfg.token,
         "resume": resume,
-        "client": {"kind": "app", "version": cfg.client_version, "agent": null},
+        "client": {"kind": "app", "version": cfg.client_version, "agent": null, "features": super::http::CLIENT_FEATURES},
     })
     .to_string()
 }
@@ -388,7 +388,7 @@ mod tests {
         let t = Arc::new(Transport::new(&ep, "0.6.0").unwrap());
         let cfg = Config::new(t.clone(), "fm_sess_abc".into(), "0.6.0".into());
         let h: Value = serde_json::from_str(&hello(&cfg, &Some(("ep1".into(), 18234)))).unwrap();
-        assert_eq!(h, json!({"t": "hello", "v": 1, "token": "fm_sess_abc", "resume": {"epoch": "ep1", "last_event_id": 18234}, "client": {"kind": "app", "version": "0.6.0", "agent": null}}));
+        assert_eq!(h, json!({"t": "hello", "v": 1, "token": "fm_sess_abc", "resume": {"epoch": "ep1", "last_event_id": 18234}, "client": {"kind": "app", "version": "0.6.0", "agent": null, "features": ["voice_chat"]}}));
         let h: Value = serde_json::from_str(&hello(&cfg, &None)).unwrap();
         assert_eq!(h["resume"], Value::Null);
         assert_eq!(t.ws_targets(), vec![(0, "127.0.0.1:8443".to_string(), "wss://127.0.0.1:8443/v1/ws".to_string())]);

@@ -12,7 +12,7 @@ import { useChatController, useChatData, useMessengerEnabled } from './ChatProvi
 import { ChannelPanel } from './ChannelPanel';
 import { Conversation, ThreadPanel } from './Conversation';
 import { ForumView } from './ForumView';
-import { VoiceRoom } from './VoiceRoom';
+import { VoiceChannel } from './VoiceChat';
 import { ChatText } from './ChatText';
 import { authorName } from './MessageRow';
 import type { ChatController } from './controller';
@@ -123,7 +123,8 @@ export function ChatPage({ mode }: { mode: Mode }) {
     center = channel.mode === 'forum'
       ? <ForumView key={channel.id} ctl={ctl} data={data} channel={channel} threadId={threadId} onOpenThread={openThread} readOnly={readOnly} />
       : channel.mode === 'voice'
-        ? <VoiceRoom key={channel.id} ctl={ctl} data={data} channel={channel} />
+        ? <VoiceChannel key={channel.id} ctl={ctl} data={data} channel={channel} uid={uid} focusId={focusId} threadId={threadId}
+          onOpenThread={openThread} onCloseThread={closeThread} readOnly={readOnly} />
         : <Conversation key={channel.id} ctl={ctl} data={data} channel={channel} focusId={focusId} threadId={threadId}
           onOpenThread={openThread} readOnly={readOnly} />;
   }

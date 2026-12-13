@@ -238,5 +238,6 @@ export function actorOf(u: UserRow, s: SessionRow, now: number): Actor {
     caps: new Set(isAi ? (JSON.parse(u.chat_caps) as string[]) : []),
     session: s,
     adminWindow: !isAi && u.role === 'admin' && now - s.reverified_at <= ADMIN_WINDOW_MS,
+    clientFeatures: new Set(),
   };
 }

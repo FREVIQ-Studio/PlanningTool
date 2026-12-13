@@ -2,7 +2,7 @@
 // - 목록은 가상 스크롤. 위로 올리면 과거를 더 읽고, ?m=<메시지>면 그 자리로 이동한다.
 // - 맨 아래를 보고 있고 창이 앞에 있으면 읽음 처리한다(설계 6.3). 처음 열 때 안 읽은 위치에 "새 메시지" 줄을 보인다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, BellOff, Bell, Hash, Lock, LogOut, Star, Users, X } from 'lucide-react';
+import { Archive, BellOff, Bell, Hash, Lock, LogOut, MessageSquareText, Star, Users, X } from 'lucide-react';
 import { useAsk, useToast } from '../components/ui';
 import { IconButton } from '../components/ui/index';
 import type { Mentionable } from '../v3/Mention';
@@ -53,7 +53,7 @@ function PendingRow({ p, ctl }: { p: Pending; ctl: ChatController }) {
 
 type Row = { kind: 'msg'; m: Message; prev?: Message } | { kind: 'pending'; p: Pending } | { kind: 'top'; more: boolean };
 
-export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThread, readOnly }: {
+export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThread, readOnly, onClosePanel }: {
   ctl: ChatController;
   data: ChatData;
   channel: ChannelView;
@@ -61,6 +61,8 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
   threadId: number | null;
   onOpenThread: (m: Message) => void;
   readOnly: boolean;
+  /** 음성 채널 옆 패널로 그릴 때: 머리를 줄이고 닫기 단추를 둔다 */
+  onClosePanel?: () => void;
 }) {
   const toast = useToast();
   const ask = useAsk();
@@ -131,7 +133,14 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
   const disabled = archived ? '보관된 채널입니다. 읽기만 할 수 있습니다.' : readOnly ? '앱 버전이 낮아 읽기만 할 수 있습니다. 앱을 업데이트하세요.' : null;
 
   return <section className="chat-conv" aria-label={`${title} 대화`}>
-    <header className="chat-conv-head">
+    {onClosePanel ? <header className="chat-conv-head">
+      <h2><MessageSquareText size={16} /><span>채팅</span></h2>
+      <div className="chat-conv-tools">
+        {channel.me && <IconButton label={channel.me.muted ? '알림 켜기' : '음소거'} aria-pressed={channel.me.muted} onClick={() => void toggle('muted')}>
+          {channel.me.muted ? <BellOff size={16} /> : <Bell size={16} />}</IconButton>}
+        <IconButton label="채팅 닫기" onClick={onClosePanel}><X size={16} /></IconButton>
+      </div>
+    </header> : <header className="chat-conv-head">
       <h2>{isDm ? <Users size={16} /> : channel.kind === 'private' ? <Lock size={16} /> : <Hash size={16} />}<span>{title}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
@@ -144,7 +153,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
           {channel.me.muted ? <BellOff size={16} /> : <Bell size={16} />}</IconButton>}
         {!isDm && !channel.is_default && <IconButton label="채널 나가기" onClick={() => void leave()}><LogOut size={16} /></IconButton>}
       </div>
-    </header>
+    </header>}
     <CallBanner ctl={ctl} channel={channel} users={data.users} />
     <CallScreens ctl={ctl} channel={channel} users={data.users} />
     {!list ? <div className="chat-loading">불러오는 중…</div>

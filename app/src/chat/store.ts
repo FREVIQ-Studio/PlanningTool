@@ -46,11 +46,13 @@ export interface ChatData {
   staleUnread: number[];
   /** 내가 정한 채널·DM 목록 순서(0.7.1, 서버에 사용자마다 둔다). 없는 채널은 기본 순서로 뒤에 */
   channelOrder: number[];
+  /** 서버가 /v1/meta로 알린 기능(SERVER_FEATURES). 옛 서버면 비어 있다 */
+  features: string[];
 }
 
 export const emptyData = (): ChatData => ({
   status: { state: 'idle' }, synced: false, epoch: null, me: null, users: {}, channels: {}, messages: {}, threads: {},
-  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [], channelOrder: [],
+  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [], channelOrder: [], features: [],
 });
 
 export interface SyncData {
@@ -66,6 +68,9 @@ export interface SyncData {
   /** 내 채널 순서(서버 0.3.0부터) */
   channel_order?: number[];
 }
+
+/** 서버가 이 기능을 지원하는가. 모르면(옛 서버·아직 묻지 않음) 화면에서 숨긴다 */
+export const hasFeature = (d: ChatData, name: string): boolean => d.features.includes(name);
 
 /** 참여 전 초대된 채널인가(목록에 흐리게, 알림·안 읽은 수 없음) */
 export const isInvited = (c: ChannelView): boolean => !c.me && !!c.invite;

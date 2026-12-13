@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatController } from './controller';
 import { chat, errorReason, errorText } from './transport';
-import { effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
+import { effectiveStreamVolume, effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
 import { playVoiceSound, type VoiceSound } from '../voice/sounds';
 import { startPtt } from '../voice/ptt';
 import { MicPipeline } from '../voice/micPipeline';
@@ -61,7 +61,7 @@ export interface RoomLike {
   setMicEnabled(on: boolean): Promise<void>;
   /** 받은 소리 끄기(헤드셋 끄기) */
   setOutputMuted(muted: boolean): void;
-  /** 사람별 음량(0~4)을 정하는 함수(목소리, 방송 소리). 바뀌면 다시 부른다 */
+  /** 사람별 음량(0~4)을 정하는 함수(목소리, 공유 소리). 바뀌면 다시 부른다 */
   setVolumes?(voice: (identity: string) => number, stream: (identity: string) => number): void;
   setOutputDevice?(deviceId: string): Promise<void>;
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
@@ -149,8 +149,8 @@ export class VoiceClient {
   /** 사람 한 명의 실제 음량(설정·사람별 값·헤드셋 끄기) */
   volumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getUserVolume(identity), this.state.deafened);
 
-  /** 그 사람 방송 소리의 실제 음량 */
-  streamVolumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getStreamVolume(identity), this.state.deafened);
+  /** 그 사람 공유 소리의 실제 음량 */
+  streamVolumeOf = (identity: string): number => effectiveStreamVolume(getVoicePrefs(), getUserVolume(identity), getStreamVolume(identity), this.state.deafened);
 
   /** 설정(음량·장치·말하기 방식)이 바뀌면 방에 반영한다 */
   private applyPrefs(): void {

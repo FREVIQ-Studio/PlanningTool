@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VoiceSettingsPanel } from './VoiceSettingsPanel';
 import { UserVolumeMenu } from './UserVolumeMenu';
-import { getUserVolume, getVoicePrefs, resetVoicePrefsCache } from './prefs';
+import { getStreamVolume, getUserVolume, getVoicePrefs, resetVoicePrefsCache, setStreamVolume } from './prefs';
 
 beforeEach(() => { localStorage.clear(); resetVoicePrefsCache(); });
 afterEach(() => cleanup());
@@ -38,12 +38,50 @@ describe('per-user volume menu', () => {
   it('sets volume 0~200% and mute for one person, only on this PC', () => {
     let closed = 0;
     render(<UserVolumeMenu userId="u2" name="민지" x={10} y={10} onClose={() => closed++} />);
-    fireEvent.change(screen.getByLabelText('민지 음량'), { target: { value: '180' } });
+    fireEvent.change(screen.getByLabelText('민지 목소리 음량'), { target: { value: '180' } });
     fireEvent.click(screen.getByLabelText(/음소거/));
     expect(getUserVolume('u2')).toEqual({ volume: 180, muted: true });
     fireEvent.click(screen.getByText('되돌리기'));
     expect(getUserVolume('u2')).toEqual({ volume: 100, muted: false });
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(closed).toBe(1);
+  });
+
+  it('turns the voice off and back on without losing the volume', () => {
+    render(<UserVolumeMenu userId="u2" name="민지" x={10} y={10} onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('민지 목소리 음량'), { target: { value: '140' } });
+    fireEvent.click(screen.getByRole('button', { name: '목소리 끄기' }));
+    expect(getUserVolume('u2')).toEqual({ volume: 0, muted: false });
+    fireEvent.click(screen.getByRole('button', { name: '목소리 켜기' }));
+    expect(getUserVolume('u2').volume).toBe(140);
+  });
+
+  it('shows the stream sound only while that person shares with sound, and mute-for-me covers both', () => {
+    const props = { userId: 'u2', name: '민지', x: 10, y: 10, onClose: () => {} };
+    const r = render(<UserVolumeMenu {...props} />);
+    expect(screen.queryByLabelText('민지 공유 소리 음량')).toBeNull();
+    r.rerender(<UserVolumeMenu {...props} stream />);
+    const slider = screen.getByLabelText<HTMLInputElement>('민지 공유 소리 음량');
+    fireEvent.change(slider, { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: '공유 소리 끄기' }));
+    expect(getStreamVolume('u2')).toEqual({ volume: 30, muted: true });
+    expect(getUserVolume('u2')).toEqual({ volume: 100, muted: false });
+    fireEvent.click(screen.getByRole('button', { name: '공유 소리 켜기' }));
+    expect(getStreamVolume('u2')).toEqual({ volume: 30, muted: false });
+    fireEvent.click(screen.getByLabelText(/나에게만 음소거/));
+    expect(slider.disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>('민지 목소리 음량').disabled).toBe(true);
+    // 풀면 따로 정한 값이 그대로다
+    fireEvent.click(screen.getByLabelText(/나에게만 음소거/));
+    expect(slider).toMatchObject({ disabled: false, value: '30' });
+  });
+
+  it('resets voice and stream volumes together from settings', () => {
+    setStreamVolume('u9', { volume: 20 });
+    render(<VoiceSettingsPanel />);
+    expect(screen.getByText(/1명 저장됨/)).toBeTruthy();
+    fireEvent.click(screen.getByText('모두 되돌리기'));
+    expect(getStreamVolume('u9').volume).toBe(100);
+    expect(localStorage.getItem('folio.voice.streams')).toBeNull();
   });
 });

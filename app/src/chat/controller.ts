@@ -124,7 +124,7 @@ export class ChatController {
 
   onStatus(s: ConnStatus): void {
     this.store.update((d) => ({ ...d, status: s }));
-    if (s.state === 'live') { this.flushRetries(); this.authFailNoted = false; }
+    if (s.state === 'live') { this.flushRetries(); this.authFailNoted = false; void this.loadFeatures(); }
     // 4001(재확인 기한 지남): 재확인되면 같은 연결 흐름을 깨워 커서부터 이어 받는다(놓친 알림도 온다).
     // 새로 로그인했으면 토큰이 바뀌었으니 새로 연결한다. 실패하면 Rust가 60초 뒤 다시 알려 다시 시도한다(0.6.3)
     if (s.state === 'auth_required' && !this.stopped && !this.authing) {
@@ -135,6 +135,16 @@ export class ChatController {
           this.authFailNoted = true;
           this.deps.notify?.(`메신저 재로그인 실패(잠시 뒤 다시 시도합니다): ${errorText(e)}`, 'err');
         });
+    }
+  }
+
+  /** 붙을 때마다 묻는다: 앱이 켜진 채로 서버가 업데이트되면 새 기능이 바로 보인다 */
+  private async loadFeatures(retry = true): Promise<void> {
+    try {
+      const features = (await this.t.request('meta')).features ?? [];
+      this.store.update((d) => (d.features.join() === features.join() ? d : { ...d, features }));
+    } catch {
+      if (retry) setTimeout(() => { if (!this.stopped) void this.loadFeatures(false); }, 5_000);
     }
   }
 

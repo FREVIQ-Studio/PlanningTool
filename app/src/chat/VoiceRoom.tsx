@@ -1,6 +1,6 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
 // 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·팝아웃 한다.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
 import { Button, Dialog, IconButton } from '../components/ui/index';
 import type { ChannelView } from './protocol';
@@ -54,7 +54,8 @@ function PttHint({ v }: { v: VoiceState }) {
   return <span className={`chat-voice-ptt${v.pttHeld ? ' on' : ''}`}>{p.pttKey ? (v.pttHeld ? '말하는 중' : `${comboLabel(p.pttKey)} 키를 누르고 말하세요`) : '설정에서 푸시투톡 키를 정하세요'}</span>;
 }
 
-export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
+/** tools: 머리 오른쪽에 둘 단추(채팅 열기) */
+export function VoiceRoom({ ctl, data, channel, tools }: { ctl: ChatController; data: ChatData; channel: ChannelView; tools?: ReactNode }) {
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
   const [onMenu, menu] = useUserVolumeMenu();
@@ -70,6 +71,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
   return <section className="chat-conv chat-voice" aria-label={`${name} 음성 채널`}>
     <header className="chat-conv-head"><h2><Volume2 size={16} /><span>{name}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
+      {tools && <div className="chat-conv-tools">{tools}</div>}
     </header>
     <div className={`chat-voice-body${screens.length ? ' has-screens' : ''}`}>
       <ScreenShareView screens={screens} nameOf={nameOf} />

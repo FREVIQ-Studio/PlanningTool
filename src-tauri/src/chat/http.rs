@@ -20,6 +20,9 @@ pub const HDR_REQUEST_ID: &str = "x-pt-request-id";
 pub const HDR_INPUT_HASH: &str = "x-pt-input-hash";
 pub const HDR_FILE_NAME: &str = "x-pt-file-name";
 pub const HDR_FILE_SHA256: &str = "x-pt-file-sha256";
+pub const HDR_CLIENT_FEATURES: &str = "x-folio-client-features";
+/// 이 앱이 안다고 서버에 알리는 기능(protocol CLIENT_FEATURES). 옛 서버는 무시한다
+pub const CLIENT_FEATURES: &[&str] = &["voice_chat"];
 
 /// 경로 인자 가운데 숫자인 것(서버는 숫자로 읽어 해시한다)
 const NUMERIC_PARAMS: &[&str] = &["channel_id", "message_id"];
@@ -361,7 +364,7 @@ impl Transport {
             Method::Put => reqwest::Method::PUT,
             Method::Delete => reqwest::Method::DELETE,
         };
-        let mut rb = base.client.request(m, url).timeout(timeout);
+        let mut rb = base.client.request(m, url).timeout(timeout).header(HDR_CLIENT_FEATURES, CLIENT_FEATURES.join(","));
         if let Some(h) = &base.host {
             rb = rb.header("host", h);
         }

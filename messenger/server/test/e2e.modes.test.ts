@@ -61,11 +61,4 @@ describe('channel modes', () => {
     expect(r.status).toBe(422);
     expect(r.body.details.reason).toBe('title_not_allowed');
   });
-
-  it('voice channels take no messages', async () => {
-    const v = await create('음성-방', 'voice');
-    const r = await s.call('messageSend', { token: tok.editor, params: { channel_id: v.id }, body: { body: '안녕' } });
-    expect(r.status).toBe(422);
-    expect(r.body.details.reason).toBe('channel_is_voice');
-  });
 });

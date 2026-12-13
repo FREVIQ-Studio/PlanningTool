@@ -150,7 +150,7 @@ function slim(m: Message) {
 
 function slimChannel(c: ChannelView) {
   return {
-    id: c.id, kind: c.kind, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default,
+    id: c.id, kind: c.kind, mode: c.mode, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default,
     member_count: c.member_count, last_seq: c.last_seq, dm_user_ids: c.dm_user_ids.length ? c.dm_user_ids : undefined,
     joined: c.me !== null, unread_count: c.me?.unread_count, mention_count: c.me?.mention_count, last_read_seq: c.me?.last_read_seq,
   };

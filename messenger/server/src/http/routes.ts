@@ -2,7 +2,7 @@
 // 모든 경로는 정책(policy)을 선언한다. 정책이 없는 경로가 있으면 서버가 시작하지 않는다(설계 11.2-2).
 // 정책은 이 경로가 어떤 판정을 거치는지 적은 것이고, 실제 판정은 authz.ts와 *For 접근 함수가 한다.
 import { readFileSync, statSync } from 'node:fs';
-import { LIMITS, PROTOCOL_VERSION, ROUTES, type RouteName } from '@folio/messenger-protocol';
+import { LIMITS, PROTOCOL_VERSION, ROUTES, SERVER_FEATURES, type RouteName } from '@folio/messenger-protocol';
 import type { Actor, AppContext } from '../context';
 import { fileFor } from '../authz';
 import { revokeSession, epoch } from '../auth/sessions';
@@ -10,6 +10,7 @@ import * as ch from '../services/channels';
 import * as msg from '../services/messages';
 import { search } from '../services/search';
 import { joinVoice } from '../services/voice';
+import { actorSeesVoiceChat, channelForClient } from '../services/voiceChat';
 import { answerCall, declineCall, endCall, startCall } from '../services/calls';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
@@ -63,7 +64,7 @@ const P = <T>(c: Call, k: string) => c.params[k] as T;
 const B = <T>(c: Call) => c.body as T;
 const Q = <T>(c: Call) => c.query as T;
 
-const channelRes = (c: Call, id: number) => ({ channel: ch.channelViewById(c.ctx, c.actor, id) });
+const channelRes = (c: Call, id: number) => ({ channel: channelForClient(c.actor, ch.channelViewById(c.ctx, c.actor, id)) });
 
 export function lastBackupAt(ctx: AppContext): string | null {
   try {
@@ -100,6 +101,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
       epoch: epoch(c.ctx),
       aud: c.ctx.config.aud,
       limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax },
+      features: Object.values(SERVER_FEATURES),
     }),
   },
   // 인증 경로는 http/server.ts가 직접 처리한다(세션 없이 들어오거나 기한 밖에서도 통과)
@@ -147,7 +149,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           sync_event_id: syncEventId,
           me,
           users,
-          channels: ch.listChannels(c.ctx, c.actor, { scope: 'joined', include_dm: true, include_archived: true }),
+          channels: ch.listChannels(c.ctx, c.actor, { scope: 'joined', include_dm: true, include_archived: true }).map((x) => channelForClient(c.actor, x)),
           prefs: prefsOf(db, c.actor.id),
           server_time: iso(c.ctx.clock.now()),
           online_user_ids: c.ctx.sink.onlineUserIds(),
@@ -158,7 +160,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
   },
   userList: { policy: 'self', kind: 'read', run: (c) => ({ users: c.ctx.db.all<UserRow>('select * from users order by display_name, id').map(userView) }) },
 
-  channelList: { policy: 'channel.visible', kind: 'read', run: (c) => ({ channels: ch.listChannels(c.ctx, c.actor, Q(c)) }) },
+  channelList: { policy: 'channel.visible', kind: 'read', run: (c) => ({ channels: ch.listChannels(c.ctx, c.actor, Q(c)).map((x) => channelForClient(c.actor, x)) }) },
   channelCreate: {
     policy: 'channel.create',
     kind: 'write',
@@ -357,7 +359,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
   },
 
-  unread: { policy: 'self', kind: 'read', run: (c) => ({ channels: ch.unreadList(c.ctx, c.actor, Q(c)) }) },
+  unread: { policy: 'self', kind: 'read', run: (c) => ({ channels: ch.unreadList(c.ctx, c.actor, { ...Q<{ channel_ids?: number[]; include_dm: boolean }>(c), hide_voice: !actorSeesVoiceChat(c.actor) }) }) },
   inbox: { policy: 'self', kind: 'read', run: (c) => msg.inbox(c.ctx, c.actor, Q(c)) },
   threadList: { policy: 'self', kind: 'read', run: (c) => msg.threadList(c.ctx, c.actor, Q(c)) },
   threadRead: {

@@ -168,9 +168,8 @@ export interface SendInput {
   title?: string | null;
 }
 
-/** 채널 종류 규칙 (selfhost-voice-design 5.2): 음성 채널엔 쓸 수 없고, 포스트형 새 글은 제목이 필수, 그 밖에는 제목을 받지 않는다 */
+/** 채널 종류 규칙 (selfhost-voice-design 5.2): 포스트형 새 글은 제목이 필수, 채팅형·음성 채널은 제목을 받지 않는다 */
 function checkModeRules(channel: { mode: 'chat' | 'forum' | 'voice' }, isRoot: boolean, title: string | null): string | null {
-  if (channel.mode === 'voice') throw E.invalid('channel_is_voice', '음성 채널에는 메시지를 쓸 수 없습니다.');
   const t = title?.normalize('NFC').trim() || null;
   if (channel.mode === 'forum' && isRoot) {
     if (!t) throw E.invalid('post_title_required', '포스트형 채널의 글에는 제목이 필요합니다.');

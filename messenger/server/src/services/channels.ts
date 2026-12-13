@@ -316,7 +316,7 @@ export function markRead(ctx: AppContext, actor: Actor, id: number, upto: number
   return { channel_id: id, last_read_seq: next, unread_count: unread, mention_count: mentions };
 }
 
-export function unreadList(ctx: AppContext, actor: Actor, q: { channel_ids?: number[]; include_dm: boolean }) {
+export function unreadList(ctx: AppContext, actor: Actor, q: { channel_ids?: number[]; include_dm: boolean; hide_voice?: boolean }) {
   const { db } = ctx;
   const rows = db.all<ChannelRow & { last_read_seq: number }>(
     `select c.*, m.last_read_seq from channels c join channel_members m on m.channel_id = c.id and m.user_id = ?
@@ -326,7 +326,7 @@ export function unreadList(ctx: AppContext, actor: Actor, q: { channel_ids?: num
     actor.id, ...(q.channel_ids ?? []),
   );
   return rows.map((c) => {
-    const { unread, mentions } = unreadCounts(db, c, actor.id, c.last_read_seq);
+    const { unread, mentions } = q.hide_voice && c.mode === 'voice' ? { unread: 0, mentions: 0 } : unreadCounts(db, c, actor.id, c.last_read_seq);
     return { channel_id: c.id, last_seq: c.last_seq, last_read_seq: c.last_read_seq, unread_count: unread, mention_count: mentions };
   });
 }

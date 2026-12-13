@@ -13,7 +13,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
 import {
-  DirectoryClaims, ERROR_CODES, HEADERS, LIMITS, ROUTES, SIGN_CONTEXT, TicketClaims, computeInputHash, fileIdFromRequestId, signInput,
+  DirectoryClaims, ERROR_CODES, HEADERS, LIMITS, ROUTES, SERVER_FEATURES, SIGN_CONTEXT, TicketClaims, computeInputHash, fileIdFromRequestId, signInput,
   type ErrorCode, type FileMeta, type Message, type RouteDef, type SignedBlob, type User,
 } from '../../../messenger/protocol/src/node';
 
@@ -166,7 +166,7 @@ export async function startMockMessenger(o: MockOptions) {
   // ── 처리기 ──
   type Ctx = { uid: string; user: DirUser; sess: Sess; params: Json; query: Json; body: Json; raw: Buffer; headers: IncomingMessage['headers']; requestId: string | null };
   const H: Record<string, (c: Ctx) => Json | { binary: Buffer; type: string; name: string }> = {
-    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax } }),
+    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax }, features: Object.values(SERVER_FEATURES) }),
     'users.list': () => ({ users: [...st.users.values()].map(userView) }),
     'channels.list': ({ uid, query }) => ({
       channels: [...st.channels.values()].filter((c) => (query.scope === 'all' ? canSee(c, uid) : c.members.has(uid)))

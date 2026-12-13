@@ -1,0 +1,14 @@
+/* 음성 채널 옆 채팅: 왼쪽 음성 화면, 오른쪽 대화. 좁으면 아래로 내린다 */
+.chat-voice-split { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.chat-voice-split > .chat-voice { min-width: 0; }
+.chat-voice-split .chat-conv-head h2 { margin: 0; font-size: 16px; display: inline-flex; align-items: center; gap: 6px; }
+.chat-voice-chat { display: flex; flex-direction: column; flex: none; width: clamp(300px, 36%, 420px); min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
+.chat-voice-chat > .chat-thread { flex: 1; border-left: 0; }
+.chat-voice-chat-toggle { position: relative; display: inline-flex; }
+.chat-voice-chat-toggle .chat-ch-badge { position: absolute; top: -5px; right: -7px; pointer-events: none; }
+.chat-voice-chat-dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+@media (max-width: 860px) {
+  .chat-voice-split { flex-direction: column; }
+  .chat-voice-split > .chat-voice:not(:last-child) { flex: 0 1 45%; overflow-y: auto; }
+  .chat-voice-chat { flex: 1; width: auto; border-left: 0; border-top: 1px solid var(--line); }
+}

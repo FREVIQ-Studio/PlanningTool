@@ -21,6 +21,7 @@ import { compareVersion, safeEqual } from '../util/misc';
 import { HANDLERS, assertPolicies, type Call, type WriteHandler } from './routes';
 import type { Hub } from '../realtime/hub';
 import { handleVoiceWebhook, VOICE_WEBHOOK_PATH } from '../services/voice';
+import { parseFeatures } from '../services/voiceChat';
 
 interface Compiled {
   name: RouteName;
@@ -319,6 +320,7 @@ export function createHttpServer(ctx: AppContext, hub: Hub): HttpServer {
 
       const allowPast = c.name === 'authReverify' || c.name === 'authLogout';
       actor = authenticate(ctx, bearer(req), { allowPastDeadline: allowPast });
+      actor.clientFeatures = parseFeatures(req.headers[HEADERS.clientFeatures]);
       authorizeRoute(actor, route);
 
       if (c.name === 'authReverify') {

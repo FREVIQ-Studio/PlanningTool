@@ -14,6 +14,7 @@ import { authenticate, epoch, reverifyDeadline } from '../auth/sessions';
 import { ApiError } from '../util/errors';
 import { canReceive, frameOf, type EventRow } from '../services/events';
 import { voiceRooms } from '../services/voice';
+import { isVoiceChatEvent, parseFeatures, seesVoiceChat } from '../services/voiceChat';
 import { liveCalls } from '../services/calls';
 import { acceptKey, WsConn } from './wsframe';
 
@@ -39,6 +40,8 @@ interface Conn {
   sessionId: string | null;
   kind: 'app' | 'cli' | 'mcp' | null;
   isAi: boolean;
+  /** 앱이 hello로 알린 기능 */
+  features: ReadonlySet<string>;
   pending: EventRow[];
   missedPongs: number;
   helloTimer: NodeJS.Timeout | null;
@@ -95,6 +98,7 @@ export class Hub implements EventSink {
       sessionId: null,
       kind: null,
       isAi: false,
+      features: new Set(),
       pending: [],
       missedPongs: 0,
       helloTimer: null,
@@ -180,6 +184,7 @@ export class Hub implements EventSink {
     conn.sessionId = actor.session.id;
     conn.kind = h.client.kind;
     conn.isAi = actor.isAi;
+    conn.features = parseFeatures(h.client.features);
     const ep = epoch(this.ctx);
     const reason = this.resyncReason(h.resume ?? null, ep);
     const ready = (resumed: boolean, r: ResyncReason | null) =>
@@ -198,13 +203,19 @@ export class Hub implements EventSink {
     const hi = this.maxEventId();
     const cache = new Map<number, Set<string>>();
     const rows = this.ctx.db.all<EventRow>('select * from events where id > ? and id <= ? order by id', from, hi);
-    for (const e of rows) if (canReceive(this.ctx, e, actor.id, cache)) this.send(conn, frameOf(e));
-    for (const e of conn.pending) if (e.id > hi && canReceive(this.ctx, e, actor.id)) this.send(conn, frameOf(e));
+    for (const e of rows) if (this.receives(conn, e, cache)) this.send(conn, frameOf(e));
+    for (const e of conn.pending) if (e.id > hi && this.receives(conn, e)) this.send(conn, frameOf(e));
     conn.pending = [];
     if (conn.state === 'replaying') conn.state = 'live';
     this.sendPresenceSnapshot(conn);
     this.sendVoiceSnapshot(conn);
     this.sendCallSnapshot(conn);
+  }
+
+  /** 권한(canReceive)과, 옛 앱에 보내지 않을 음성 채널 글인지를 함께 본다 */
+  private receives(c: Conn, e: EventRow, cache?: Map<number, Set<string>>): boolean {
+    if (!c.userId || !canReceive(this.ctx, e, c.userId, cache)) return false;
+    return seesVoiceChat(c) || !isVoiceChatEvent(this.ctx.db, e);
   }
 
   private maxEventId(): number {
@@ -235,7 +246,7 @@ export class Hub implements EventSink {
       const frame = frameOf(e);
       for (const c of this.conns) {
         if (!c.userId || (c.state !== 'live' && c.state !== 'replaying')) continue;
-        if (!canReceive(this.ctx, e, c.userId, cache)) continue;
+        if (!this.receives(c, e, cache)) continue;
         if (c.state === 'replaying') c.pending.push(e);
         else this.send(c, frame);
       }

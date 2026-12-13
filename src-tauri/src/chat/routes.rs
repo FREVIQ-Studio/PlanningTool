@@ -138,6 +138,9 @@ mod tests {
         assert_eq!(snap["headers"]["inputHash"], crate::chat::http::HDR_INPUT_HASH);
         assert_eq!(snap["headers"]["fileName"], crate::chat::http::HDR_FILE_NAME);
         assert_eq!(snap["headers"]["fileSha256"], crate::chat::http::HDR_FILE_SHA256);
+        assert_eq!(snap["headers"]["clientFeatures"], crate::chat::http::HDR_CLIENT_FEATURES);
+        let known: Vec<&str> = snap["client_features"].as_object().unwrap().values().filter_map(|v| v.as_str()).collect();
+        assert_eq!(known, crate::chat::http::CLIENT_FEATURES);
         assert_eq!(snap["ws_close"]["SESSION_EXPIRED"], crate::chat::ws::CLOSE_SESSION_EXPIRED);
         assert_eq!(snap["ws_close"]["FORBIDDEN"], crate::chat::ws::CLOSE_FORBIDDEN);
         assert_eq!(snap["ws_close"]["PROTOCOL_TOO_OLD"], crate::chat::ws::CLOSE_PROTOCOL_TOO_OLD);

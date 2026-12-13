@@ -56,6 +56,8 @@ export const MetaResponse = z.object({
     file_bytes_max: z.number().int(),
     image_side_max: z.number().int(),
   }),
+  /** 서버가 지원하는 기능(SERVER_FEATURES 값). 옛 서버 응답에는 없다 */
+  features: z.array(z.string()).default([]),
 });
 
 // ── 인증 (설계 5.3, 5.4) ──────────────────────────

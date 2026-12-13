@@ -12,3 +12,5 @@
 .chat-share-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; }
 .chat-share-list button.sel { background: var(--accent-weak); }
 .chat-share-list button .small { margin-left: auto; }
+.chat-palette-title { display: flex; align-items: center; gap: 6px; }
+.chat-palette-title svg { flex: none; color: var(--muted); }

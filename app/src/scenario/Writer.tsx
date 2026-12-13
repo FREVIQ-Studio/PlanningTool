@@ -1,4 +1,4 @@
-import { useDraftReceiver } from '../ai-studio/core/conversations';
+import { useChatEditor } from '../ai-studio/core/documents';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
 import {
@@ -174,7 +174,7 @@ export default function Writer({ doc, head, uid, initial }: Props) {
   const [conflict, stale] = useState(false);
   const [status, notice] = useState('');
   const [local, backup] = useState('');
-  const { held, lease, retry } = useDocEditLease(doc.id, true);
+  const { held, lease, retry, verify } = useDocEditLease(doc.id, true);
   const confirmPublish = usePublishConfirm();
   const refresh = useRefresh();
   const navigate = useNavigate();
@@ -188,27 +188,26 @@ export default function Writer({ doc, head, uid, initial }: Props) {
   const pending = useRef<Evidence | null>({ scene: scene.id, text: '', offset: 0 });
   const composing = useRef(false);
   const [tick, force] = useState(0);
-  useDraftReceiver(doc.id, (target, text) => {
-    if (locked || composing.current || orig.base !== target.base || doc.deleted_at) return false;
-    const id = target.scene ?? scene.id;
-    if (!book.chapters.some((c) => c.scenes.some((s) => s.id === id))) return false;
-    const next = {
-      ...book,
-      chapters: book.chapters.map((c) => ({
-        ...c,
-        scenes: c.scenes.map((s) =>
-          s.id === id ? { ...s, body: [s.body, text].filter(Boolean).join('\n\n') } : s,
-        ),
-      })),
-    };
-    try {
-      validated(next);
-    } catch {
-      return false;
-    }
-    update(next);
-    jump(id);
-    return true;
+  useChatEditor({
+    id: doc.id, verify,
+    snapshot: () => locked || composing.current || doc.deleted_at ? null :
+      { id: doc.id, base: orig.base, title, content: validated(book) },
+    saved: (next, change, previous) => {
+      const updated = decodeBook(next.content);
+      if (!updated || !change.scene) return;
+      if (orig.base !== previous.base || title !== previous.title || validated(book) !== previous.content) {
+        stale(true);
+        notice('저장 중 편집한 글을 보존했습니다. 팀 초안과 비교하세요.');
+        return;
+      }
+      draft.current = null;
+      clearDraft();
+      setBook(updated);
+      saved({ base: next.base, title, book: updated });
+      jump(change.scene, { scene: change.scene, offset: change.offset, text: change.after });
+      notice('AI가 문장을 수정해 팀 초안에 저장했습니다.');
+      refresh(['document', 'revision']);
+    },
   });
   function jump(id: string, ref?: Evidence) {
     pending.current = ref || { scene: id, text: '', offset: 0 };

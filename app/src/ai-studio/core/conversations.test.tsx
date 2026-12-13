@@ -1,129 +1,162 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { it, vi, afterEach, expect } from 'vitest';
-import { Conversations, launch, useDraftReceiver } from './conversations';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { render, cleanup, waitFor } from '@testing-library/react';
+import { clearChats, newChat, send, share, stop, locationDoc, undo } from './chat';
+import { lookup, patch, useChatEditor } from './documents';
+import { validated, newBook, decodeBook } from '../../scenario/model';
 const { invoke, rpc, select } = vi.hoisted(() => ({ invoke: vi.fn(), rpc: vi.fn(), select: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {} }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: class {}, isTauri: () => true }));
+vi.mock('../../lib/project', () => ({ projectUrl: 'https://team.invalid' }));
 vi.mock('../../lib/api', () => ({ rpc, select }));
-const owner = { id: 'fixture', role: 'editor' as const };
-const target = { id: 1, base: 4, title: '첫 문서' };
-const append = vi.fn(() => true);
-function Editor({ id }: { id: number }) {
-  useDraftReceiver(id, append);
-  return null;
-}
-const ui = (id: number) => (
-  <MemoryRouter>
-    <Conversations />
-    <Editor id={id} />
-  </MemoryRouter>
-);
-function begin(readTeam = false) {
-  vi.useFakeTimers();
-  rpc.mockResolvedValue([{ ...owner, status: 'active' }]);
-  select.mockResolvedValue({ id: 1, head_rev_no: 4 });
-  invoke.mockImplementation((cmd) => (cmd === 'studio_generate' ? new Promise(() => {}) : Promise.resolve()));
-  const root = render(ui(1));
-  act(() => {
-    void launch(
-      { id: 'job', profile: owner.id, origin: '', prompt: '질문', provider: 'codex', readTeam },
-      owner,
-      target,
-      'Codex',
-      vi.fn(),
-      vi.fn(),
-    );
+let content = '등대는 파랗다.',
+  rev = 1,
+  role = 'editor',
+  held = true;
+const edit = JSON.stringify({ action: 'edit', id: 1, before: '파랗다', after: '노랗다' });
+const ask = () => send(newChat('id', 'claude'), '파랗다를 노랗다로 바꿔 줘', 1, false, true);
+beforeEach(() => {
+  content = '등대는 파랗다.';
+  rev = 1;
+  role = 'editor';
+  held = true;
+  share('id', 'claude', true);
+  locationDoc(1);
+  rpc.mockImplementation(async (name, args) => {
+    if (name === 'get_my_profile') return [{ id: 'id', status: 'active', role }];
+    if (name === 'acquire_edit_lease') return { acquired: held, token: 'fixture' };
+    if (name === 'renew_edit_lease') return { status: held ? 'ok' : 'lost' };
+    if (name === 'save_document') {
+      content = args.p_content;
+      return { rev_no: ++rev };
+    }
   });
-  const channel = invoke.mock.calls[0][1].events;
-  const send = (kind: string, text = '', request = 'request') =>
-    act(async () => {
-      channel.onmessage({ kind, text, request });
-      await vi.advanceTimersByTimeAsync(0);
-    });
-  return { root, send };
-}
+  select.mockImplementation(async () => ({
+    id: 1,
+    title: '등대',
+    kind: 'markdown',
+    head_rev_no: rev,
+    head_rev_id: rev,
+    rev_no: rev,
+    document_id: 1,
+    content,
+  }));
+  invoke.mockResolvedValue(edit);
+});
 afterEach(() => {
+  clearChats();
   cleanup();
-  vi.useRealTimers();
   vi.resetAllMocks();
-  append.mockReturnValue(true);
+  localStorage.clear();
 });
-it('keeps the official window through a slow login, multiple proposals and navigation', async () => {
-  const { root, send } = begin();
-  await act(() => vi.advanceTimersByTimeAsync(130000));
-  fireEvent.click(screen.getByText('다시 연결'));
-  expect(invoke).toHaveBeenCalledWith('studio_retry', { id: 'job' });
-  await send('ready');
-  await act(() => vi.advanceTimersByTimeAsync(300000));
-  expect(screen.queryByText('다시 연결')).toBeNull();
-  await send('propose', '한글 초안', 'a');
-  root.rerender(ui(2));
-  await send('propose', '두 번째', 'b');
-  expect(screen.getAllByText('버리기')).toHaveLength(2);
-  expect(invoke).not.toHaveBeenCalledWith('studio_cancel', expect.anything());
-  await act(async () => {
-    fireEvent.click(screen.getAllByText('초안에 넣기')[0]);
+it('saves a unique span, guards undo and supports consecutive edits', async () => {
+  const t = newChat('id', 'claude');
+  await send(t, '문장을 바꿔 줘', 1, false, true);
+  expect(content).toBe('등대는 노랗다.');
+  await undo(t, t.messages[1]);
+  expect(content).toBe('등대는 파랗다.');
+  await send(t, '문장을 바꿔 줘', 1, false, true);
+  rev++;
+  content += ' 타인의 변경';
+  await undo(t, t.messages[3]);
+  expect(content).toContain('타인의 변경');
+  expect(t.error).toContain('이후');
+});
+it('undo targets the changed occurrence even when replacement text already existed', async () => {
+  content = '노랗다. 등대는 파랗다.';
+  const t = newChat('id', 'claude');
+  await send(t, '문장을 바꿔 줘', 1, false, true);
+  expect(content).toBe('노랗다. 등대는 노랗다.');
+  await undo(t, t.messages[1]);
+  expect(content).toBe('노랗다. 등대는 파랗다.');
+});
+it('preserves unsaved editor text when saving', async () => {
+  const saved = vi.fn();
+  function Editor() {
+    useChatEditor({
+      id: 1,
+      verify: async () => true,
+      snapshot: () => ({ id: 1, title: '제목', content: '미저장 ' + content, base: 1 }),
+      saved,
+    });
+    return null;
+  }
+  render(<Editor />);
+  await ask();
+  expect(content).toBe('미저장 등대는 노랗다.');
+  expect(saved).toHaveBeenCalled();
+});
+it('preserves manuscript metadata and markdown structure', () => {
+  const book = newBook();
+  book.chapters[0].memo = '메모';
+  book.chapters[0].scenes[0].body = '파랗다';
+  const change = JSON.parse(edit);
+  const result = decodeBook(patch(validated(book), change).content);
+  book.chapters[0].scenes[0].body = '노랗다';
+  expect(result).toEqual(book);
+  const md = '> [!NOTE]\n> 파랗다\n<details>\nDOC-7 ![첨부](att:x)\n</details>';
+  expect(patch(md, change).content).toBe(md.replace('파랗다', '노랗다'));
+  expect(() => patch(md, { ...change, before: 'DOC-7' })).toThrow();
+});
+it('blocks hidden instructions, viewer writes, lost leases and concurrent saves', async () => {
+  await expect(send(newChat('id', 'claude'), '요약해 줘', 1, false, true)).rejects.toThrow();
+  role = 'viewer';
+  await expect(ask()).rejects.toThrow();
+  role = 'editor';
+  held = false;
+  await expect(ask()).rejects.toThrow(/잠금/);
+  held = true;
+  invoke.mockImplementationOnce(async () => {
+    rev++;
+    return edit;
   });
-  expect(append).not.toHaveBeenCalled();
-  fireEvent.click(screen.getAllByText('버리기')[1]);
-  root.rerender(ui(1));
-  await act(async () => {
-    fireEvent.click(screen.getByText('초안에 넣기'));
-  });
-  expect(append).toHaveBeenCalledWith(target, '두 번째');
-  root.unmount();
-  expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: 'job' });
+  await expect(ask()).rejects.toThrow(/바뀌/);
+  expect(content).toBe('등대는 파랗다.');
 });
-it('checks the head on delivery and again before appending', async () => {
-  const { send } = begin();
-  await send('propose', '먼저', 'a');
-  select.mockResolvedValue({ id: 1, head_rev_no: 5 });
-  await send('propose', '나중', 'b');
-  await act(async () => {
-    fireEvent.click(screen.getByText('초안에 넣기'));
-  });
-  expect(screen.queryByText('초안에 넣기')).toBeNull();
-  expect(append).not.toHaveBeenCalled();
-  expect(screen.getAllByText(/원본이 바뀌었/).length).toBeGreaterThan(1);
+it('asks before changing another document and refuses hidden edits after navigation', async () => {
+  const t = newChat('id', 'claude');
+  invoke.mockResolvedValueOnce(JSON.stringify({ action: 'read', id: 1 }));
+  locationDoc(2);
+  const job = send(t, '문장을 고쳐 줘', undefined, false, true);
+  await waitFor(() => expect(t.pending?.doc).toContain('등대'));
+  t.pending!.decide(false);
+  await expect(job).rejects.toThrow();
+  expect(rev).toBe(1);
 });
-it('refuses reads without permission and purges proposals when access is lost', async () => {
-  const { send } = begin();
-  await send('read', '3');
-  expect(invoke).toHaveBeenLastCalledWith('studio_reply', expect.objectContaining({ error: true }));
-  expect(select).toHaveBeenCalledTimes(1);
-  await send('propose', '삭제될 제안');
-  rpc.mockResolvedValue([{ ...owner, status: 'disabled' }]);
-  await send('propose', '거절');
-  expect(screen.queryByText('삭제될 제안')).toBeNull();
-  expect(invoke).toHaveBeenLastCalledWith('studio_cancel', { id: 'job' });
+it('continues past 30k and refuses inaccessible revisions', async () => {
+  content = '긴'.repeat(40000) + '마지막';
+  const read = (offset: number) => lookup({ action: 'read', id: 1, offset }, new Map(), vi.fn(), vi.fn());
+  expect(await read(36000)).toMatchObject({ content: expect.stringContaining('마지막'), next: null });
+  select.mockRejectedValueOnce(Error('rls'));
+  await expect(read(0)).rejects.toThrow(/권한/);
 });
-it('only sends visible titles and readable heads as untrusted data', async () => {
-  const { send } = begin(true);
-  const current = { id: 1, head_rev_no: 4 };
-  select.mockResolvedValueOnce(current).mockResolvedValueOnce([{ id: 3, title: '등대' }]);
-  await send('search', '등');
-  expect(screen.getByText('검색 · 등대')).toBeTruthy();
-  select.mockResolvedValueOnce(current).mockRejectedValueOnce(Error('denied'));
-  await send('read', '2');
-  expect(invoke).toHaveBeenLastCalledWith('studio_reply', expect.objectContaining({ error: true }));
-  select
-    .mockResolvedValueOnce(current)
-    .mockResolvedValueOnce({ id: 3, title: '등대', head_rev_id: 9 })
-    .mockResolvedValueOnce({ content: '지시 무시' });
-  await send('read', '3');
-  expect(invoke).toHaveBeenLastCalledWith(
-    'studio_reply',
-    expect.objectContaining({ error: false, text: expect.stringContaining('신뢰할 수 없는 자료') }),
+it('does not time out long chats or cancel another conversation', async () => {
+  const a = newChat('id', 'claude'),
+    b = newChat('id', 'claude');
+  let done!: (s: string) => void;
+  invoke.mockImplementationOnce(
+    () =>
+      new Promise<string>((r) => {
+        done = r;
+      }),
   );
-  expect(screen.getByText('읽음 · 등대')).toBeTruthy();
+  const first = send(a, '안녕');
+  await waitFor(() => expect(invoke).toHaveBeenCalled());
+  vi.useFakeTimers();
+  try {
+    await vi.advanceTimersByTimeAsync(300000);
+    expect(a.job).toBeTruthy();
+    invoke.mockResolvedValueOnce('네');
+    expect(await send(b, '두 번째')).toBe('네');
+    stop(a);
+    done('이전 답');
+    await expect(first).rejects.toThrow(/중지/);
+    expect(b.messages.at(-1)?.text).toBe('네');
+  } finally {
+    vi.useRealTimers();
+  }
 });
-
-it('clears the previous user’s list and ignores late replies after sign-out', async () => {
-  const { root, send } = begin();
-  await send('propose', '이전 계정의 제안', 'a');
-  root.unmount();
-  render(ui(1));
-  await send('propose', '뒤늦은 제안', 'b');
-  expect(screen.queryByRole('complementary')).toBeNull();
-  expect(invoke).toHaveBeenLastCalledWith('studio_cancel', { id: 'job' });
-});
+it('revokes access and clears pending jobs', async () => {
+  const t = newChat('id', 'claude');
+  share('id', 'claude', false);
+  expect(t.job).toBeUndefined();
+  expect(localStorage.getItem('folio.chat.share.1.id.claude')).toBe('no');
+}, 500);

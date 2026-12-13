@@ -128,10 +128,10 @@ function show(connected = true) {
 it('blocks generation until a provider is selected', () => {
   show(false);
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByText('채팅에서 질문') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('AI 제공자'), { target: { value: 'claude' } });
-  expect(screen.getByText(/Claude Code · 공식 프로그램/)).toBeTruthy();
-  expect((screen.getByText('전송 내용 확인') as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByText(/Claude Code · 구독 계정/)).toBeTruthy();
+  expect((screen.getByText('채팅에서 질문') as HTMLButtonElement).disabled).toBe(false);
   expect(invoke).not.toHaveBeenCalled();
 });
 it('opens the pinned search version instead of the same numbered draft, with a precise chunk or wiki line', () => {
@@ -158,9 +158,9 @@ it('rechecks active profile before transmitting', async () => {
   rpc.mockResolvedValue([{ id: 'fixture', status: 'disabled', role: 'viewer' }]);
   show();
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('현재 계정으로 전송할 수 없습니다.'));
+  fireEvent.click(screen.getByText('채팅에서 질문'));
+  fireEvent.click(screen.getByText('동의하고 시작'));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith('현재 계정에 필요한 권한이 없습니다.'));
   expect(invoke).not.toHaveBeenCalled();
 });
 it('moves the source into a native window and docks it again', async () => {
@@ -183,65 +183,24 @@ it('opens previous revisions and keeps the prompt on tab moves', () => {
   fireEvent.change(screen.getAllByLabelText('탭 위치')[1], { target: { value: 'bottom' } });
   expect(screen.getByDisplayValue('가상 본문')).toBeTruthy();
 });
-it('requires fresh consent before every invoke and cancels a live request', async () => {
+it('gets provider consent once, cancels and keeps the chat panel open', async () => {
   show();
   fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
+  fireEvent.click(screen.getByText('채팅에서 질문'));
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('취소'));
-  expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  invoke.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(undefined);
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
+  invoke.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(undefined);
+  fireEvent.click(screen.getByText('동의하고 시작'));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith(
       'studio_generate',
-      expect.objectContaining({ provider: 'codex', prompt: '가상 질문', consent: true, readTeam: false }),
+      expect.objectContaining({ provider: 'codex', consent: true }),
     ),
   );
-  expect(screen.queryByText('이번만 동의하고 전송')).toBeNull();
-  fireEvent.click(screen.getByText('끝내기'));
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id }),
-  );
-});
-
-it('rejects a provider change after opening consent', async () => {
-  show();
-  fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  localStorage.setItem('folio.studio.1.fixture.provider', 'claude');
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
-  await waitFor(() => expect(toast).toHaveBeenCalledWith('전송 대상이 변경되었습니다. 다시 확인하세요.'));
-  expect(invoke).not.toHaveBeenCalled();
-});
-
-it('warns about stale pt before sharing the chosen revision with this team only', async () => {
-  team.projectUrl = 'https://team.invalid';
-  invoke
-    .mockResolvedValueOnce(true)
-    .mockImplementationOnce((_, args) => {
-      args.events.onmessage({ kind: 'propose', text: '제안서', request: 'p' });
-      return new Promise(() => {});
-    })
-    .mockResolvedValue(undefined);
-  show();
-  fireEvent.change(screen.getByLabelText('기획서'), { target: { value: '1' } });
-  fireEvent.change(screen.getByLabelText('리비전'), { target: { value: 'id:10' } });
-  fireEvent.change(screen.getByLabelText('질문'), { target: { value: '가상 질문' } });
-  fireEvent.click(screen.getByText('전송 내용 확인'));
-  const send = await screen.findByText('현재 팀으로 연결하고 이번만 전송');
-  expect(invoke.mock.calls).toEqual([['studio_team', { profile: 'fixture', origin: team.projectUrl }]]);
-  expect(screen.getByText(/가상 질문.*과거 원문/)).toBeTruthy();
-  fireEvent.click(send);
-  await screen.findAllByText('제안서');
-  expect(invoke).toHaveBeenCalledWith(
-    'studio_generate',
-    expect.objectContaining({
-      profile: 'fixture',
-      origin: team.projectUrl,
-      prompt: expect.stringContaining('과거 원문'),
-    }),
-  );
-  expect(rpc).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText('중지'));
+  expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id });
+  fireEvent.change(screen.getByLabelText('채팅 메시지'), { target: { value: '추가 질문' } });
+  invoke.mockResolvedValueOnce('답변입니다.');
+  fireEvent.click(screen.getByText('보내기 ↑'));
+  await screen.findByText('답변입니다.');
+  expect(screen.queryByText('동의하고 시작')).toBeNull();
 });

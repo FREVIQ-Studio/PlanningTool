@@ -1,5 +1,6 @@
-//! Interactive vendor programs own the console and authentication. Only the
-//! bundled pt child can read a reviewed request or submit a draft over IPC.
+//! Authentication stays inside the official local program. Only structured
+//! assistant messages are forwarded to the current Folio webview.
+mod chat;
 use super::*;
 use serde_json::json;
 use std::path::Path;
@@ -9,8 +10,7 @@ mod console;
 const INSTALL: &str = "AI 연결 설정에서 공식 프로그램을 설치하세요.";
 const LOGIN: &str = "AI 연결 설정에서 구독 계정으로 로그인하세요.";
 const CANCEL: &str = "취소했습니다.";
-const TEAM: &str =
-    "현재 팀 계정과 연결할 수 없습니다. Folio에 다시 로그인하고 같은 버전의 pt를 확인하세요.";
+const TEAM: &str = "현재 팀 계정과 연결할 수 없습니다. Folio 로그인 상태를 확인하세요.";
 
 impl Provider {
     fn binary(self) -> &'static str {
@@ -174,40 +174,6 @@ pub async fn studio_check(
     result.map_err(|_| FAILED)?
 }
 
-#[cfg(windows)]
-pub(super) async fn generate(
-    window: &WebviewWindow,
-    p: Provider,
-    profile: Uuid,
-    origin: String,
-    prompt: String,
-    flag: Arc<AtomicBool>,
-    bridge: Bridge,
-) -> Result<(), String> {
-    let pt = crate::cli_exe(window.app_handle()).ok_or(TEAM)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let exe = p.program().ok_or(INSTALL)?;
-        if status(p, &exe, &flag)?["connected"] != true {
-            return Err(LOGIN.to_string());
-        }
-        let info = crate::run_cli_json(&pt, &["__folio-origin"]).map_err(|_| TEAM)?;
-        check_origin(&info, &origin, profile)?;
-        let storage = if info["server"] == true {
-            "folio-server-session"
-        } else {
-            "planningtool-session"
-        };
-        if !active(storage, profile) {
-            return Err(TEAM.into());
-        }
-        tauri::async_runtime::block_on(console::run(
-            exe, pt, p, profile, storage, origin, prompt, flag, bridge,
-        ))
-    })
-    .await
-    .map_err(|_| FAILED)?
-}
-
 fn active(storage: &str, profile: Uuid) -> bool {
     crate::secure_get(storage.to_owned())
         .ok()
@@ -215,58 +181,76 @@ fn active(storage: &str, profile: Uuid) -> bool {
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .is_some_and(|s| s["user"]["id"] == profile.to_string())
 }
-#[cfg(not(windows))]
-pub(super) async fn generate(
-    _: &WebviewWindow,
-    _: Provider,
-    _: Uuid,
-    _: String,
-    _: String,
-    _: Arc<AtomicBool>,
-    _: Bridge,
-) -> Result<(), String> {
-    Err(INSTALL.into())
-}
-
 #[tauri::command]
-pub async fn studio_team(
+pub async fn studio_generate(
     window: WebviewWindow,
+    id: String,
+    provider: Provider,
     profile: String,
-    origin: String,
-) -> Result<bool, String> {
+    model: String,
+    prompt: String,
+    consent: bool,
+    server: bool,
+    events: tauri::ipc::Channel<String>,
+) -> Result<String, String> {
     allowed(&window)?;
-    let profile = Uuid::parse_str(&profile).map_err(|_| TEAM)?;
-    let pt = crate::cli_exe(window.app_handle()).ok_or(TEAM)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let info = crate::run_cli_json(&pt, &["__folio-origin"]).map_err(|_| TEAM)?;
-        check_origin(&info, &origin, profile)
-    })
-    .await
-    .map_err(|_| FAILED)?
-}
-
-fn check_origin(info: &Value, origin: &str, profile: Uuid) -> Result<bool, String> {
-    if info["origin"] != origin || !origin.starts_with("https://") {
-        return Err(TEAM.into());
+    if !consent
+        || window.app_handle().config().identifier == "com.planningtool.localai1213"
+        || prompt.trim().is_empty()
+        || prompt.len() > 131072
+        || prompt.contains('\0')
+        || model.len() > 80
+        || (!model.is_empty()
+            && (!model.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || !model
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))))
+    {
+        return Err(FAILED.into());
     }
-    Ok(info["other"] == true
-        || info["user"]
-            .as_str()
-            .is_some_and(|user| user != profile.to_string()))
+    let profile = Uuid::parse_str(&profile).map_err(|_| TEAM)?;
+    let storage = if server {
+        "folio-server-session"
+    } else {
+        "planningtool-session"
+    };
+    let key = (
+        window.label().to_string(),
+        Uuid::parse_str(&id).map_err(|_| FAILED)?,
+    );
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut jobs = JOBS.lock().map_err(|_| FAILED)?;
+        if jobs.contains_key(&key) || jobs.keys().filter(|k| k.0 == key.0).count() >= 3 {
+            return Err("진행 중인 답변을 먼저 마쳐 주세요.".into());
+        }
+        jobs.insert(key.clone(), cancel.clone());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let exe = provider.program().ok_or(INSTALL)?;
+        if status(provider, &exe, &cancel)?["connected"] != true {
+            return Err(LOGIN.into());
+        }
+        if !active(storage, profile) {
+            return Err(TEAM.into());
+        }
+        chat::run(
+            &exe,
+            provider,
+            &model,
+            &prompt,
+            || cancel.load(Ordering::Acquire),
+            || active(storage, profile),
+            |part| events.send(part).is_ok(),
+        )
+    })
+    .await;
+    JOBS.lock().map_err(|_| FAILED)?.remove(&key);
+    result.map_err(|_| FAILED)?
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn reject_wrong_bundle_and_detect_stale_profile() {
-        let id = Uuid::new_v4();
-        let root = "https://team.invalid";
-        assert!(check_origin(&json!({"origin":"https://old.invalid"}), root, id).is_err());
-        assert!(check_origin(&json!({"origin":root,"other":true}), root, id).unwrap());
-        assert!(check_origin(&json!({"origin":root,"user":"someone-else"}), root, id).unwrap());
-        assert!(!check_origin(&json!({"origin":root,"user":id.to_string()}), root, id).unwrap());
-    }
     #[test]
     fn subscription_status_only() {
         let p = Provider::Claude;

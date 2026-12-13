@@ -73,10 +73,10 @@ function Find({ refs, jump, target }: { target?: DraftTarget; refs: Evidence[]; 
       const raw = await generate({
         task: '시나리오 원고 질문',
         target,
-        prompt,
+        prompt: provider === 'local' ? prompt : term,
         signal: id.signal,
       });
-      if (job.current !== id) return;
+      if (job.current !== id || provider !== 'local') return;
       let obj;
       try {
         obj = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
@@ -124,11 +124,11 @@ function Find({ refs, jump, target }: { target?: DraftTarget; refs: Evidence[]; 
             wait(false);
           }}
         >
-          {provider === 'local' ? '질문 취소' : '미리보기 중지'}
+          {provider === 'local' ? '질문 취소' : '채팅에서 확인 중'}
         </button>
       ) : (
         <button className="sw-save" disabled={!label || !term.trim() || !refs.length} onClick={ask}>
-          {provider === 'local' ? '이 PC에서 질문' : '전송 내용 확인'}
+          {provider === 'local' ? '이 PC에서 질문' : '채팅에서 질문'}
         </button>
       )}
       {answer && (

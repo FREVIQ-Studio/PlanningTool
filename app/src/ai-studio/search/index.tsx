@@ -21,6 +21,7 @@ import {
 import './search.css';
 
 export interface StudioContext {
+  chat?: boolean;
   generate(request: import('../core/model').Request): Promise<string>;
   openSource(ref: Ref): void;
   notify(message: string): void;
@@ -301,7 +302,7 @@ function Search({ ctx }: { ctx: StudioContext }) {
         if (!found[0].hits.length) setNotice('이 버전에 읽을 수 있는 텍스트가 없습니다.');
       }
       setResults(found);
-      if ((sample || direct) && found[0].hits.length && ctx.aiTarget?.startsWith('로컬 AI'))
+      if ((sample || direct) && found[0].hits.length && (ctx.chat||ctx.aiTarget?.startsWith('로컬 AI')))
         ask(found[0], ctx.aiTarget);
       else if (direct && found[0].hits.length) {
         setRecipient(ctx.aiTarget?.trim() ?? '');
@@ -561,7 +562,7 @@ function Search({ ctx }: { ctx: StudioContext }) {
               <button
                 disabled={!!busy}
                 onClick={() => {
-                  if (selection.id && ctx.aiTarget?.startsWith('로컬 AI')) {
+                  if (ctx.chat || selection.id && ctx.aiTarget?.startsWith('로컬 AI')) {
                     ask(r, ctx.aiTarget?.trim() ?? '');
                     return;
                   }

@@ -88,5 +88,11 @@ export function useDocEditLease(docId: number, enabled: boolean, label = 'deskto
     return res;
   }, [docId, label]);
 
-  return { lease, retry, takeOver, held: lease.status === 'held' };
+  async function verify() {
+    const current = token.current;
+    if (!current) return false;
+    const state = await rpc<RenewResult>('renew_edit_lease', { p_document_id: docId, p_token: current });
+    return state.status === 'ok' && current === token.current;
+  }
+  return { lease, retry, takeOver, verify, held: lease.status === 'held' };
 }

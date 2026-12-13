@@ -1,3 +1,6 @@
+import { consented, share, getView, subscribe } from '../ai-studio/core/chat';
+import { useAuth } from '../auth/AuthProvider';
+import { useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { names, useProvider } from '../ai-studio/core/provider';
@@ -15,6 +18,8 @@ type Remote = keyof typeof links;
 type State = { installed: boolean; connected: boolean; account?: string };
 
 function Connection({ provider }: { provider: Remote }) {
+  const uid = useAuth().profile?.id ?? '';
+  useSyncExternalStore(subscribe, getView);
   const [state, set] = useState<State>();
   const [message, notify] = useState('');
   const [busy, work] = useState('');
@@ -100,6 +105,14 @@ function Connection({ provider }: { provider: Remote }) {
           </button>
         )}
       </div>
+      <label>
+        <input
+          type="checkbox"
+          checked={consented(uid, provider)}
+          onChange={(e) => share(uid, provider, e.target.checked)}
+        />{' '}
+        이 회사와 팀 기획서 공유에 동의합니다
+      </label>
       {message && <small role="status">{message}</small>}
     </section>
   );
@@ -120,17 +133,17 @@ export function AIConnections() {
           ))}
         </select>
       </label>
-      <p>AI 스튜디오와 시나리오 질문에 함께 적용됩니다. 질문과 원고를 확인한 뒤 별도 창에서 대화하세요.</p>
+      <p>AI 스튜디오와 시나리오 질문에 함께 적용됩니다. 로그인 후 기획서 옆에서 대화하세요.</p>
       <p className="small muted">
-        로그인과 모델 선택, 계정 변경은 각 회사의 공식 프로그램에서 합니다. Gemini는 Antigravity CLI에서
-        Gemini 모델을 선택하세요. 로그인 표시만으로 구독 등급이나 남은 사용량까지 확인할 수는 없습니다.
+        로그인과 계정 변경은 각 회사의 공식 프로그램에서 합니다. Gemini는 Antigravity에서 로그인하세요. 모델은
+        채팅에서 선택합니다. 로그인 표시만으로 구독 등급이나 남은 사용량까지 확인할 수는 없습니다.
       </p>
       {(['claude', 'codex', 'gemini'] as const).map((p) => (
         <Connection key={p} provider={p} />
       ))}
       <p className="small muted">
-        기존 pt 기본 프로필이 다른 팀을 가리켜도 이 앱의 팀과 내 계정으로만 연결합니다. 원고를 보내기 전에
-        이번 대화에서 공유할 내용을 확인할 수 있습니다.
+        공유를 켜면 질문과 내가 볼 수 있는 모든 팀 기획서의 제목·본문·이전 버전과 저장 전 원고가 해당 AI
+        회사로 전송될 수 있습니다. 공유를 끄면 해당 회사의 채팅을 종료합니다.
       </p>
       <p className="small muted">로컬 AI는 AI 스튜디오의 AI 연결 탭에서 모델을 받을 수 있습니다.</p>
     </Card>

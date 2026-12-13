@@ -12,15 +12,6 @@ function write(text: string): Promise<void> {
 }
 
 export async function main(argv: string[]): Promise<number> {
-  if (argv[0] === '__folio-origin') {
-    const { folioInfo } = await import('./mcp/folio');
-    await write(JSON.stringify(folioInfo()) + '\n');
-    return 0;
-  }
-  if (argv[0] === 'mcp' && argv[1] === 'serve' && argv[2] === '--folio-session') {
-    const { serveFolio } = await import('./mcp/folio');
-    return serveFolio(argv[3] ?? '').catch(() => 3);
-  }
   if (argv[0] === '__path') {
     const r = pathCommand(argv.slice(1));
     await write(JSON.stringify(r.out) + '\n');

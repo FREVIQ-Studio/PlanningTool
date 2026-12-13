@@ -18,7 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('uses the shared default only after showing the question and manuscript excerpt', async () => {
+it('uses the shared default in the chat sidebar', async () => {
   const prefix = 'folio.studio.1.fixture.provider';
   localStorage.setItem(prefix, 'gemini');
   const book = newBook(),
@@ -27,16 +27,7 @@ it('uses the shared default only after showing the question and manuscript excer
   scene.body = '가게 앞에 우산이 남았다.';
   HTMLDialogElement.prototype.showModal = vi.fn();
   HTMLDialogElement.prototype.close = vi.fn();
-  invoke
-    .mockImplementationOnce((_, args) => {
-      args.events.onmessage({
-        kind: 'propose',
-        request: 'p',
-        text: JSON.stringify({ answer: '우산입니다.', quote: '우산이 남았다' }),
-      });
-      return new Promise(() => {});
-    })
-    .mockResolvedValue(undefined);
+  invoke.mockResolvedValue('우산입니다.');
   render(
     <MemoryRouter>
       <Conversations />
@@ -53,16 +44,14 @@ it('uses the shared default only after showing the question and manuscript excer
   );
   fireEvent.click(screen.getByText('검색 · AI'));
   fireEvent.change(screen.getByLabelText('원문 검색'), { target: { value: '무엇이 남았나요?' } });
-  const button = screen.getByText('전송 내용 확인') as HTMLButtonElement;
+  const button = screen.getByText('채팅에서 질문') as HTMLButtonElement;
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
-  expect(screen.getByText(/가게 앞에 우산이 남았다.*무엇이 남았나요/)).toBeTruthy();
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByLabelText('이 대화에서 팀 기획서를 찾아 읽게 하기'));
-  fireEvent.click(screen.getByText('이번만 동의하고 전송'));
+  fireEvent.click(screen.getByText('동의하고 시작'));
   await screen.findByText('우산입니다.');
   expect(invoke).toHaveBeenCalledWith(
     'studio_generate',
-    expect.objectContaining({ provider: 'gemini', consent: true, readTeam: true }),
+    expect.objectContaining({ provider: 'gemini', consent: true }),
   );
 });

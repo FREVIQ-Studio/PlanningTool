@@ -1,3 +1,4 @@
+import {notify as chatNotify} from './chat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useBlocker, useNavigate, useParams } from 'react-router';
@@ -125,6 +126,10 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   }, [provider, label, canEdit, offline, session]);
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  useEffect(()=>{
+    chatNotify({source:Number(source.docId.replace(/^DOC-/i,''))||undefined});
+    return ()=>chatNotify({source:undefined});
+  },[source.docId]);
   function focus(id: Panel) {
     set((old) => {
       const zone = zones.find((z) => old.tabs[z].includes(id))!;
@@ -134,6 +139,7 @@ export function Studio({ detached = false }: { detached?: boolean }) {
   const ctx = useMemo<StudioContext>(
     () => ({
       generate,
+      chat: true,
       get providerLabel() {
         return settings.current.label;
       },

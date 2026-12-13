@@ -4,6 +4,7 @@ export type Source = { docId: string; revision?: string; blockId?: string };
 export type DraftTarget = { id: number; base: number; title: string; scene?: string };
 export type Request = { target?: DraftTarget; task: string; prompt: string; signal?: AbortSignal };
 export interface StudioContext {
+  readonly chat?: boolean;
   readonly providerLabel?: string;
   readonly aiTarget?: string;
   readonly canEdit?: boolean;

@@ -20,6 +20,13 @@ if (sea.status !== 0) { console.error('pt.exe(CLI 단일 실행 파일)를 만�
 const bundle = { ...(updater.bundle ?? {}), resources: cliResources(root) };
 const work = mkdtempSync(join(tmpdir(), 'planningtool-csp-'));
 try {
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    const stage = join(work,'studio');
+    const result = spawnSync('powershell.exe', ['-NoProfile','-NonInteractive','-File',
+      join(root,'scripts','studio-runtime.ps1'), '-Destination', stage], { windowsHide:true, stdio:'inherit' });
+    if (result.status !== 0) throw Error('llama.cpp 검증 실패');
+    bundle.resources[join(stage,'runtime').replaceAll('\\','/')] = 'runtime/';
+  }
   const config = join(work, 'tauri.conf.json');
   writeFileSync(config, JSON.stringify({ app: { security: { csp } }, bundle }));
   const tauri = join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');

@@ -23,6 +23,7 @@ import { laneARoutes } from './routes/laneA';
 import { laneBRoutes } from './routes/laneB';
 import { v3Routes } from './routes/v3';
 import { chatRoutes } from './routes/chat';
+import { Studio } from './ai-studio/core';
 
 export function App() {
   const { ready, session, profile, profileError, signOut } = useAuth();
@@ -54,10 +55,12 @@ export function App() {
   const from = (loc.state as { from?: string } | null)?.from;
   return (
     <Routes>
+      <Route path="studio-window/:panel" element={<Studio key={profile.id} detached />} />
       <Route path="/login" element={<Navigate to={from && from !== '/login' ? from : '/'} replace />} />
       <Route path="/signup" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
+        <Route path="studio" element={<Studio key={profile.id} />} />
         <Route path="builds" element={<BuildsPage />} />
         <Route path="builds/:id" element={<BuildDetailPage />} />
         <Route path="builds/:id/categories/:cid" element={<BuildDetailPage />} />

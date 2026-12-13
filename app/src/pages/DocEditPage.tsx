@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useUnsavedGuard } from '../lib/unsaved';
 import { DiffView } from '../diff/MarkdownDiff';
@@ -30,9 +30,32 @@ function preferredMode(): EditorMode {
 
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
+import { scenarioMarker, decodeBook } from '../scenario/model';
+const Writer = lazy(() => import('../scenario/Writer'));
 export function DocEditPage() {
   const { id } = useParams();
-  return <DocumentEdit key={id} />;
+  const { session } = useAuth();
+  return <EditRoute key={session?.user.id + ':' + id} docId={Number(id)} />;
+}
+
+// Keep the active editor mounted across head invalidations. A newer revision must
+// be handled as a conflict, never by replacing the working copy under the cursor.
+function EditRoute({ docId }: { docId: number }) {
+  const doc = useDocument(docId);
+  const head = useRevision(doc.data?.head_rev_id);
+  const { canEdit, session } = useAuth();
+  const [first, setFirst] = useState<typeof head.data>();
+  const revision = head.data?.document_id === docId ? head.data : undefined;
+  useEffect(() => { if (!first && revision) setFirst(revision); }, [first, revision]);
+  if (!first && (doc.isLoading || head.isLoading)) return <Loading />;
+  if (!doc.data || doc.data.deleted_at || doc.data.kind === 'canvas') return <DocumentEdit />;
+  const opened = first ?? revision;
+  if (!opened) return <ErrorBox error={head.error ?? '리비전을 열 수 없습니다.'} />;
+  if (!opened.content.startsWith(scenarioMarker)) return <DocumentEdit />;
+  if (!canEdit || !session) return <ErrorBox error="편집 권한이 없습니다." />;
+  const book = decodeBook(opened.content);
+  if (!book) return <ErrorBox error="원고 구조가 변경되어 편집을 중단했습니다. 기획서 이력을 확인하세요." />;
+  return <Suspense fallback={<Loading />}><Writer uid={session.user.id} doc={doc.data} head={revision ?? opened} initial={book} /></Suspense>;
 }
 
 function DocumentEdit() {

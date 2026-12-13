@@ -17,6 +17,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // 메신저 전송 계층(설계 4.6, 9.3). 여기에는 등록만 둔다
 mod chat;
+mod studio;
+mod studio_search;
+mod knowledge;
+mod story;
 // 알림 창과 소리 (0.6.3)
 mod popup;
 mod sound;
@@ -760,6 +764,27 @@ async fn cli_info(app: AppHandle, register: bool) -> Result<serde_json::Value, S
     }))
 }
 
+#[cfg(feature="studio-trial")]
+pub fn run() {
+    let context = tauri::generate_context!();
+    assert_eq!(context.config().identifier, "com.planningtool.studiotrial1213");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
+        .on_window_event(|w,e| if matches!(e, WindowEvent::Destroyed) {
+            studio::cancel_window(w.label());
+            if w.label()=="main" { w.app_handle().exit(0); }
+        })
+        .invoke_handler(tauri::generate_handler![
+            studio::studio_window, studio::studio_cancel,
+            studio::local::local_ai, studio::local::local_catalog,
+            studio_search::studio_search_model, studio_search::studio_search_cancel,
+            studio_search::studio_search_release, studio_search::studio_search_embed,
+            knowledge::knowledge_changed_lines
+        ])
+        .run(context).expect("체험판 시작 실패");
+}
+
+#[cfg(not(feature="studio-trial"))]
 pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
@@ -800,6 +825,9 @@ pub fn run() {
         ))
         // X를 누르면 종료하지 않고 트레이로 숨긴다. 완전 종료는 트레이 메뉴의 "종료".
         .on_window_event(|w, e| {
+            if matches!(e, WindowEvent::Destroyed) {
+                studio::cancel_window(w.label());
+            }
             if let WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == "main" {
                     api.prevent_close();
@@ -846,6 +874,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            studio::studio_window, studio::studio_check, studio::studio_generate, studio::local::local_ai, studio::local::local_catalog, studio::studio_cancel,
+            studio_search::studio_search_model, studio_search::studio_search_cancel,
+            studio_search::studio_search_release, studio_search::studio_search_embed,
+            knowledge::knowledge_changed_lines, story::story_media, story::story_cancel,
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,

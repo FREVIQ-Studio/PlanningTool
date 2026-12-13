@@ -140,6 +140,21 @@ const revArg = z.union([z.string(), z.number()]).optional().describe('rev_no, rN
 
 export const docCommands = [
   cmd({
+    name: 'studio.source', summary: 'AI 스튜디오용 원문 출처와 문단 확인', risk: 'R', untrusted: true, positional: ['target'],
+    args: z.object({ ...docArg, rev: revArg, block: z.string().min(1).optional().describe('doc blocks의 문단 ID') }),
+    async run(ctx, a) {
+      const doc = await docRow(ctx, a.target);
+      const rev = await revRow(ctx, doc, a.rev);
+      const { title, content } = await revContent(ctx, rev.id);
+      const ref = { docId: String(doc.id), revision: 'r' + rev.rev_no, blockId: a.block };
+      if (!a.block) return { data: { ref, title, content } };
+      if (doc.kind !== 'markdown') throw usage('마크다운 문서만 문단을 선택할 수 있습니다.');
+      const block = visible(decompose(toLf(content))).find(b => b.id === a.block);
+      if (!block) throw new PtError('NOT_FOUND', '해당 리비전에서 문단을 찾지 못했습니다.');
+      return { data: { ref, title, content: block.raw } };
+    },
+  }),
+  cmd({
     name: 'doc.list', summary: '기획서 목록(--deleted: 삭제된 문서)', risk: 'R',
     args: z.object({ deleted: A.bool('삭제된 문서만'), discipline: DISC.optional(), kind: z.enum(['markdown', 'canvas']).optional(), parent: A.optRef('상위 DOC'), q: z.string().optional().describe('제목 검색'), assignee: A.optRef('담당자'), state: z.enum(['draft', 'published', 'published_with_changes']).optional(), limit: A.limit, cursor: A.cursor, all: A.all }),
     async run(ctx, a) {

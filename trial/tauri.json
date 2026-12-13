@@ -1,0 +1,23 @@
+{
+  "identifier": "com.planningtool.studiotrial1213",
+  "productName": "Folio Studio Trial",
+  "build": { "frontendDist": "../trial/dist", "beforeBuildCommand": null, "devUrl": null },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Folio AI 스튜디오 체험판",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    }
+  },
+  "plugins": { "updater": null, "deep-link": null },
+  "bundle": { "active": false }
+}

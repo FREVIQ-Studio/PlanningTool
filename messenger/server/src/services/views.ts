@@ -74,6 +74,7 @@ export function channelView(db: Db, c: ChannelRow): Channel {
     dm_user_ids: c.dm_key ? c.dm_key.split(',') : [],
     mode: c.mode,
     voice_user_ids: c.mode === 'voice' || c.kind === 'dm' || c.kind === 'group_dm' ? voiceUserIds(db, c.id) : [],
+    pin_count: db.get<{ n: number }>('select count(*) as n from pins where channel_id = ?', c.id)!.n,
   };
 }
 
@@ -178,7 +179,7 @@ export function fileView(f: FileRow): FileMeta {
   };
 }
 
-/** 메시지 여러 개를 멘션·파일·반응과 함께 만든다(질의 세 번) */
+/** 메시지 여러 개를 멘션·파일·반응과 함께 만든다(질의 네 번) */
 export function messageViews(db: Db, rows: MessageRow[]): Message[] {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
@@ -188,6 +189,7 @@ export function messageViews(db: Db, rows: MessageRow[]): Message[] {
   const files = db.all<FileRow>(`select * from files where message_id in (${ph}) order by created_at, id`, ...ids);
   const reactions = db.all<{ message_id: number; emoji: string; user_id: string }>(
     `select message_id, emoji, user_id from reactions where message_id in (${ph}) order by created_at, user_id`, ...ids);
+  const pins = new Map(db.all<{ message_id: number; pinned_at: number }>(`select message_id, pinned_at from pins where message_id in (${ph})`, ...ids).map((p) => [p.message_id, p.pinned_at]));
   const mm = new Map<number, Message['mentions']>();
   for (const m of mentions) {
     const a = mm.get(m.message_id) ?? [];
@@ -232,6 +234,7 @@ export function messageViews(db: Db, rows: MessageRow[]): Message[] {
         ? []
         : [...(rm.get(r.id) ?? new Map<string, string[]>()).entries()].map(([emoji, users]) => ({ emoji, count: users.length, user_ids: users })),
       title: deleted ? null : r.title,
+      pinned_at: deleted ? null : isoOrNull(pins.get(r.id) ?? null),
     };
   });
 }

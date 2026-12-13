@@ -47,6 +47,10 @@ export async function startMockMessenger(o: MockOptions) {
     aiPerHour: 60 as number,
     counts: { login: 0, reverify: 0, dmOpen: 0, send: 0, requests: 0, originRejected: 0 },
     hashMismatch: 0,
+    /** 비우면 옛 서버 흉내 */
+    features: Object.values(SERVER_FEATURES) as string[],
+    pins: new Map<number, { by: string; at: string }>(),
+    saved: new Map<string, Map<number, string>>(),
     seq: { channel: 0, message: 0, session: 0 },
   };
   const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -99,9 +103,14 @@ export async function startMockMessenger(o: MockOptions) {
       mentions: x.deleted_at ? [] : mentionsOf(x, c),
       files: x.deleted_at ? [] : x.file_ids.map((id) => st.files.get(id)!.meta),
       reactions: [...x.reactions].filter(([, s]) => s.size).map(([emoji, s]) => ({ emoji, count: s.size, user_ids: [...s].sort() })),
-      title: null,
+      title: null, pinned_at: st.pins.get(x.id)?.at ?? null,
     };
   };
+
+  const pinState = (x: Msg) => ({
+    message_id: x.id, channel_id: x.channel_id, pinned: st.pins.has(x.id), pinned_at: st.pins.get(x.id)?.at ?? null,
+    pin_count: [...st.pins.keys()].filter((id) => st.messages.get(id)!.channel_id === x.channel_id).length, duplicate: false,
+  });
 
   // ── 권한 ──
   const canSee = (c: Chan, uid: string) => c.members.has(uid) || c.kind === 'public';
@@ -166,7 +175,7 @@ export async function startMockMessenger(o: MockOptions) {
   // ── 처리기 ──
   type Ctx = { uid: string; user: DirUser; sess: Sess; params: Json; query: Json; body: Json; raw: Buffer; headers: IncomingMessage['headers']; requestId: string | null };
   const H: Record<string, (c: Ctx) => Json | { binary: Buffer; type: string; name: string }> = {
-    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax }, features: Object.values(SERVER_FEATURES) }),
+    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax }, features: st.features }),
     'users.list': () => ({ users: [...st.users.values()].map(userView) }),
     'channels.list': ({ uid, query }) => ({
       channels: [...st.channels.values()].filter((c) => (query.scope === 'all' ? canSee(c, uid) : c.members.has(uid)))
@@ -290,6 +299,43 @@ export async function startMockMessenger(o: MockOptions) {
       const x = messageFor(params.message_id as number, uid);
       x.reactions.get(String(params.emoji))?.delete(uid);
       return { message_id: x.id, emoji: String(params.emoji), duplicate: false };
+    },
+    'pins.list': ({ uid, params }) => {
+      const c = channelFor(params.channel_id as number, uid);
+      const pins = [...st.pins].filter(([id]) => st.messages.get(id)!.channel_id === c.id).reverse();
+      return { pins: pins.map(([id, p]) => ({ message: msgView(st.messages.get(id)!), pinned_by: p.by, pinned_at: p.at })), max: LIMITS.pinsPerChannelMax };
+    },
+    'pins.add': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      if (!st.pins.has(x.id)) st.pins.set(x.id, { by: uid, at: now() });
+      return pinState(x);
+    },
+    'pins.remove': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      const p = st.pins.get(x.id);
+      if (p && p.by !== uid && x.user_id !== uid && st.channels.get(x.channel_id)!.members.get(uid)!.role !== 'owner') fail('PT403', 'unpin_forbidden', '고정을 풀 수 없습니다.');
+      st.pins.delete(x.id);
+      return pinState(x);
+    },
+    'saved.list': ({ uid, query }) => ({
+      items: [...(st.saved.get(uid) ?? new Map<number, string>())].reverse().flatMap(([id, at]) => {
+        const x = st.messages.get(id)!;
+        const c = st.channels.get(x.channel_id)!;
+        if (!c.members.has(uid) || (!query.include_dm && (c.kind === 'dm' || c.kind === 'group_dm'))) return [];
+        return [{ message: msgView(x), channel_name: c.name, channel_kind: c.kind, saved_at: at }];
+      }).slice(0, query.limit as number),
+      next_cursor: null,
+    }),
+    'saved.add': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      const mine = st.saved.get(uid) ?? new Map<number, string>();
+      st.saved.set(uid, mine);
+      if (!mine.has(x.id)) mine.set(x.id, now());
+      return { message_id: x.id, saved: true, saved_at: mine.get(x.id)!, duplicate: false };
+    },
+    'saved.remove': ({ uid, params }) => {
+      st.saved.get(uid)?.delete(params.message_id as number);
+      return { message_id: params.message_id, saved: false, saved_at: null, duplicate: false };
     },
     unread: ({ uid, query }) => ({
       channels: [...st.channels.values()].filter((c) => c.members.has(uid) && (query.include_dm || !(c.kind === 'dm' || c.kind === 'group_dm')))

@@ -33,6 +33,10 @@ export const CLIENT_FEATURES = {
 export const SERVER_FEATURES = {
   /** 음성 채널에 글을 쓸 수 있다 */
   voiceChat: 'voice_chat',
+  /** 채널 메시지 고정 */
+  pins: 'pins',
+  /** 개인 저장함 */
+  saved: 'saved',
 } as const;
 
 // 세션 토큰 접두어 (설계 5.4). 로그·출력에서 찾아 가리기 위한 것이다.

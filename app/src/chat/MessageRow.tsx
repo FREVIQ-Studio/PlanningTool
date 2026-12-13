@@ -11,6 +11,7 @@ import { useAsk, useToast } from '../components/ui';
 import type { Message, User } from './protocol';
 import { ChatText } from './ChatText';
 import { Attachments, Reactions, ShareCards } from './MessageParts';
+import { PinSaveMarks, PinSaveTools } from './PinSave';
 import type { ChatController } from './controller';
 import { errorText } from './transport';
 
@@ -89,6 +90,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
         : <span className="chat-avatar-wrap"><MsgAvatar name={name} />{m.user_id && online[m.user_id] && <span className="chat-online-dot" aria-label="온라인" />}</span>}
     </div>
     <div className="chat-msg-main">
+      <PinSaveMarks m={m} ctl={ctl} />
       {!cont && <div className="chat-msg-head">
         <strong className="chat-msg-author">{name}</strong>
         {m.is_ai && <span className="chat-ai-badge">AI</span>}
@@ -115,6 +117,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
         {pick && <EmojiPicker anchor={pickAnchor} onPick={(e) => { setPick(false); react(e); }} onClose={() => setPick(false)} />}
       </span>
       {!inThread && m.thread_root_id === null && <button type="button" className="v055-tool" aria-label="스레드에서 답글" title="스레드에서 답글" onClick={() => onOpenThread?.(m)}><MessageSquareText size={15} /></button>}
+      <PinSaveTools m={m} ctl={ctl} />
       {mine && <button type="button" className="v055-tool" aria-label="수정" title="수정" onClick={startEdit}><Pencil size={15} /></button>}
       {mine && <button type="button" className="v055-tool" aria-label="삭제" title="삭제" onClick={() => void remove()}><Trash2 size={15} /></button>}
     </div>}

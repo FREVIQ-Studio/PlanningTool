@@ -1,5 +1,5 @@
 // 메신저 화면 (설계 9.1): 왼쪽 채널 패널, 가운데 대화·스레드 목록·검색, 오른쪽 스레드.
-// 경로: /chat, /chat/c/<채널>(?m=<메시지>&t=<스레드>), /chat/threads, /chat/search?q=
+// 경로: /chat, /chat/c/<채널>(?m=<메시지>&t=<스레드>), /chat/threads, /chat/saved, /chat/search?q=
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
@@ -13,6 +13,7 @@ import { ChannelPanel } from './ChannelPanel';
 import { Conversation, ThreadPanel } from './Conversation';
 import { ForumView } from './ForumView';
 import { VoiceChannel } from './VoiceChat';
+import { SavedView } from './PinSave';
 import { ChatText } from './ChatText';
 import { authorName } from './MessageRow';
 import type { ChatController } from './controller';
@@ -20,7 +21,7 @@ import type { ChannelView, Message } from './protocol';
 import { channelTitle, type ChatData } from './store';
 import { errorText } from './transport';
 
-type Mode = 'home' | 'channel' | 'threads' | 'search';
+type Mode = 'home' | 'channel' | 'threads' | 'saved' | 'search';
 
 const lastKey = (uid: string) => `folio.chat.last.${uid}`;
 const AUTOSTART_ASKED = 'folio.chat.autostart-asked';
@@ -113,6 +114,7 @@ export function ChatPage({ mode }: { mode: Mode }) {
 
   let center;
   if (mode === 'threads') center = <ThreadsView ctl={ctl} data={data} />;
+  else if (mode === 'saved') center = <SavedView ctl={ctl} data={data} />;
   else if (mode === 'search') center = <SearchView ctl={ctl} data={data} />;
   else if (!channel) {
     center = <div className="chat-empty">{data.synced ? <>이 채널을 볼 수 없습니다. 들어가지 않은 채널이거나 없어진 채널입니다.

@@ -118,6 +118,8 @@ export const SyncResponse = z.object({
   invites: z.array(ChannelView).default([]),
   /** 내가 정한 채널·DM 목록 순서(채널 ID). 없는 채널은 끝에 기본 순서로 붙는다. 서버 0.3.0에 더함 */
   channel_order: z.array(ChannelId).default([]),
+  /** 내 저장함에 든 메시지 ID(오름차순). 'saved' 기능이 있는 서버만 준다 */
+  saved_message_ids: z.array(MessageId).optional(),
 });
 
 // ── 사용자 ─────────────────────────────────────
@@ -236,6 +238,25 @@ export const RepliesResponse = z.object({ root: Message, replies: z.array(Messag
 export const ReactionRequest = z.object({ emoji: Emoji });
 export const ReactionParams = MessageParams.extend({ emoji: Emoji });
 export const ReactionResponse = z.object({ message_id: MessageId, emoji: Emoji, ...Dup });
+
+// ── 고정·저장함 (설계 6.7) ──────────────────────────
+export const PinItem = z.object({ message: Message, pinned_by: UserId, pinned_at: Timestamp });
+/** 최근에 고정한 것부터. 한 채널 max개까지라 나눠 읽지 않는다 */
+export const PinListResponse = z.object({ pins: z.array(PinItem), max: z.number().int().positive() });
+/** 이미 고정했거나 풀려 있으면 그대로 성공한다 */
+export const PinResponse = z.object({
+  message_id: MessageId,
+  channel_id: ChannelId,
+  pinned: z.boolean(),
+  pinned_at: Timestamp.nullable(),
+  pin_count: z.number().int().nonnegative(),
+  ...Dup,
+});
+export const SavedListQuery = z.object({ cursor: PageCursor.optional(), limit: Limit, include_dm: QBool.default(true) });
+export const SavedItem = z.object({ message: Message, channel_name: z.string().nullable(), channel_kind: ChannelKind, saved_at: Timestamp });
+/** 최근에 저장한 것부터. 본인 것만. 지금 구성원인 채널의 글만 나온다 */
+export const SavedListResponse = z.object({ items: z.array(SavedItem), next_cursor: PageCursor.nullable() });
+export const SavedResponse = z.object({ message_id: MessageId, saved: z.boolean(), saved_at: Timestamp.nullable(), ...Dup });
 
 // ── 읽음·안 읽은 수 (설계 6.3) ─────────────────────
 export const MarkReadRequest = z.object({
@@ -415,6 +436,13 @@ export const ROUTES = {
   replies: P('messages.replies', 'GET', '/v1/messages/{message_id}/replies', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, params: MessageParams, query: RepliesQuery, response: RepliesResponse }),
   reactionAdd: P('reactions.add', 'POST', '/v1/messages/{message_id}/reactions', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: MessageParams, body: ReactionRequest, response: ReactionResponse }),
   reactionRemove: P('reactions.remove', 'DELETE', '/v1/messages/{message_id}/reactions/{emoji}', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: ReactionParams, response: ReactionResponse }),
+
+  pinList: P('pins.list', 'GET', '/v1/channels/{channel_id}/pins', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, params: ChannelParams, response: PinListResponse }),
+  pinAdd: P('pins.add', 'PUT', '/v1/messages/{message_id}/pin', { auth: 'session', write: true, aiCap: 'chat.write', phase: 2, ...N, params: MessageParams, response: PinResponse }),
+  pinRemove: P('pins.remove', 'DELETE', '/v1/messages/{message_id}/pin', { auth: 'session', write: true, aiCap: 'chat.write', phase: 2, ...N, params: MessageParams, response: PinResponse }),
+  savedList: P('saved.list', 'GET', '/v1/saved', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, query: SavedListQuery, response: SavedListResponse }),
+  savedAdd: P('saved.add', 'PUT', '/v1/messages/{message_id}/saved', { auth: 'session', write: true, aiCap: 'chat.write', phase: 2, ...N, params: MessageParams, response: SavedResponse }),
+  savedRemove: P('saved.remove', 'DELETE', '/v1/messages/{message_id}/saved', { auth: 'session', write: true, aiCap: 'chat.write', phase: 2, ...N, params: MessageParams, response: SavedResponse }),
 
   unread: P('unread', 'GET', '/v1/unread', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, query: UnreadQuery, response: UnreadResponse }),
   inbox: P('inbox', 'GET', '/v1/inbox', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, query: InboxQuery, response: InboxResponse }),

@@ -120,8 +120,7 @@ describe('서버 기능 묻기', () => {
     let features: string[] | undefined;
     const { c, live } = await start(async () => ({ server_version: 'x', features }));
     live();
-    await Promise.resolve();
-    expect(c.store.get().features).toEqual([]);
+    await waitFor(() => expect(c.store.get().features).toEqual([]));
     features = ['voice_chat'];
     live();
     await waitFor(() => expect(hasFeature(c.store.get(), 'voice_chat')).toBe(true));

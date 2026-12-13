@@ -8,6 +8,7 @@ import { fileFor } from '../authz';
 import { revokeSession, epoch } from '../auth/sessions';
 import * as ch from '../services/channels';
 import * as msg from '../services/messages';
+import * as pins from '../services/pins';
 import { search } from '../services/search';
 import { joinVoice } from '../services/voice';
 import { actorSeesVoiceChat, channelForClient } from '../services/voiceChat';
@@ -155,6 +156,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           online_user_ids: c.ctx.sink.onlineUserIds(),
           invites: ch.listInvites(c.ctx, c.actor),
           channel_order: ch.channelOrder(c.ctx, c.actor.id),
+          saved_message_ids: pins.savedIds(c.ctx, c.actor.id),
         };
       }),
   },
@@ -330,6 +332,51 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
   },
   replies: { policy: 'message.member', kind: 'read', run: (c) => msg.replies(c.ctx, c.actor, P(c, 'message_id'), Q(c)) },
+  pinList: { policy: 'channel.member', kind: 'read', run: (c) => pins.listPins(c.ctx, c.actor, P(c, 'channel_id')) },
+  // 푸는 권한은 authz 'message.unpin'이 본다(고정한 사람·글쓴이·소유자·관리자)
+  pinAdd: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const r = pins.addPin(c.ctx, c.actor, P(c, 'message_id'));
+      return { result: r, ref: `${r.message_id}:${r.channel_id}` };
+    },
+    replay: (c, ref) => {
+      const [id, chId] = ref.split(':').map(Number);
+      return pins.pinState(c.ctx, id!, chId!);
+    },
+  },
+  pinRemove: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const r = pins.removePin(c.ctx, c.actor, P(c, 'message_id'));
+      return { result: r, ref: `${r.message_id}:${r.channel_id}` };
+    },
+    replay: (c, ref) => {
+      const [id, chId] = ref.split(':').map(Number);
+      return pins.pinState(c.ctx, id!, chId!);
+    },
+  },
+  savedList: { policy: 'self', kind: 'read', run: (c) => pins.listSaved(c.ctx, c.actor, Q(c)) },
+  savedAdd: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const id = P<number>(c, 'message_id');
+      return { result: pins.addSaved(c.ctx, c.actor, id), ref: String(id) };
+    },
+    replay: (c, ref) => pins.savedState(c.ctx, c.actor, Number(ref)),
+  },
+  savedRemove: {
+    policy: 'self',
+    kind: 'write',
+    write: (c) => {
+      const id = P<number>(c, 'message_id');
+      return { result: pins.removeSaved(c.ctx, c.actor, id), ref: String(id) };
+    },
+    replay: (c, ref) => pins.savedState(c.ctx, c.actor, Number(ref)),
+  },
   reactionAdd: {
     policy: 'message.member',
     kind: 'write',

@@ -1,0 +1,30 @@
+/* 올리기 전 첨부 줄과 스크린샷 표시 창 */
+.shot-tray { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; padding: 0; list-style: none; }
+.shot { display: grid; grid-template-rows: 84px auto auto; width: 148px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); overflow: hidden; }
+.shot-pic { display: grid; place-items: center; min-height: 0; background: var(--surface-2); color: var(--muted); }
+.shot-pic img { width: 100%; height: 84px; object-fit: contain; }
+.shot-name { padding: 4px 8px 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.shot-acts { display: flex; justify-content: space-between; gap: 4px; padding: 4px; }
+.shot-x { margin-left: auto; }
+.shot-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12px; cursor: pointer; }
+.shot-btn:hover:not(:disabled) { background: var(--surface-2); }
+.shot-btn:disabled { opacity: .5; cursor: default; }
+
+.annot { display: grid; gap: var(--sp-3); }
+.annot-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.annot-gap { flex: 1; }
+.annot-tools .annot-on { border-color: var(--accent); background: var(--accent-weak); color: var(--link); }
+.annot-num { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--danger); color: var(--on-danger); font-size: 11px; font-weight: 700; }
+.annot-stage { display: grid; place-items: center; min-height: 160px; padding: var(--sp-2); border-radius: var(--r-md); background: var(--surface-2); }
+.annot-pic { position: relative; line-height: 0; }
+.annot-pic img { max-width: 100%; max-height: 52vh; user-select: none; }
+.annot-svg { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.annot-svg:focus-visible { outline: var(--focus); }
+.annot-number, .annot-arrow { cursor: crosshair; }
+.annot-svg [data-mark] { cursor: move; }
+.annot-svg .annot-sel { filter: drop-shadow(0 0 6px var(--scrim)); }
+.annot-notes { display: grid; gap: 6px; max-height: 22vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.annot-notes li { display: flex; align-items: center; gap: 8px; padding: 2px; border-radius: var(--r-sm); }
+.annot-notes li.on { background: var(--surface-2); }
+.annot-notes input { flex: 1; min-width: 0; }
+.annot-foot { margin-right: auto; }

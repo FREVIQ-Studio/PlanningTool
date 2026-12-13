@@ -13,6 +13,7 @@ import { ChatText } from './ChatText';
 import { Attachments, Reactions, ShareCards } from './MessageParts';
 import { PinSaveMarks, PinSaveTools } from './PinSave';
 import type { ChatController } from './controller';
+import { MessageMenu } from './MessageMenu';
 import { errorText } from './transport';
 import { UserAvatar } from './StatusView';
 
@@ -121,6 +122,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
       <PinSaveTools m={m} ctl={ctl} />
       {mine && <button type="button" className="v055-tool" aria-label="수정" title="수정" onClick={startEdit}><Pencil size={15} /></button>}
       {mine && <button type="button" className="v055-tool" aria-label="삭제" title="삭제" onClick={() => void remove()}><Trash2 size={15} /></button>}
+      <MessageMenu m={m} ctl={ctl} />
     </div>}
   </div>;
 }

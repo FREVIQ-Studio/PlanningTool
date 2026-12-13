@@ -189,10 +189,16 @@ export class ChatController {
     const r = await this.t.request('messageList', { params: { channel_id: channelId }, query: { around_seq: seq, limit: 50 } });
     this.store.update((d) => applyPage(d, channelId, r, 'around'));
   }
+  /** 메시지 하나. 볼 수 없으면(들어가지 않은 채널, 없는 메시지) 서버가 404로 거절한다 */
+  async getMessage(messageId: number): Promise<Message> {
+    return (await this.t.request('messageGet', { params: { message_id: messageId } })).message;
+  }
   /** ?m=<메시지>로 이동: 최상위면 그 자리를, 답글이면 뿌리 자리와 스레드를 연다 */
   async locate(messageId: number): Promise<Message> {
-    const { message } = await this.t.request('messageGet', { params: { message_id: messageId } });
-    if (message.seq !== null) await this.loadAround(message.channel_id, message.seq);
+    const message = await this.getMessage(messageId);
+    // 답글은 채널 목록에 없다: 뿌리 자리를 읽는다(읽지 않으면 채널이 "불러오는 중"에 머문다)
+    const top = message.seq === null && message.thread_root_id ? await this.getMessage(message.thread_root_id) : message;
+    if (top.seq !== null) await this.loadAround(top.channel_id, top.seq);
     return message;
   }
   async loadReplies(rootId: number, more = false): Promise<void> {
@@ -203,11 +209,17 @@ export class ChatController {
   }
 
   // ── 쓰기 ────────────────────────────────────────
-  /** 보내기: "보내는 중"으로 먼저 보이고 응답·이벤트의 client_msg_id로 맞춘다. 실패하면 같은 요청 ID로 다시 보낸다 */
-  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = [], title: string | null = null): Promise<void> {
+  /** 보내기: "보내는 중"으로 먼저 보이고 응답·이벤트의 client_msg_id로 맞춘다. 실패하면 같은 요청 ID로 다시 보낸다.
+   *  돌려주는 요청 ID로 결과를 본다(pendingOf: 보냈으면 없음, 못 보냈으면 failed) */
+  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = [], title: string | null = null): Promise<string> {
     const p: Pending = { requestId: newRequestId(), channelId, threadRootId, body, files, title, createdAt: new Date().toISOString(), state: 'sending' };
     this.store.update((d) => ({ ...d, pending: [...d.pending, p] }));
     await this.deliver(p.requestId);
+    return p.requestId;
+  }
+
+  pendingOf(requestId: string): Pending | undefined {
+    return this.store.get().pending.find((p) => p.requestId === requestId);
   }
 
   async retry(requestId: string): Promise<void> {

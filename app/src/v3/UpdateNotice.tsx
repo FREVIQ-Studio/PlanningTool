@@ -9,12 +9,17 @@ import { unsavedEdits } from '../lib/unsaved';
 import { useAsk } from '../components/ui';
 import { showDesktopToast } from './desktopNotify';
 import { Button, IconButton } from '../components/ui/index';
+import { cleanReleaseNotes, type ReleaseNote } from '../whatsnew/notes';
+import { notesBetween } from '../whatsnew/seen';
+import { WhatsNewDialog } from '../whatsnew/WhatsNewDialog';
 
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export interface AvailableUpdate {
   version: string;
   notes?: string;
+  /** 지금 버전 다음부터 새 버전까지의 패치 내역(latest.json의 folio_notes) */
+  releases?: ReleaseNote[];
   install(onProgress: (done: number, total: number | null) => void): Promise<void>;
 }
 
@@ -37,6 +42,7 @@ export const tauriUpdater: UpdaterApi = {
     return {
       version: update.version,
       notes: update.body ?? undefined,
+      releases: notesBetween(cleanReleaseNotes(update.rawJson?.folio_notes), update.currentVersion, update.version),
       install: async (onProgress) => {
         let done = 0;
         let total: number | null = null;
@@ -91,6 +97,7 @@ export function UpdateNotice({ api = tauriUpdater, notify = notifyUpdate, pendin
   const confirmInstall = confirm ?? (async (message: string) => !!await ask({ title: '저장하지 않은 편집', message, confirm: '업데이트', danger: true }));
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
 
   const checkNow = useCallback(async () => {
     try {
@@ -162,7 +169,9 @@ export function UpdateNotice({ api = tauriUpdater, notify = notifyUpdate, pendin
     <span>새 버전 <strong>{update.version}</strong>이 나왔습니다.{state.kind === 'installing' && ` 내려받는 중${state.percent !== null ? ` ${state.percent}%` : '…'} 설치가 끝나면 앱이 다시 시작됩니다.`}</span>
     {state.kind === 'available' && <>
       <Button variant="primary" onClick={() => void install(update)}><RefreshCw size={14} /> 지금 업데이트</Button>
+      {!!update.releases?.length && <Button onClick={() => setPreview(true)}>바뀌는 점 보기</Button>}
       <Button onClick={() => setDismissed(update.version)}>나중에</Button>
+      {preview && <WhatsNewDialog title={`새 버전 ${update.version}에서 바뀌는 점`} notes={update.releases ?? []} onClose={() => setPreview(false)} />}
     </>}
   </div>;
 }

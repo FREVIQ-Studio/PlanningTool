@@ -24,6 +24,7 @@
     "backup:migrate": "node scripts/backup-migrate.mjs",
     "measure:usage": "node scripts/measure-usage.mjs",
     "release:latest-json": "node scripts/release-latest-json.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "release:build": "node scripts/build-release.mjs",
     "cli:build": "vite build -c cli/vite.config.ts",
     "cli:link": "node scripts/cli-link.mjs",

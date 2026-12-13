@@ -208,14 +208,23 @@ https://github.com/FREVIQ-Studio/PlanningTool/releases/latest/download/latest.js
    ```
 4. **빌드**: `npm run release:build -- --check`로 키 파일, 비밀번호, 공개 키 일치를 확인한 뒤 빌드한다. 스크립트가 키를 빌드 프로세스에만 넘긴다. 0.5.1부터 빌드가 앱에 넣을 CLI(`cli/dist-sea/bin/pt.exe`, Node 단일 실행 파일)를 먼저 만들므로 빌드 PC에 **Node 25.5 이상**이 필요하다(`pt.exe`는 빌드 PC의 Node로 만들어진다).
    ```powershell
-   npm run release:build -- --notes "0.3.0 변경 요약"
+   npm run release:build
    ```
+   **패치 내역 쓰기 (버전을 올릴 때)**: `app/src/whatsnew/releaseNotes.json` 맨 위에 새 버전을 더한다. 이 파일 하나에서 업데이트 뒤의 "새로운 기능" 창, 설치 전 "바뀌는 점 보기", GitHub 릴리스 노트가 나온다.
+   ```json
+   { "version": "0.9.0", "date": "2026-12-20", "title": "큰 제목 한 줄", "summary": "한두 문장(선택)",
+     "image": { "file": "0.9.0.png", "alt": "이미지 설명" },
+     "new": [{ "title": "새 기능 이름", "text": "어디서 무엇을 할 수 있는지 한두 문장" }], "improved": [], "fixed": [] }
+   ```
+   - 팀원이 읽는 쉬운 말로 쓴다. 개발 용어, PR 번호, 커밋 내용은 적지 않는다. 이미 머지된 것만 적는다. 운영·개발 내용은 지금처럼 `CHANGELOG.md`에 적는다.
+   - `image`는 선택이다. 파일은 `app/src/whatsnew/images/`에 둔다. 저장소가 공개이므로 팀 데이터가 보이는 화면은 쓰지 않는다.
+   - `npm run release:notes -- --check`로 검사하고, `--check`를 빼면 릴리스 노트 글을 볼 수 있다. 이 버전의 내역이 없거나 비어 있으면 `npx vitest run`과 `npm run release:build`(`--check` 포함)가 실패한다.
 5. **릴리스**: `src-tauri\target\release\bundle\nsis\`에 있는 다음 세 파일을 GitHub Release `v<버전>`에 올린다.
    - `Folio_<버전>_x64-setup.exe` (0.5.1까지는 `PlanningTool_<버전>_x64-setup.exe`)
    - `Folio_<버전>_x64-setup.exe.sig`
    - `latest.json`
 
-   `latest`로 표시된 릴리스의 `latest.json`을 앱이 읽는다.
+   `latest`로 표시된 릴리스의 `latest.json`을 앱이 읽는다. 릴리스 설명에는 같은 폴더의 `release-notes.md`를 쓴다(`gh release create … --notes-file`).
 
 공개 키가 비어 있으면 앱은 업데이트를 확인하지 않는다. 서명 키 없이 빌드하면 `.sig`와 `latest.json`이 만들어지지 않는다.
 

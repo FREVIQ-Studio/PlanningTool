@@ -1,0 +1,21 @@
+/* 새로운 기능 창(패치 내역). 색은 테마 변수만 쓴다 */
+.modal.wide:has(.wn) { width: 640px; }
+.wn { display: grid; gap: 28px; padding: 6px 8px 10px; }
+.wn-versions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wn-versions .ui-button { min-height: 28px; padding: 3px 11px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.wn-release + .wn-release { padding-top: 28px; border-top: 1px solid var(--line); }
+.wn-meta { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+.wn-release h2 { margin: 0; font-size: 1.5rem; line-height: 1.35; word-break: keep-all; scroll-margin-top: 48px; }
+.wn-release h2:focus { outline: none; }
+.wn-release h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-sm); }
+.wn-summary { margin: 8px 0 0; color: var(--muted); line-height: 1.6; word-break: keep-all; }
+.wn-image { display: block; width: 100%; height: auto; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.wn-group { margin-top: 20px; }
+.wn-group h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 0.95rem; }
+.wn-new h3 { color: var(--accent-strong); }
+.wn-improved h3 { color: var(--info); }
+.wn-fixed h3 { color: var(--warn); }
+.wn-group ul { display: grid; gap: 12px; margin: 0; padding-left: 20px; }
+.wn-group li { line-height: 1.6; word-break: keep-all; }
+.wn-group li::marker { color: var(--muted); }
+.wn-group li span { display: block; color: var(--muted); }

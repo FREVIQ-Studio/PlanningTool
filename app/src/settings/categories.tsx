@@ -77,7 +77,7 @@ export const CORE_CATEGORIES: SettingsCategory[] = [
   {
     id: 'advanced', label: '고급·정보', group: 'app', order: 90, Icon: Info, keywords: ['고급', '정보', '버전', 'about'],
     sections: [
-      { id: 'update', title: '앱 버전', keywords: ['버전', '업데이트', 'update'], Component: UpdateSettings, order: 10 },
+      { id: 'update', title: '앱 버전', keywords: ['버전', '업데이트', 'update', '패치 내역', '새로운 기능'], Component: UpdateSettings, order: 10 },
       { id: 'startup', title: '시작', keywords: ['자동 실행', 'Windows 시작', '트레이', '시작 프로그램'], Component: StartupSettings, order: 20 },
       { id: 'offline', title: '오프라인 미리 받기', keywords: ['오프라인', '캐시', '미리 받기'], Component: OfflinePrefetchCard, order: 30 },
       { id: 'cli', title: 'AI CLI', keywords: ['CLI', 'AI', '명령줄', '터미널'], Component: CliSettings, order: 40 },

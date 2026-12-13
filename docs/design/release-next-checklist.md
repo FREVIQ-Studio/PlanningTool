@@ -1,11 +1,11 @@
-# 다음 버전 배포 순서 (기능 PR 24개 묶음 + AI 스튜디오)
+# 0.9.0 배포 순서 (기능 PR 24개 묶음 + AI 스튜디오, 메신저 서버 0.5.0)
 
-버전 번호와 날짜는 정하지 않았다. 배포·버전 올리기는 오너 승인 뒤에 한다. 패치 내역 초안은 `release-next-notes.json`이고, 번호와 날짜를 채워 `app/src/whatsnew/releaseNotes.json` 맨 위에 넣는다.
+오너 승인(2026-12-13): 앱 0.9.0, 서버 0.5.0. 서버를 먼저 올리고, 오너가 확인한 뒤에만 앱을 공개한다. 앱을 공개한 직후 최소 앱 버전을 올린다.
 
 ## 바뀌는 것
 
 - 메신저 DB 3 → 5(고정·저장함, 내 상태). Folio DB 마이그레이션 3개 추가: `20261214100001`, `20261214100101`, `20261214200001`.
-- 서버 프로그램의 새 버전 번호가 필요하다(`messenger/server/package.json`, `src/version.ts`). 배포물은 `New-ReleaseLayout.ps1 -Schema 5`로 만든다.
+- 서버 배포물은 `New-ReleaseLayout.ps1 -Version 0.5.0 -Schema 5`로 만든다. 업데이트용이라 PostgreSQL 실행 파일(`pgsql\`)은 넣지 않는다. 새 PC에 처음 설치할 때는 0.4.0으로 설치한 뒤 업데이트한다.
 - 앱 설치 파일은 33.1 MiB에서 44.3 MiB가 된다(llama.cpp 실행 파일). 모델은 들어 있지 않다. 빌드하는 PC에서 GitHub와 apache.org를 받을 수 있어야 한다.
 
 ## 순서
@@ -19,7 +19,7 @@
    ```
 2. 복구 시험을 한 번 돌린다. 앱의 관리자 → 운영에 첫 결과가 나온다: `powershell -NoProfile -ExecutionPolicy Bypass -File .\Test-FolioRestoreDrill.ps1`(새 판은 저장소 `messenger/installer/tools`).
 3. 앱을 릴리스한다.
-4. **앱 릴리스가 받아지는 것을 확인한 직후 최소 앱 버전을 새 번호로 올린다**: `pt admin meta set --min-app-version <새 번호> --latest-app-version <새 번호> --reason "시나리오 원고 보호"`. 이유는 아래.
+4. **앱 릴리스가 받아지는 것을 확인한 직후 최소 앱 버전을 0.9.0으로 올린다**: `pt admin meta set --min-app-version 0.9.0 --latest-app-version 0.9.0 --reason "시나리오 원고 보호"`. 이유는 아래.
 
 ## 최소 앱 버전을 올려야 하는 이유
 

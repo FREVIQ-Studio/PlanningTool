@@ -1,3 +1,19 @@
 /* 설정 → 알림 → 알림 멈추기 */
 .fn-gate { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
 .fn-gate h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+.fn-gate-status { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--muted); font-size: 12px; }
+.fn-gate-status svg { flex: none; }
+.fn-quiet { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; width: 100%; padding-left: 24px; box-sizing: border-box; }
+.fn-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.fn-rule { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.fn-days { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.fn-day { width: 28px; height: 26px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.fn-day:hover:not(:disabled) { color: var(--text); }
+.fn-day[aria-pressed='true'] { background: var(--surface); color: var(--text); font-weight: 600; border-color: var(--line); box-shadow: var(--shadow-card); }
+.fn-range { display: inline-flex; align-items: center; gap: 6px; }
+.fn-time { height: 30px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text); padding: 0 var(--sp-2); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.fn-next { min-width: 40px; }
+.fn-day:disabled, .fn-time:disabled { opacity: .5; cursor: default; }
+.fn-day:focus-visible, .fn-time:focus-visible { outline: var(--focus); outline-offset: 1px; }
+/* 위쪽 종 단추의 알림 목록 위 */
+.a-notification-popover > .fn-gate-status { margin-bottom: 6px; border: 1px solid var(--line); background: var(--surface); }

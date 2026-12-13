@@ -1,14 +1,16 @@
 // 알림을 막을지 정하는 곳은 여기 하나다(decideGate). 알림 창·소리·벨·통화 수신 창·앱 안 토스트가 모두 이 결과를 따른다.
-// - 막는 까닭(화면 공유 중 등)마다 무엇을 통과시키는지 한 줄로 적고, 여러 까닭이 겹치면 모두 통과시킨 것만 남긴다.
+// - 막는 까닭(화면 공유 중, 조용한 시간)마다 무엇을 통과시키는지 한 줄로 적고, 여러 까닭이 겹치면 모두 통과시킨 것만 남긴다.
 // - 새 까닭을 더할 때는 GateInput에 값을, causesOf에 한 줄을 더한다. Rust(popup.rs)는 결과만 받아 지킨다.
 // - 안 읽은 수·트레이 점·알림함은 건드리지 않는다.
 
 export interface GateInput {
   /** 내가 화면을 공유하는 중이고, 그동안 멈추기로 했다 */
   sharing: boolean;
+  /** 지금이 조용한 시간이면 그동안에도 받을 것, 아니면 null */
+  quiet: { allowMentions: boolean; allowCalls: boolean } | null;
 }
 
-export type GateReason = 'sharing';
+export type GateReason = 'sharing' | 'quiet';
 
 /** true면 통과 */
 export interface Gate {
@@ -33,6 +35,7 @@ function causesOf(i: GateInput): Cause[] {
   const out: Cause[] = [];
   // 공유 화면에 보이거나 함께 나가는 것을 막는다. 전화는 놓치지 않게 수신 창만 소리 없이 띄운다
   if (i.sharing) out.push({ reason: 'sharing', popup: false, mention: false, ring: false, callWindow: true, clear: true });
+  if (i.quiet) out.push({ reason: 'quiet', popup: false, mention: i.quiet.allowMentions, ring: i.quiet.allowCalls, callWindow: i.quiet.allowCalls, clear: false });
   return out;
 }
 

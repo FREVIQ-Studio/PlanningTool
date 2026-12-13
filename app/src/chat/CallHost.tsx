@@ -16,6 +16,7 @@ import {
 } from './calls';
 import { getUserVolume, getUserVolumes, setUserVolume, setVoicePrefs, subscribeVoicePrefs, useVoicePrefs } from '../voice/prefs';
 import { useAudioDevices } from '../voice/devices';
+import { useGate } from '../notify/gateStore';
 import { openScreenPopout, ScreenFrames } from '../call/frames';
 
 let shared: { ctl: ChatController; m: CallManager } | null = null;
@@ -109,7 +110,8 @@ export function CallHost({ ctl }: { ctl: ChatController }) {
     return () => clearInterval(t);
   }, [ringing]);
 
-  const incoming = m.incoming();
+  // 조용한 시간에 전화를 받지 않기로 했으면 수신 창과 벨을 모두 띄우지 않는다(notify/gate.ts)
+  const incoming = useGate().callWindow ? m.incoming() : null;
   const screenFn = typeof (voice as unknown as { startScreenShare?: unknown }).startScreenShare === 'function';
   const view: CallWindowView = useMemo(() => callWindowView({
     calls, incoming, voice: v, screenFn, me: data.me?.id, prefs, mainFocused: focused,

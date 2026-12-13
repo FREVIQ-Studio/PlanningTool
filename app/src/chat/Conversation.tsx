@@ -10,6 +10,7 @@ import type { ChannelView, Message } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, typingUsers, type ChatData, type Pending } from './store';
 import { DayDivider, MessageRow, needsDayDivider } from './MessageRow';
+import { PinsButton } from './PinSave';
 import { ChatComposer } from './ChatComposer';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
@@ -136,6 +137,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
     {onClosePanel ? <header className="chat-conv-head">
       <h2><MessageSquareText size={16} /><span>채팅</span></h2>
       <div className="chat-conv-tools">
+        <PinsButton ctl={ctl} data={data} channel={channel} />
         {channel.me && <IconButton label={channel.me.muted ? '알림 켜기' : '음소거'} aria-pressed={channel.me.muted} onClick={() => void toggle('muted')}>
           {channel.me.muted ? <BellOff size={16} /> : <Bell size={16} />}</IconButton>}
         <IconButton label="채팅 닫기" onClick={onClosePanel}><X size={16} /></IconButton>
@@ -146,6 +148,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
       <div className="chat-conv-tools">
         <CallButton ctl={ctl} channel={channel} />
         {archived && <span className="chat-pill"><Archive size={13} /> 보관됨</span>}
+        <PinsButton ctl={ctl} data={data} channel={channel} />
         <span className="chat-pill" title="구성원 수"><Users size={13} /> {channel.member_count}</span>
         {channel.me && <IconButton label={channel.me.starred ? '즐겨찾기 빼기' : '즐겨찾기'} aria-pressed={channel.me.starred} onClick={() => void toggle('starred')}>
           <Star size={16} fill={channel.me.starred ? 'currentColor' : 'none'} /></IconButton>}

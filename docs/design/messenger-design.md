@@ -475,6 +475,8 @@ SQLite를 쓴다. 설정: WAL, `synchronous=FULL`(정전 때 마지막 쓰기까
 | `mentions` | message, 종류(user·channel·here), 대상 | 서버가 본문에서 뽑는다. 클라이언트가 보낸 목록은 믿지 않는다. 채널 구성원이 아닌 사람은 넣지 않는다 |
 | `refs` | message, 종류(doc·item·issue·build·msg), 대상 ID, 버전 | 본문의 공유 코드에서 뽑는다. 1단계부터 채운다(조회 화면은 2단계) |
 | `reactions` | message, user, 이모지, 시각 | `(message, user, 이모지)` 유일. 메시지당 이모지 50종 |
+| `pins` | message, channel, 고정한 사람, 시각 | 메시지 하나에 하나. 채널마다 50개(6.7) |
+| `saved_messages` | user, message, 시각 | `(user, message)` 유일. 본인만 본다. 한 사람 1,000개(6.7) |
 | `files` | id(uuid), 올린 사람, 원래 이름, 형식(서버가 판별), 크기, sha256, 너비·높이(이미지 헤더에서 읽은 값), 상태(ready·blocked), message, 시각 | 내용은 불변. 메시지에 붙기 전에는 올린 사람만 본다 |
 | `thread_subs` | root message, user, 마지막 읽은 답글 id | 답글을 썼거나 멘션됐거나 직접 구독한 스레드 |
 | `events` | id(전역 증가), channel, `target_user_id`, 종류, 내용(JSON), 시각 | 이어 받기용 변경 기록. 30일 보관. `target_user_id`가 있으면 그 사용자에게만 간다(7.3) |
@@ -555,6 +557,24 @@ SQLite를 쓴다. 설정: WAL, `synchronous=FULL`(정전 때 마지막 쓰기까
 | 보존 | 무기한 [결정] | |
 
 용량 어림: 하루 1,500건(많이 쓰는 경우) × 250일 = 연 37만 건. 행·색인 합쳐 연 0.3~0.5GB. 파일은 하루 이미지 50장이면 연 10~25GB.
+
+### 6.7 메시지 고정과 개인 저장함
+
+서버 스키마 4(`pins`, `saved_messages`)와 `/v1/meta`의 `features`에 `pins`, `saved`가 있는 서버부터 쓴다. 새 표만 더하므로 옛 앱은 그대로 돈다(모르는 이벤트와 필드는 버린다). 옛 서버에서는 새 앱이 단추를 숨기고, `pt`는 `server_outdated`로 멈춘다.
+
+**고정 — 채널의 것**
+
+- 채널 구성원이면 누구나(열람자 포함) 최상위 글과 스레드 답글을 고정한다. 채널마다 50개까지(`pin_limit`). 통화 기록 같은 안내 메시지는 고정하지 않는다(`not_pinnable`).
+- 푸는 사람: 고정한 사람, 글쓴이, 채널 소유자, 관리자(재확인 30분 안, 감사 기록 `message.unpin_as_admin`). DM은 구성원 모두. AI는 자기가 고정했거나 쓴 글만. 그 밖에는 `unpin_forbidden`.
+- 보관된 채널은 목록만 본다. 비공개 채널·DM의 구성원이 아니면 다른 경로와 같이 404.
+- 고정·풀기는 채널 이벤트 `pin.added`·`pin.removed`로 바로 보인다. 메시지를 지우면 고정도 풀린다. 고정해도 알림은 보내지 않는다.
+- 화면: 채널 머리의 핀 단추(개수)를 누르면 최근에 고정한 것부터 목록이 열린다. 글을 누르면 그 자리로 간다. 포스트형 채널과 음성 채널 채팅에도 있다.
+
+**저장함 — 그 사람의 것**
+
+- 읽을 수 있는 메시지를 담는다. 한 사람 1,000개까지(`saved_limit`). 목록·동기화·이벤트(`saved.added`·`saved.removed`)가 모두 본인에게만 간다. 누가 저장했는지 보는 경로는 관리자에게도 없다.
+- 목록은 지금 구성원인 채널의 글만 보인다. 나간 채널의 글은 다시 들어가면 보인다. 저장한 글을 글쓴이가 지우면 저장함에서도 사라진다.
+- 화면: 메신저 왼쪽 위 "저장함"(`/chat/saved`).
 
 ---
 
@@ -840,6 +860,10 @@ Folio의 기존 알림함(댓글 멘션, 담당 지정 등)은 그대로 둔다.
 | 명령 | 등급 | 사람 | AI 능력 |
 | --- | --- | --- | --- |
 | `chat react add/rm` | W | 채널 구성원 | `chat.write` |
+| `chat pin list` | R | 채널 구성원 | |
+| `chat pin add/rm` | W | 채널 구성원(풀기는 6.7) | `chat.write` |
+| `chat saved list` | R | 본인 | |
+| `chat saved add/rm` | W | 본인 | `chat.write` |
 | `chat channel get/members/create/update/leave/invite` | R/W | editor(만들기), 구성원 | `chat.manage`(쓰기) |
 | `chat channel archive/kick` | D | 채널 소유자·admin | `chat.manage` |
 | `chat search`의 `--from --after --before --has-file` | R | 구성원 | 읽기 |

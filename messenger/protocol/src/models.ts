@@ -13,6 +13,10 @@ export const LIMITS = {
   /** 내 채널 순서에 둘 수 있는 채널 수(서버 0.3.0) */
   channelOrderMax: 2000,
   reactionsPerMessageMax: 50,
+  /** 한 채널에 고정할 수 있는 메시지 */
+  pinsPerChannelMax: 50,
+  /** 한 사람의 저장함 */
+  savedPerUserMax: 1000,
   emojiMax: 64,
   fileBytesMax: 25 * 1024 * 1024,
   fileNameMax: 255,
@@ -87,6 +91,8 @@ export const Channel = z.object({
   mode: ChannelMode.default('chat'),
   /** 음성 채널에 지금 들어와 있는 사람(정렬). 그 밖에는 빈 배열 */
   voice_user_ids: z.array(UserId).default([]),
+  /** 고정한 메시지 수. 'pins' 기능이 있는 서버만 준다 */
+  pin_count: z.number().int().nonnegative().optional(),
 });
 export type Channel = z.infer<typeof Channel>;
 
@@ -211,6 +217,8 @@ export const Message = z.object({
   reactions: z.array(ReactionSummary),
   /** 포스트형 채널의 글(최상위 메시지) 제목. 그 밖에는 null. 0.7.0에 더함 */
   title: z.string().nullable().default(null),
+  /** 채널에 고정한 시각(고정하지 않았으면 null). 'pins' 기능이 있는 서버만 준다 */
+  pinned_at: Timestamp.nullable().optional(),
 });
 export type Message = z.infer<typeof Message>;
 

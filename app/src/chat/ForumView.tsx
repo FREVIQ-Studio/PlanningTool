@@ -13,6 +13,7 @@ import { channelTitle, type ChatData } from './store';
 import { ChatComposer } from './ChatComposer';
 import { isInlineImage } from './MessageParts';
 import { useMembers } from './Conversation';
+import { PinsButton } from './PinSave';
 import { chat, errorText } from './transport';
 import { fmtDateTime } from '../lib/format';
 
@@ -109,6 +110,7 @@ export function ForumView({ ctl, data, channel, threadId, onOpenThread, readOnly
       <h2><LayoutList size={16} /><span>{name}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
+        <PinsButton ctl={ctl} data={data} channel={channel} />
         {!disabled && !writing && <Button variant="primary" onClick={() => setWriting(true)}><Plus size={14} /> 새 글</Button>}
       </div>
     </header>

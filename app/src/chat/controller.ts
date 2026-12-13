@@ -2,7 +2,7 @@
 // React 밖에 두어 시험할 수 있게 한다. 화면은 ChatProvider로 하나를 만들어 쓴다.
 import type { ChannelMode, ChannelView, Message, NotificationItem, ServerEvent } from './protocol';
 import {
-  applyEphemeral, applyEvent, applyMessage, applyPage, applyReplies, applySync, ChatStore, setRead,
+  applyEphemeral, applyEvent, applyMessage, applyPage, applyReplies, applySync, ChatStore, setPin, setRead, setSaved,
   type Ephemeral, type Pending, type SyncData,
 } from './store';
 import { chat as defaultTransport, errorReason, errorText, isChatError, newRequestId, onFrame, onStatus, type ConnStatus, type Frame } from './transport';
@@ -142,7 +142,7 @@ export class ChatController {
   private async loadFeatures(retry = true): Promise<void> {
     try {
       const features = (await this.t.request('meta')).features ?? [];
-      this.store.update((d) => (d.features.join() === features.join() ? d : { ...d, features }));
+      this.store.update((d) => (d.features?.join() === features.join() ? d : { ...d, features }));
     } catch {
       if (retry) setTimeout(() => { if (!this.stopped) void this.loadFeatures(false); }, 5_000);
     }
@@ -272,6 +272,22 @@ export class ChatController {
       this.store.update((d) => applyEvent(d, ev(has)));
       throw e;
     }
+  }
+
+  // ── 고정·저장함 (설계 6.7) ───────────────────────────
+  pins(channelId: number) {
+    return this.t.request('pinList', { params: { channel_id: channelId } });
+  }
+  async setPinned(m: Message, on: boolean): Promise<void> {
+    const r = await this.t.request(on ? 'pinAdd' : 'pinRemove', { params: { message_id: m.id } });
+    this.store.update((d) => setPin(d, r.channel_id, r.message_id, r.pinned_at, r.pin_count));
+  }
+  saved(cursor?: string) {
+    return this.t.request('savedList', { query: { cursor, limit: 30 } as never });
+  }
+  async setSaved(messageId: number, on: boolean): Promise<void> {
+    const r = await this.t.request(on ? 'savedAdd' : 'savedRemove', { params: { message_id: messageId } });
+    this.store.update((d) => setSaved(d, messageId, r.saved));
   }
 
   /** 읽음(설계 6.3): 올리기만 한다. 응답의 수로 덮어쓴다 */

@@ -22,6 +22,8 @@ export type Action =
   | 'channel.kick'
   | 'message.edit'
   | 'message.delete'
+  | 'message.pin'
+  | 'message.unpin'
   | 'message.broadcast'
   | 'dm.open_new'
   | 'file.upload_over_caution';
@@ -30,6 +32,7 @@ export interface Target {
   channel?: ChannelRow;
   member?: MemberRow | null;
   message?: MessageRow;
+  pin?: { pinned_by: string };
   usageLevel?: 'ok' | 'caution' | 'limit' | 'critical';
 }
 
@@ -79,6 +82,21 @@ export function authorize(actor: Actor, action: Action, t: Target = {}): void {
     case 'message.delete':
       if (t.message!.kind !== 'user' || t.message!.user_id !== actor.id) throw E.forbidden('not_author', '본인 메시지만 고칠 수 있습니다.');
       return;
+    case 'message.pin':
+      authorize(actor, 'channel.post', t);
+      return;
+    case 'message.unpin':
+      // 고정한 사람·글쓴이·채널 소유자·관리자(재확인 30분). DM은 구성원 모두. AI는 자기가 고정했거나 쓴 것만
+      authorize(actor, 'channel.post', t);
+      if (t.pin!.pinned_by === actor.id || t.message!.user_id === actor.id) return;
+      if (!actor.isAi) {
+        if (t.channel!.kind === 'dm' || t.channel!.kind === 'group_dm' || t.member!.role === 'owner') return;
+        if (actor.role === 'admin') {
+          if (!actor.adminWindow) throw E.unauth('reverify_required', '관리 동작은 30분 안에 다시 확인해야 합니다.');
+          return;
+        }
+      }
+      throw E.forbidden('unpin_forbidden', '고정한 사람, 글쓴이, 채널 소유자나 관리자만 고정을 풀 수 있습니다.');
     case 'message.broadcast':
       if (actor.isAi) throw E.forbidden('ai_broadcast_forbidden', 'AI는 @채널·@여기를 쓸 수 없습니다.');
       return;

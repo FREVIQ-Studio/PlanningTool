@@ -5,6 +5,7 @@ import { authorize, messageFor, readableChannelFor } from '../authz';
 import { E } from '../util/errors';
 import { iso, qs } from '../util/misc';
 import { emit } from './events';
+import { forgetMessage } from './pins';
 import { extractMentions, extractRefs, indexTokens, preview, toSearchText } from './text';
 import { messageView, messageViews, prefsOf, type ChannelRow, type FileRow, type MemberRow, type MessageRow } from './views';
 
@@ -271,7 +272,7 @@ export function editMessage(ctx: AppContext, actor: Actor, id: number, body: str
   }
 }
 
-/** 소프트 삭제: 본문·검색글·색인·첨부 연결·멘션·참조·반응을 지우고 자리만 남긴다 */
+/** 소프트 삭제: 본문·검색글·색인·첨부 연결·멘션·참조·반응·고정·저장을 지우고 자리만 남긴다 */
 export function deleteMessage(ctx: AppContext, actor: Actor, id: number): MessageRow {
   const { db } = ctx;
   const a = messageFor(db, actor, id);
@@ -284,6 +285,7 @@ export function deleteMessage(ctx: AppContext, actor: Actor, id: number): Messag
   db.run('delete from mentions where message_id = ?', id);
   db.run('delete from refs where message_id = ?', id);
   db.run('delete from reactions where message_id = ?', id);
+  forgetMessage(ctx, actor, a.message);
   db.run('insert into audit_log (actor, action, target, route, created_at) values (?, ?, ?, ?, ?)', actor.id, 'message.delete', String(id), 'messages.delete', now);
   const row = getRow(ctx, id);
   emit(ctx, 'message.deleted', a.channel.id, null, {

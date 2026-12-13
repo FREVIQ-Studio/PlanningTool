@@ -11,6 +11,7 @@ import '../styles/laneA/collaboration.css';
 import { ReviewPanel } from '../v040/ReviewPanel';
 import { DocIssuesCard } from '../v040/SpecHandoff';
 import { DataTablePanel } from '../v040/DataTablePanel';
+import { MentionedChats } from '../chat/MentionedChats';
 
 export function AiRevisionNotice({ doc, revision, tab }: DocSlotProps) {
   const delegate = useMemberName(revision.ai_delegator);
@@ -39,6 +40,7 @@ export function DocExtras({ doc, revision, tab }: DocSlotProps) {
           {link.target_versions.some(Boolean) && <small className="muted"> · 참조 {link.target_versions.filter(Boolean).map((version) => `v${version}`).join(', ')}</small>}
         </li>)}</ul>}
     </Card>
+    <MentionedChats target={{ kind: 'doc', id: doc.id, version: tab === 'published' ? revision.version_no ?? undefined : undefined }} />
     <DocIssuesCard doc={doc} revision={tab === 'published' ? revision : null} />
     {revision.version_no === null && !doc.deleted_at && <ReviewPanel doc={doc} revision={revision} />}
     {tab === 'published' && revision.version_no !== null && !doc.deleted_at && <Acknowledgment revisionId={revision.id} />}

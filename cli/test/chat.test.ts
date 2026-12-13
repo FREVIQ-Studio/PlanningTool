@@ -208,6 +208,14 @@ describe.skipIf(!openssl)('pt chat e2e (PGlite + 메신저 흉내)', () => {
     r = await pt('vw', ['chat', 'search', '다시 확인']);
     expect(r.out.data.map((h: any) => h.id)).toContain(msgId);
     expect(r.out.untrusted_content).toBe(true);
+    // 언급된 대화: 코드를 인용한 메시지만, 버전으로 좁히기, 틀린 코드는 사용법 오류
+    r = await pt('vw', ['chat', 'refs', 'DOC-12']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data).toMatchObject({ code: 'DOC-12' });
+    expect(r.out.data.messages.find((x: any) => x.id === msgId)).toMatchObject({ channel_name: '전투-기획', versions: [3] });
+    expect(r.out.untrusted_content).toBe(true);
+    expect((await pt('vw', ['chat', 'refs', 'doc-12@v4'])).out.data).toMatchObject({ total: 0, messages: [] });
+    expect((await pt('vw', ['chat', 'refs', '전투'])).code).toBe(2);
     const tmp = await pt('ed', ['chat', 'send', '전투-기획', '--body', '지울 글']);
     r = await pt('vw', ['chat', 'delete', String(tmp.out.data.message.id)]);
     expect(r.code).toBe(4);

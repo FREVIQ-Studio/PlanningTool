@@ -336,6 +336,24 @@ export const SearchQuery = z.object({
 export const SearchHit = z.object({ message: Message, channel_name: z.string().nullable(), channel_kind: ChannelKind });
 export const SearchResponse = z.object({ hits: z.array(SearchHit), next_cursor: PageCursor.nullable() });
 
+// ── 언급된 대화: 공유 코드를 인용한 메시지 (메시지별 참조 refs 표) ──
+export const RefKind = z.enum(['doc', 'item', 'issue', 'build']);
+export type RefKind = z.infer<typeof RefKind>;
+/** kind별 대상: doc·item·issue는 번호, build는 이름(0.0.3). 대소문자를 가리지 않는다 */
+export const RefMessagesQuery = z.object({
+  kind: RefKind,
+  target: z.string().regex(/^(?:[1-9]\d{0,17}|\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9]{1,20})?)$/),
+  /** 이 버전을 인용한 것만(DOC-12@v3). 없으면 버전과 상관없이 모두 */
+  version: QInt(z.number().int().min(1).max(999_999_999)).optional(),
+  include_dm: QBool.default(false),
+  cursor: PageCursor.optional(),
+  limit: Limit,
+});
+/** versions: 그 메시지가 인용한 버전들(버전 없이 인용했으면 빈 배열) */
+export const RefHit = SearchHit.extend({ versions: z.array(z.number().int().positive()) });
+/** 요청한 사람이 구성원인 채널만. 최신순. total은 같은 조건의 전체 수 */
+export const RefMessagesResponse = z.object({ hits: z.array(RefHit), total: z.number().int().nonnegative(), next_cursor: PageCursor.nullable() });
+
 // ── 파일 (설계 6.5, 11.4) ───────────────────────
 // POST /v1/files: 본문은 파일 바이트 그대로. 헤더 content-type, content-length,
 // x-pt-file-name(encodeURIComponent), x-pt-file-sha256. 파일 ID는 요청 ID에서 만든다(fileIdFromRequestId).
@@ -470,6 +488,7 @@ export const ROUTES = {
   threadUnsubscribe: P('threads.unsubscribe', 'DELETE', '/v1/threads/{message_id}/subscription', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, params: MessageParams, response: ThreadSubscriptionResponse }),
 
   search: P('search', 'GET', '/v1/search', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, query: SearchQuery, response: SearchResponse }),
+  refMessages: P('refs.messages', 'GET', '/v1/refs', { auth: 'session', write: false, aiCap: null, phase: 2, ...N, query: RefMessagesQuery, response: RefMessagesResponse }),
 
   fileUpload: P('files.upload', 'POST', '/v1/files', { auth: 'session', write: true, aiCap: 'chat.write', phase: 1, ...N, body: 'binary', response: FileResponse }),
   fileMeta: P('files.meta', 'GET', '/v1/files/{file_id}/meta', { auth: 'session', write: false, aiCap: null, phase: 1, ...N, params: FileParams, response: FileMetaResponse }),

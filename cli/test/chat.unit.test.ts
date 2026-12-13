@@ -139,7 +139,7 @@ describe('레지스트리·MCP', () => {
     const tools = listTools(false);
     expect(tools.map((t) => t.name)).toEqual(['pt_describe', 'pt_query', 'pt_mutate', 'pt_danger', 'pt_admin']);
     const en = (n: string) => (tools.find((t) => t.name === n)!.inputSchema as { properties: { command: { enum: string[] } } }).properties.command.enum;
-    expect(en('pt_query')).toEqual(expect.arrayContaining(['chat.read', 'chat.search', 'chat.inbox', 'admin.messenger.show']));
+    expect(en('pt_query')).toEqual(expect.arrayContaining(['chat.read', 'chat.search', 'chat.refs', 'chat.inbox', 'admin.messenger.show']));
     expect(en('pt_mutate')).toEqual(expect.arrayContaining(['chat.send', 'chat.reply', 'chat.mark-read', 'chat.presence.set', 'chat.presence.clear', 'chat.file.upload']));
     expect(en('pt_danger')).toContain('chat.channel.archive');
     expect(en('pt_admin')).toContain('admin.messenger.set');

@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import { extractShareCodes } from '../../../app/src/lib/shareCode';
 import {
   DirectoryClaims, ERROR_CODES, HEADERS, LIMITS, ROUTES, SERVER_FEATURES, SIGN_CONTEXT, TicketClaims, computeInputHash, fileIdFromRequestId, signInput,
   type ErrorCode, type FileMeta, type Message, type RouteDef, type SignedBlob, type User,
@@ -379,6 +380,23 @@ export async function startMockMessenger(o: MockOptions) {
         return words.every((w) => x.body.toLowerCase().includes(w));
       }).reverse().slice(0, query.limit as number);
       return { hits: hits.map((x) => { const c = st.channels.get(x.channel_id)!; return { message: msgView(x), channel_name: c.name, channel_kind: c.kind }; }), next_cursor: null };
+    },
+    'refs.messages': ({ uid, query }) => {
+      const refsOf = (x: Msg) => extractShareCodes(x.body).map(({ target: t }) => ({
+        kind: t.kind, target: t.kind === 'build' ? t.name : String(t.id), version: 'version' in t ? t.version ?? 0 : 0,
+      })).filter((r) => r.kind === query.kind && r.target === query.target);
+      const all = [...st.messages.values()].filter((x) => {
+        const c = st.channels.get(x.channel_id)!;
+        if (x.deleted_at || !c.members.has(uid) || ((c.kind === 'dm' || c.kind === 'group_dm') && !query.include_dm)) return false;
+        return refsOf(x).some((r) => query.version === undefined || r.version === query.version);
+      }).reverse();
+      return {
+        hits: all.slice(0, query.limit as number).map((x) => {
+          const c = st.channels.get(x.channel_id)!;
+          return { message: msgView(x), channel_name: c.name, channel_kind: c.kind, versions: refsOf(x).map((r) => r.version).filter((v) => v > 0) };
+        }),
+        total: all.length, next_cursor: null,
+      };
     },
     'files.upload': ({ uid, headers, raw, requestId }) => {
       const name = decodeURIComponent(String(headers[HEADERS.fileName] ?? ''));

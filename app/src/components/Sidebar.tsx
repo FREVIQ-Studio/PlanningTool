@@ -12,6 +12,7 @@ import type { Build, BuildItem, Category } from '../lib/types';
 import { DisciplineDot, useAsk, useRun } from './ui';
 import { canWriteBuild } from '../lib/perm';
 import { TreeBadgeSlot } from './TreeBadgeProvider';
+import { FavoriteDocs } from '../docs/favorites';
 
 function loadOpen(): Record<string, boolean> {
   try { return JSON.parse(localStorage.getItem('sidebar-open') ?? '{}'); } catch { return {}; }
@@ -82,6 +83,7 @@ export function Sidebar() {
       <NavLink to="/docs">기획서 라이브러리</NavLink>
       <NavLink to="/builds">빌드 관리</NavLink>
       <NavLink to="/issues">이슈 보드</NavLink>
+      <FavoriteDocs />
       <div className="side-sep">빌드</div>
       <div className="tree">
         {(builds.data ?? []).filter((b) => b.status !== 'archived').map((b, idx) => (

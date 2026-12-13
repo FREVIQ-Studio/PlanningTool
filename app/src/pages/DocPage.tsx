@@ -15,6 +15,7 @@ import { AiRevisionNotice, DocExtras } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
 import { Badge, Button, PillTabs } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
+import { FavoriteButton } from '../docs/favorites';
 import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
@@ -130,6 +131,8 @@ function DocumentDetail() {
         </div>
         <div className="actions">
           {!d.deleted_at && <DocCheckButton docId={d.id} tree={descendantIds(docs.data, d.id)} />}
+          <FavoriteButton docId={d.id} title={d.title} text />
+          {!d.deleted_at && <Link className="btn" to={`/docs/side?a=${d.id}${version ? `@v${version}` : effectiveTab === 'draft' ? '@draft' : ''}`} title="다른 기획서나 버전을 옆에 놓고 보기">나란히 보기</Link>}
           <button onClick={copyCode}>코드 복사</button>
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}

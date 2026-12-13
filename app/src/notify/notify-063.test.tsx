@@ -10,8 +10,11 @@ import { DEFAULT_SOUND, normalizeSound, readSound, saveSound, useSoundPrefsSync 
 import { SoundSettings } from './SoundSettings';
 import { NotifySoundMenu } from '../chat/NotifySoundMenu';
 import { readChatNotify } from '../chat/notifyPrefs';
-import { avatarHue, canAct, cardLabel, cardPill, depthOf, relTime, splitMentions, MAX_CARDS } from './popupModel';
-import { readStyle, saveStyle, usePopupStyleSync } from './stylePrefs';
+import { contrast, mix } from '../theme/color';
+import { buildTokens } from '../theme/engine';
+import { builtinTheme } from '../theme/presets';
+import { avatarColors, avatarHue, canAct, cardLabel, cardPill, depthOf, relTime, splitMentions, MAX_CARDS } from './popupModel';
+import { readStyle, readTone, saveStyle, saveTone, usePopupStyleSync } from './stylePrefs';
 import { StyleSettings } from './StyleSettings';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -88,6 +91,28 @@ describe('알림 창 글자', () => {
   });
 });
 
+describe('화이트·다크 알림 창의 글자 대비(WCAG AA)', () => {
+  it.each(['folio-light', 'folio-dark'])('%s: 카드 글자·칩·단추·배지가 4.5:1 이상', (id) => {
+    const def = builtinTheme(id)!;
+    const t = buildTokens(def);
+    const [text, surface] = [t['--text'], t['--surface']];
+    // popup.css의 카드 바탕: 글래스(어두우면 위쪽이 조금 밝다), 소프트, 미니멀
+    const cards = def.scheme === 'dark'
+      ? [mix(surface, text, 0.12), surface, mix(t['--bg'], surface, 0.55)]
+      : [surface, mix(t['--bg'], surface, 0.97)];
+    const pairs: [string, string][] = cards.flatMap((c): [string, string][] => [
+      [text, c], [mix(surface, text, 0.8), mix(c, text, 0.06)], [t['--muted'], c],
+    ]);
+    pairs.push([t['--link'], t['--selection']], [t['--warn'], t['--warn-bg']], [text, t['--surface-2']], [t['--muted'], t['--surface-2']],
+      [t['--on-primary'], t['--primary-bg']], [t['--ok'], surface], [t['--danger'], surface], [t['--info'], surface]);
+    for (const [fg, bg] of pairs) expect(contrast(fg, bg), `${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('아바타 첫 글자(흰색)는 어떤 이름 색에서도 4.5:1 이상', () => {
+    for (let h = 0; h < 360; h++) for (const c of avatarColors(h)) expect(contrast('#FFFFFF', c)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('알림 창 카드 모양', () => {
   it('채널 알약, @멘션 칩, 쌓임 깊이, 최대 5장', () => {
     expect(MAX_CARDS).toBe(5);
@@ -123,9 +148,35 @@ describe('알림 창 모양 설정(이 PC·사용자별)', () => {
     expect(readStyle(OTHER)).toBe('glass');
     function Probe() { usePopupStyleSync(ME, '김민성'); return null; }
     render(<Probe />);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'minimal', me: '김민성' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'minimal', tone: 'app', me: '김민성' }));
     saveStyle(ME, 'soft');
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'soft', me: '김민성' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'soft', tone: 'app', me: '김민성' }));
+  });
+
+  it('색은 앱 테마가 기본이고, 화이트·다크를 사용자마다 기억해 Rust에 알린다', async () => {
+    expect(readTone(ME)).toBe('app');
+    localStorage.setItem(`folio.notify.tone.${ME}`, 'neon');
+    expect(readTone(ME)).toBe('app');
+    saveTone(ME, 'light');
+    expect(readTone(ME)).toBe('light');
+    expect(readTone(OTHER)).toBe('app');
+    function Probe() { usePopupStyleSync(ME, '김민성'); return null; }
+    render(<Probe />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'glass', tone: 'light', me: '김민성' }));
+    saveTone(ME, 'dark');
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('notify_set_style', { style: 'glass', tone: 'dark', me: '김민성' }));
+  });
+
+  it('설정 화면에서 색을 골라도 모양과 앱 테마는 그대로다', () => {
+    render(<StyleSettings uid={ME} me="김민성" />);
+    expect(screen.getByRole('radio', { name: '앱 테마 따라가기' }).getAttribute('aria-checked')).toBe('true');
+    const before = document.documentElement.getAttribute('style');
+    fireEvent.click(screen.getByRole('radio', { name: '다크' }));
+    expect(readTone(ME)).toBe('dark');
+    expect(readStyle(ME)).toBe('glass');
+    expect(screen.getByRole('radio', { name: '다크' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.getAttribute('style')).toBe(before);
+    expect(localStorage.getItem('folio-theme')).toBeNull();
   });
 
   it('설정 화면에서 고르고 테스트 알림을 띄운다', () => {

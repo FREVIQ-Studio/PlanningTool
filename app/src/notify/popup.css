@@ -1,5 +1,6 @@
 /* Folio 알림 창 (0.6.3). 창 배경은 투명하고 카드만 보인다.
-   모양 세 가지: html[data-style=glass|soft|minimal], 밝기: html[data-theme=dark|light].
+   모양 세 가지: html[data-style=glass|soft|minimal], 밝기: html[data-theme=dark|light],
+   색 고르기: html[data-tone=app|light|dark](app이면 앱 테마, 아니면 Folio 라이트·다크 고정).
    글래스의 흐림(backdrop-filter)은 창 안 내용만 흐린다. 투명 창 뒤 바탕화면은 흐릴 수 없어서(Windows 10·11 모두)
    불투명도를 조금 올리고 위쪽 하이라이트·얇은 광택으로 유리 느낌을 낸다.
    카드 바깥 그림자는 두지 않는다(밝은 바탕화면에서 검은 번짐으로 보였다). 1px 테두리와 위쪽 하이라이트로 가장자리를 낸다. */
@@ -122,6 +123,7 @@ html[data-style='minimal'] .fn-progress { display: block; position: relative; he
   color: var(--on-vivid); font-weight: 700; font-size: 14px;
   background: linear-gradient(135deg, hsl(var(--fn-hue, 250) 72% 58%), hsl(calc(var(--fn-hue, 250) + 40) 70% 52%));
 }
+html:is([data-tone='light'], [data-tone='dark']) .fn-avatar-who { background: linear-gradient(135deg, var(--fn-av-a), var(--fn-av-b)); }
 .fn-avatar-app { background: var(--accent-grad); color: var(--hero-text); }
 .fn-badge {
   position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;

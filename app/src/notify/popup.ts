@@ -2,17 +2,17 @@
 // - 몇 초 뒤 사라지고, 마우스를 올리고 있으면 남는다. 누르면 본 창이 앞으로 와서 그 화면으로 간다. X로 닫는다.
 // - 최대 5장. 최신이 맨 아래, 위로 갈수록 작고 흐리다. 새 카드가 오거나 닫히면 나머지는 미끄러지듯 자리를 옮긴다
 //   (FLIP: transform·opacity만 움직인다). 쌓인 카드는 창 아래에 붙어 있고, 창이 줄어드는 것은 자리를 다 옮긴 뒤다.
-// - 모양 세 가지(글래스·소프트 모던·미니멀 슬릭)는 popup://style로 바뀐다. 색은 앱 테마(토큰)를 따른다.
+// - 모양 세 가지(글래스·소프트 모던·미니멀 슬릭)는 popup://style로 바뀐다. 색은 앱 테마(토큰)를 따르거나, 이 창만 화이트·다크로 둔다.
 // - 소프트 모던은 빠른 답장·읽음 처리를 한다(popup_reply·popup_mark_read, 카드 ID만 보낸다).
 // - 창 크기와 자리는 Rust가 정한다. 여기서는 내용 높이만 알린다(popup_layout, 0이면 숨김).
 // - 글자는 모두 textContent로 넣는다(서버가 준 미리보기를 HTML로 해석하지 않는다).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import '../styles/tokens.css';
-import { startTheme } from '../theme/store';
+import { setWindowScheme, startTheme } from '../theme/store';
 import './popup.css';
 import {
-  avatarHue, canAct, cardLabel, cardPill, depthOf, isPopupStyle, relTime, splitMentions, DEFAULT_STYLE, MAX_CARDS, SHOW_MS,
+  avatarColors, avatarHue, canAct, cardLabel, cardPill, depthOf, isPopupStyle, isPopupTone, relTime, splitMentions, DEFAULT_STYLE, DEFAULT_TONE, MAX_CARDS, SHOW_MS,
   type PopupCard,
 } from './popupModel';
 
@@ -51,8 +51,11 @@ function layout() {
 /** 내 이름(멘션 칩). 서버 미리보기에는 멘션의 @가 없다 */
 let me: string | null = null;
 function applyStyle(look: unknown) {
-  const o = look && typeof look === 'object' ? look as { style?: unknown; me?: unknown } : { style: look };
+  const o = look && typeof look === 'object' ? look as { style?: unknown; tone?: unknown; me?: unknown } : { style: look };
   document.documentElement.dataset.style = isPopupStyle(o.style) ? o.style : DEFAULT_STYLE;
+  const tone = isPopupTone(o.tone) ? o.tone : DEFAULT_TONE;
+  document.documentElement.dataset.tone = tone;
+  setWindowScheme(tone === 'app' ? null : tone);
   if ('me' in o) me = typeof o.me === 'string' && o.me ? o.me : null;
   layout();
 }
@@ -292,8 +295,14 @@ function add(card: PopupCard) {
 
   const face = el('div', 'fn-face');
   const avatar = el('div', 'fn-avatar', card.author ? Array.from(card.author)[0] : 'F');
-  if (card.author) avatar.style.setProperty('--fn-hue', String(avatarHue(card.author)));
-  else avatar.classList.add('fn-avatar-app');
+  if (card.author) {
+    const hue = avatarHue(card.author);
+    const [a, b] = avatarColors(hue);
+    avatar.classList.add('fn-avatar-who');
+    avatar.style.setProperty('--fn-hue', String(hue));
+    avatar.style.setProperty('--fn-av-a', a);
+    avatar.style.setProperty('--fn-av-b', b);
+  } else avatar.classList.add('fn-avatar-app');
   face.append(avatar, badge(card.kind));
 
   const main = el('div', 'fn-main');

@@ -124,7 +124,8 @@ export function joinVoice(ctx: AppContext, actor: Actor, channelId: number): Voi
   const now = Math.floor(ctx.clock.now() / 1000);
   const exp = now + v.token_ttl_s;
   const room = roomOf(channelId);
-  // 마이크와 화면 공유(영상·방송 소리) 발행, 구독. 데이터 채널·카메라·메타데이터 수정은 주지 않는다(4.3).
+  // 마이크와 화면 공유(영상·방송 소리) 발행, 구독. 데이터 채널·카메라는 주지 않는다(4.3).
+  // 자기 참여자 속성 수정은 헤드셋 끔(deaf=1)을 같은 방 사람에게 알리는 데 쓴다. 누구인지(identity)는 바꿀 수 없고, 앱은 LiveKit의 이름·메타데이터를 쓰지 않는다
   // 화면 공유는 0.2.0 다음 판에서 더했다. 옛 앱은 마이크만 쓰므로 그대로 동작하고, 새 앱은 이 목록을 보고 화면 공유 단추를 켠다
   const token = signJwt({
     iss: v.api_key,
@@ -140,7 +141,7 @@ export function joinVoice(ctx: AppContext, actor: Actor, channelId: number): Voi
       canSubscribe: true,
       canPublishData: false,
       canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'],
-      canUpdateOwnMetadata: false,
+      canUpdateOwnMetadata: true,
     },
   }, v.secret);
   return { token, room, expires_at: new Date(exp * 1000).toISOString() };

@@ -11,10 +11,11 @@ import { request as httpsRequest } from 'node:https';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
+  PinListResponse, PinResponse, SavedListResponse, SavedResponse,
   AdminStatsResponse, AuthReverifyResponse, AuthTicketResponse, buildPath, ChannelInviteResponse, ChannelListResponse,
   ChannelMembersResponse, ChannelResponse, ErrorBody, FileMetaResponse, FileResponse, HEADERS, InboxResponse, MarkReadResponse,
-  MessageDeleteResponse, MessageGetResponse, MessageListResponse, MessageResponse, MessengerEndpoint, MetaResponse, ReactionResponse,
-  RepliesResponse, ROUTES, SearchResponse, TicketFunctionResponse, UnreadResponse, UserListResponse, computeInputHash,
+  MessageDeleteResponse, MessageGetResponse, MessageListResponse, MessageResponse, MessengerEndpoint, MetaResponse, ReactionResponse, RefMessagesResponse,
+  RepliesResponse, ROUTES, SearchResponse, StatusListResponse, StatusSetResponse, TicketFunctionResponse, ThreadSubscriptionResponse, UnreadResponse, UserListResponse, computeInputHash,
   type RouteName, type User,
 } from '../../../messenger/protocol/src/node';
 import type { Ctx } from './context';
@@ -33,13 +34,16 @@ type Route = (typeof ROUTES)[RouteName];
 // 경로별 응답 형(타입용). ROUTES의 P()가 response를 RouteDef로 넓혀 RouteResponse<K>가 unknown이 되므로 여기서 다시 잇는다.
 // 실행 때 검사는 ROUTES[name].response(같은 스키마 객체)로 한다.
 const RESP = {
+  pinList: PinListResponse, pinAdd: PinResponse, pinRemove: PinResponse, savedList: SavedListResponse, savedAdd: SavedResponse, savedRemove: SavedResponse,
   userList: UserListResponse, channelList: ChannelListResponse, channelGet: ChannelResponse, channelJoin: ChannelResponse,
   channelCreate: ChannelResponse, channelUpdate: ChannelResponse, channelArchive: ChannelResponse, dmOpen: ChannelResponse,
   channelLeave: z.object({ channel_id: z.number(), duplicate: z.boolean() }), channelMembers: ChannelMembersResponse,
   channelInvite: ChannelInviteResponse, messageList: MessageListResponse, messageSend: MessageResponse, messageEdit: MessageResponse,
   messageGet: MessageGetResponse, messageDelete: MessageDeleteResponse, replies: RepliesResponse, reactionAdd: ReactionResponse,
-  reactionRemove: ReactionResponse, unread: UnreadResponse, inbox: InboxResponse, search: SearchResponse, markRead: MarkReadResponse,
+  reactionRemove: ReactionResponse, unread: UnreadResponse, inbox: InboxResponse, search: SearchResponse, refMessages: RefMessagesResponse, markRead: MarkReadResponse,
+  threadSubscribe: ThreadSubscriptionResponse, threadUnsubscribe: ThreadSubscriptionResponse,
   fileMeta: FileMetaResponse, adminStats: AdminStatsResponse,
+  statusList: StatusListResponse, statusSet: StatusSetResponse,
 } satisfies Partial<Record<RouteName, z.ZodType>>;
 type Typed = keyof typeof RESP;
 type Resp<K extends Typed> = z.output<(typeof RESP)[K]>;
@@ -399,6 +403,13 @@ export class MessengerClient {
     const r = await send(this.ep, { method: 'GET', path: ROUTES.meta.path, headers: clientHeaders(this.ctx) });
     if (r.status !== 200) throw messengerError(r);
     return parseResponse(ROUTES.meta, parseBody(r)) as z.infer<typeof MetaResponse>;
+  }
+
+  /** 서버가 이 기능을 알리지 않으면(옛 서버) 부르기 전에 멈춘다 */
+  async requireFeature(feature: string, label: string): Promise<void> {
+    if (!(await this.meta()).features.includes(feature)) {
+      throw new PtError('UNSUPPORTED', `메신저 서버가 ${label}을 지원하지 않습니다. 서버 업데이트가 필요합니다.`, { reason: 'server_outdated' });
+    }
   }
 
   /** 조회 경로 */

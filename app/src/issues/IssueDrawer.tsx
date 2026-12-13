@@ -16,6 +16,7 @@ import {
 import { rpc } from '../lib/api';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
+import { ShareToChatButton } from '../chat/ShareToChat';
 import type { IssueStatus } from '../lib/types';
 import { ErrorBox, Loading, useRun, useToast } from '../components/ui';
 import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
@@ -25,10 +26,14 @@ import { encodeMentions } from '../v3/Mention';
 import { Composer } from '../v055/Composer';
 import { MessageList } from '../v055/MessageList';
 import { shortName } from '../v055/names';
-import { ISSUE_ACCEPT, stripImageRefs, useIssueImageDrop } from '../lib/issueAttachments';
+import { ISSUE_ACCEPT, stripImageRefs, uploadIssueImage, useIssueImageDrop } from '../lib/issueAttachments';
+import { ShotTray } from '../shots/ShotTray';
+import { addShots, keepUploaded, uploadShots, type Shot } from '../shots/shots';
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
 import { IssueDependencies } from '../v040/IssueDependencies';
 import { useRecordRecent } from '../v040/useRecent';
+import { IssueDocSide } from '../docs/IssueDocSide';
+import { MentionedChats } from '../chat/MentionedChats';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -67,10 +72,17 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   const [commentBody, setCommentBody] = useState('');
   const [mentionPicks, setMentionPicks] = useState<Record<string, string>>({});
   const [linkDocId, setLinkDocId] = useState('');
-  // 첨부 참조는 줄을 바꿔 붙인다(v0.5.5부터 댓글 입력도 여러 줄).
-  const appendTo = (set: (f: (v: string) => string) => void, sep: string) => (md: string) => set((v) => `${v}${v && !v.endsWith(sep) ? sep : ''}${md}${sep}`);
-  const descDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setDescription, '\n'), onError: (m) => toast(m, 'err') });
-  const commentDrop = useIssueImageDrop({ issueId, onInsert: appendTo(setCommentBody, '\n'), onError: (m) => toast(m, 'err') });
+  // 붙인 첨부는 저장·보내기 전까지 올리지 않는다. 그 사이에 번호·화살표를 표시하거나 뺄 수 있다.
+  const [descShots, setDescShots] = useState<Shot[]>([]);
+  const [commentShots, setCommentShots] = useState<Shot[]>([]);
+  const [sending, setSending] = useState(false);
+  const descDrop = useIssueImageDrop({ issueId: null, onFiles: (f) => setDescShots((s) => addShots(s, f)), onError: (m) => toast(m, 'err') });
+  const commentDrop = useIssueImageDrop({ issueId: null, onFiles: (f) => setCommentShots((s) => addShots(s, f)), onError: (m) => toast(m, 'err') });
+  // 첨부를 올리고 글 끝에 붙인 본문을 돌려준다. 실패해도 이미 올린 것은 목록에 남아 다시 올리지 않는다.
+  const withShots = async (body: string, shots: Shot[], set: (f: (s: Shot[]) => Shot[]) => void) => {
+    const refs = await uploadShots(shots, (f) => uploadIssueImage(issueId, f), (key, md) => set((s) => keepUploaded(s, key, md)));
+    return refs.length ? [body.trimEnd(), ...refs].filter(Boolean).join('\n') : body;
+  };
 
   useEffect(() => {
     if (!issue) return;
@@ -100,6 +112,14 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
       p_id: issue.id, p_expected_version: issue.version, p_patch: p, p_reason: null,
     }), msg);
     if (res !== undefined) invalidate(issue.id);
+    return res !== undefined;
+  };
+  const saveDescription = async () => {
+    setSending(true);
+    const next = await run(() => withShots(description, descShots, setDescShots));
+    const ok = next !== undefined && await patch({ description: next });
+    setSending(false);
+    if (ok) { setDescShots([]); setEditingDesc(false); }
   };
 
   const changeStatus = async (status: IssueStatus) => {
@@ -136,11 +156,14 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
   };
 
   const addComment = async () => {
-    if (!commentBody.trim()) return;
-    const res = await run(() => rpc('add_comment', {
-      p_target_type: 'issue', p_target_id: issue.id, p_body: encodeMentions(commentBody.trim(), mentionable, mentionPicks), p_kind: 'comment', p_parent_id: null, p_anchor: null,
+    if ((!commentBody.trim() && !commentShots.length) || sending) return;
+    setSending(true);
+    const res = await run(async () => rpc('add_comment', {
+      p_target_type: 'issue', p_target_id: issue.id, p_kind: 'comment', p_parent_id: null, p_anchor: null,
+      p_body: await withShots(encodeMentions(commentBody.trim(), mentionable, mentionPicks), commentShots, setCommentShots),
     }), '댓글을 달았습니다.');
-    if (res !== undefined) { setCommentBody(''); setMentionPicks({}); invalidate(issue.id); }
+    setSending(false);
+    if (res !== undefined) { setCommentBody(''); setCommentShots([]); setMentionPicks({}); invalidate(issue.id); }
   };
 
   const nextStatuses = VALID_NEXT[issue.status].filter((s) => {
@@ -159,6 +182,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         <Button onClick={() => { navigator.clipboard.writeText(shareText(issue.title, { kind: 'issue', id: issue.id })); toast('공유 코드를 복사했습니다.'); }}>
           <Copy size={14} /> 코드 복사
         </Button>
+        <ShareToChatButton title={issue.title} target={{ kind: 'issue', id: issue.id }} />
         {canParticipate && (
           <Button onClick={toggleWatch}>
             {issue.is_watching ? <><BellOff size={14} /> 감시 해제 ({issue.watcher_count})</> : <><Bell size={14} /> 감시 ({issue.watcher_count})</>}
@@ -168,6 +192,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         <Button variant="primary" onClick={onClose}>닫기</Button>
       </>}
     >
+      <IssueDocSide issue={issue} specs={specsQ.data ?? []}>
       {frozen && <div className="banner warn">완료·보관된 빌드의 이슈는 수정할 수 없습니다.</div>}
       {issue.assignee_status && issue.assignee_status !== 'active' && (
         <div className="banner err"><AlertTriangle size={14} /> 담당자({issue.assignee_name})가 비활성 상태입니다. 담당자를 교체하세요.</div>
@@ -266,16 +291,17 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
       <div className="b-issue-section">
         <div className="page-head">
           <h3>설명</h3>
-          {canEditFields && <Button onClick={() => setEditingDesc((v) => !v)}>{editingDesc ? '취소' : '편집'}</Button>}
+          {canEditFields && <Button disabled={sending} onClick={() => { setDescShots([]); setEditingDesc((v) => !v); }}>{editingDesc ? '취소' : '편집'}</Button>}
         </div>
         {editingDesc ? (
           <div>
             <div className={`v040-dropzone${descDrop.over ? ' v040-drop-over' : ''}`} {...descDrop.bind}>
               <textarea rows={5} style={{ width: '100%' }} value={description} onChange={(e) => setDescription(e.target.value)} />
-              <small className="muted">{descDrop.busy ? '이미지 올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요. HTML 파일도 끌어 놓을 수 있습니다.'}</small>
+              <small className="muted">{sending ? '올리는 중…' : '스크린샷은 Ctrl+V로 붙이거나 끌어 놓으세요. HTML 파일도 끌어 놓을 수 있습니다. 첨부는 저장할 때 올립니다.'}</small>
             </div>
+            <ShotTray shots={descShots} onChange={setDescShots} busy={sending} label="설명에 올릴 첨부" />
             <div className="row gap" style={{ marginTop: 8 }}>
-              <Button variant="primary" disabled={descDrop.busy} onClick={async () => { await patch({ description }); setEditingDesc(false); }}>저장</Button>
+              <Button variant="primary" disabled={sending} onClick={() => void saveDescription()}>저장</Button>
             </div>
           </div>
         ) : description ? <MarkdownView source={description} tableTools={false} /> : <p className="muted small">설명이 없습니다.</p>}
@@ -329,6 +355,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
       </div>
 
       <IssueDependencies issueId={issue.id} editable={canEditFields} />
+      <MentionedChats target={{ kind: 'issue', id: issue.id }} frame="section" />
 
       {/* 댓글 / 이력 탭 */}
       <div className="b-issue-section">
@@ -349,6 +376,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
               renderBody={(m) => <AttachmentThumbs body={(commentsQ.data ?? []).find((c) => c.id === m.id)?.body ?? ''} />}
               empty={<p className="muted small">아직 댓글이 없습니다.</p>}
             />
+            {canParticipate && <ShotTray shots={commentShots} onChange={setCommentShots} busy={sending} label="댓글에 올릴 첨부" />}
             {canParticipate && (
               <Composer
                 label="댓글"
@@ -362,7 +390,8 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
                 drop={commentDrop}
                 onAttach={(files) => void commentDrop.pick(files)}
                 attachAccept={ISSUE_ACCEPT}
-                attachBusy={commentDrop.busy}
+                attachBusy={sending}
+                canSendEmpty={commentShots.length > 0}
               />
             )}
           </div>
@@ -380,6 +409,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
           </div>
         )}
       </div>
+      </IssueDocSide>
     </Drawer>
   );
 }

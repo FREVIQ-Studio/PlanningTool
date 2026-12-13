@@ -13,8 +13,11 @@ import { GripVertical, Plus } from 'lucide-react';
 import { loadAttachment } from '../components/MarkdownView';
 import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
 import { markdownExtensions, tidyMarkdown } from './markdownBridge';
+import { docLinkExtension, DocLinkMenu, type DocLinkState } from './docLinkSuggest';
+import type { LinkDoc } from '../lib/docLink';
 import { filterSlashItems, SLASH_ITEMS, type SlashItem } from './slashItems';
 import './blockEditor.css';
+import '../docs/docBody.css';
 
 const ATT = /^att:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -28,6 +31,8 @@ type Props = {
   onPickImage: () => void;
   onSheetPaste?: (truncated: boolean) => void;
   apiRef?: RefObject<BlockEditorApi | null>;
+  /** [[ 로 찾을 기획서 */
+  linkDocs?: LinkDoc[];
 };
 
 type SlashState = { items: SlashItem[]; index: number; rect: DOMRect | null; range: Range };
@@ -66,7 +71,7 @@ const BlockKeys = Extension.create({
   },
 });
 
-export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onSheetPaste, apiRef }: Props) {
+export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onSheetPaste, apiRef, linkDocs }: Props) {
   const [slash, setSlash] = useState<SlashState | null>(null);
   const slashRef = useRef<SlashState | null>(null);
   const commandRef = useRef<((item: SlashItem) => void) | null>(null);
@@ -75,6 +80,12 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
   const plainPaste = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [handle, setHandle] = useState<{ top: number; pos: number } | null>(null);
+
+  const linkDocsRef = useRef<LinkDoc[]>([]);
+  linkDocsRef.current = linkDocs ?? [];
+  const [docLink, setDocLink] = useState<DocLinkState | null>(null);
+  const docLinkRef = useRef<DocLinkState | null>(null);
+  const updateDocLink = (s: DocLinkState | null) => { docLinkRef.current = s; setDocLink(s); };
 
   const updateSlash = (s: SlashState | null) => { slashRef.current = s; setSlash(s); };
 
@@ -191,6 +202,7 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
         showOnlyCurrent: true,
       }),
       Slash,
+      docLinkExtension(() => linkDocsRef.current, docLinkRef, updateDocLink),
       PasteRules,
       BlockKeys,
     ];
@@ -302,6 +314,7 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
       )}
       <EditorContent editor={editor} />
       {menu && createPortal(menu, document.body)}
+      {docLink && <DocLinkMenu state={docLink} onHover={(index) => updateDocLink({ ...docLink, index })} />}
     </div>
   );
 }

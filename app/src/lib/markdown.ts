@@ -1,6 +1,7 @@
 // 마크다운 렌더링 순서 (DESIGN 14.3): att: 참조 → data-att-id → DOMPurify → DOM 대입
 import { Marked, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
+import { CALLOUT_LABEL, readCallout } from './callout';
 
 const ATT = /^att:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -9,9 +10,9 @@ function esc(s: string): string {
 }
 
 // 본문의 공유 코드(DOC-12, DOC-12@v3, ITEM-45, BUILD-0.0.3)는 앱 안 링크로 만든다 (DESIGN 21.4 문서 간 링크)
-export const REF_SOURCE = String.raw`(?:ITEM-[1-9]\d{0,17}(?:(?:@DOC-[1-9]\d{0,17})?@v[1-9]\d{0,8})?|DOC-[1-9]\d{0,17}(?:@v[1-9]\d{0,8})?|ISSUE-[1-9]\d{0,17}|BUILD-(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})(?:-[a-z0-9]{1,20})?)`;
+export const REF_SOURCE = String.raw`(?:ITEM-[1-9]\d{0,17}(?:(?:@DOC-[1-9]\d{0,17})?@v[1-9]\d{0,8})?|DOC-[1-9]\d{0,17}(?:@v[1-9]\d{0,8})?|ISSUE-[1-9]\d{0,17}|MSG-[1-9]\d{0,14}|BUILD-(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})(?:-[a-z0-9]{1,20})?)`;
 const REF_AT = new RegExp(String.raw`^${REF_SOURCE}(?![\w@-])`);
-const REF_START = new RegExp(String.raw`(?<![\w@-])(?:DOC|ITEM|BUILD|ISSUE)-`);
+const REF_START = new RegExp(String.raw`(?<![\w@-])(?:DOC|ITEM|BUILD|ISSUE|MSG)-`);
 
 const marked = new Marked({
   gfm: true,
@@ -35,6 +36,12 @@ const marked = new Marked({
     },
   }],
   renderer: {
+    // > [!NOTE] 콜아웃. 나머지 인용문은 기본 모양 그대로
+    blockquote({ tokens }) {
+      const c = readCallout(tokens);
+      if (!c) return `<blockquote>\n${this.parser.parse(tokens)}</blockquote>\n`;
+      return `<blockquote class="pt-callout pt-callout-${c.kind}">\n<p class="pt-callout-title">${CALLOUT_LABEL[c.kind]}</p>\n${this.parser.parse(c.tokens)}</blockquote>\n`;
+    },
     image({ href, title, text }) {
       const m = ATT.exec(href ?? '');
       if (m) return `<img data-att-id="${m[1].toLowerCase()}" alt="${esc(text ?? '')}"${title ? ` title="${esc(title)}"` : ''}>`;

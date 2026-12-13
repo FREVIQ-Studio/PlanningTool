@@ -6,8 +6,12 @@
 //  3. 새 서버로 같은 데이터 폴더를 시작한다(스키마 마이그레이션). 데이터가 그대로인지, 새 기능이 되는지 본다.
 //  4. 새 서버에서 메시지를 하나 더 쓰고 rollback-info로 사라질 메시지 수를 본다.
 //  5. 사본으로 DB를 되돌리고 옛 서버를 다시 시작해 처음 데이터가 그대로인지 본다.
+//  6. 사본이 없을 때: 업데이트 전에 만든 암호화 백업을 옛 실행 파일로 풀어 옛 서버로 연다.
+// 옛 DB의 모든 표는 업데이트 앞뒤로 행을 통째로 견준다.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -18,8 +22,20 @@ const OLD = process.env.FM_OLD_EXE;
 const NEW = process.env.FM_NEW_EXE;
 const PORT = 18891;
 
-function exe(bin: string, args: string[]) {
-  const r = spawnSync(bin, args, { encoding: 'utf8' });
+const PASS = '리허설 백업 암호 12345';
+
+/** 표마다 행을 모두 읽는다. 로그인할 때 바뀌는 표와 색인 내부 표는 뺀다 */
+function tables(db: string): Record<string, unknown[]> {
+  const d = new DatabaseSync(db, { readOnly: true });
+  try {
+    const names = (d.prepare("select name from sqlite_master where type = 'table' order by name").all() as { name: string }[]).map((r) => r.name)
+      .filter((n) => !/^sqlite_|_fts|^(sessions|used_tickets|schema_migrations)$/.test(n));
+    return Object.fromEntries(names.map((n) => [n, d.prepare(`select * from "${n}" order by 1, 2`).all()]));
+  } finally { d.close(); }
+}
+
+function exe(bin: string, args: string[], input?: string) {
+  const r = spawnSync(bin, args, { encoding: 'utf8', input });
   const line = (r.stdout || '').trim().split('\n').pop() || '{}';
   return { code: r.status, out: JSON.parse(line) as Record<string, any> };
 }
@@ -28,6 +44,8 @@ function exe(bin: string, args: string[]) {
 class ExeServer extends TestServer {
   proc: ChildProcess | null = null;
   bin = '';
+  /** 설정에 더할 값(백업 폴더·키) */
+  extra: Record<string, unknown> = {};
   async boot(dir?: string): Promise<void> {
     this.dir = dir ?? this.dir;
     writeFileSync(join(this.dir, 'proxy-secret'), PROXY_SECRET);
@@ -40,6 +58,7 @@ class ExeServer extends TestServer {
       hourly_snapshot: false,
       log_console: false,
       limits: { disk_min_free_upload_bytes: 0, disk_min_free_write_bytes: 0 },
+      ...this.extra,
     }));
     this.proc = spawn(this.bin, ['serve', '--config', join(this.dir, 'config.json')], { stdio: 'ignore' });
     for (let i = 0; i < 100; i++) {
@@ -74,6 +93,11 @@ describe.skipIf(!OLD || !NEW)('서버 업데이트 리허설(실제 실행 파�
     const newV = exe(NEW!, ['version']).out;
     expect(newV.schema).toBeGreaterThan(oldV.schema);
 
+    const cloud = join(s.dir, 'cloud');
+    const key = exe(OLD!, ['backup-keygen', '--recovery-out', join(cloud, 'FolioMessenger', 'recovery-key.age'), '--passphrase-stdin'], PASS + '\n');
+    expect(key.out.ok, JSON.stringify(key.out)).toBe(true);
+    s.extra = { cloud_dir: cloud, backup: { public_key: key.out.public_key } };
+
     // 1. 옛 서버로 데이터 만들기
     await s.run(OLD!);
     expect((await s.call('meta')).body.server_version).toBe(oldV.version);
@@ -84,8 +108,20 @@ describe.skipIf(!OLD || !NEW)('서버 업데이트 리허설(실제 실행 파�
     await s.call('messageSend', { token: tok.admin, params: { channel_id: dm }, body: { body: 'DM 안녕' } });
     const bodies = async (who: string, id: number) =>
       ((await s.call('messageList', { token: who, params: { channel_id: id }, query: { limit: '50' } })).body.messages as P.Message[]).map((m) => m.body);
+    const shot = Buffer.from('첨부 내용 — 리허설');
+    const up = (await s.upload(tok.admin, shot, '메모.txt', 'text/plain')).body.file as { id: string };
+    const withFile = (await s.call('messageSend', { token: tok.admin, params: { channel_id: dm }, body: { body: '첨부', file_ids: [up.id] } })).body.message as P.Message;
+    await s.call('messageSend', { token: tok.editor, params: { channel_id: dm }, body: { body: '답글', thread_root_id: withFile.id } });
+    const fileHash = async (who: string) => createHash('sha256').update((await s.call('fileGet', { token: who, params: { file_id: up.id } })).raw).digest('hex');
+    const want = createHash('sha256').update(shot).digest('hex');
+    expect(await fileHash(tok.editor)).toBe(want);
     expect(await bodies(tok.admin, cid)).toEqual(['하나', '둘', '셋']);
+    // 업데이트 안내 2단계: 먼저 지금 백업(옛 프로그램이 만든다)
+    const bk = exe(OLD!, ['backup-service', '--config', s.config(), '--once']).out;
+    expect(bk.ok, JSON.stringify(bk)).toBe(true);
     await s.halt();
+    const before = tables(s.db());
+    expect(before.messages!.length).toBeGreaterThanOrEqual(6);
 
     // 2. DB 사본(멈춘 상태의 파일 복사, update-apply와 같다)
     const snap = join(s.dir, 'snap');
@@ -93,13 +129,23 @@ describe.skipIf(!OLD || !NEW)('서버 업데이트 리허설(실제 실행 파�
     for (const suf of ['', '-wal', '-shm']) if (existsSync(s.db() + suf)) copyFileSync(s.db() + suf, join(snap, 'messenger.db' + suf));
     expect(existsSync(join(snap, 'messenger.db'))).toBe(true);
 
+    // 마이그레이션만 먼저 돌려 옛 표의 행이 모두 그대로인지 본다(더한 열은 빼고 견준다)
+    expect(exe(NEW!, ['migrate', '--config', s.config()]).out.schema_version).toBe(newV.schema);
+    const after = tables(s.db());
+    for (const [name, rows] of Object.entries(before)) {
+      const cols = Object.keys((rows[0] ?? {}) as object);
+      expect((after[name] ?? []).map((r) => Object.fromEntries(cols.map((c) => [c, (r as Record<string, unknown>)[c]]))), name).toEqual(rows);
+    }
+    expect(exe(NEW!, ['integrity', s.db()]).out.ok).toBe(true);
+
     // 3. 새 서버로 시작: 마이그레이션, 데이터 그대로, 새 기능
     await s.run(NEW!);
     expect((await s.call('meta')).body.server_version).toBe(newV.version);
     expect(exe(NEW!, ['migrate', '--config', s.config()]).out.schema_version).toBe(newV.schema);
     tok = { admin: (await s.login(U.admin)).token, editor: (await s.login(U.editor)).token, editor2: (await s.login(U.editor2)).token };
     expect(await bodies(tok.admin, cid)).toEqual(['하나', '둘', '셋']);
-    expect(await bodies(tok.editor, dm)).toEqual(['DM 안녕']);
+    expect(await bodies(tok.editor, dm)).toEqual(['DM 안녕', '첨부']);
+    expect(await fileHash(tok.editor)).toBe(want);
     // 이미 있던 공개 채널은 들어가지 않은 사람에게 초대로 보인다(마이그레이션 3)
     const sy = P.SyncResponse.parse((await s.call('sync', { token: tok.editor2 })).body);
     expect(sy.invites.map((c) => c.id)).toContain(cid);
@@ -107,6 +153,13 @@ describe.skipIf(!OLD || !NEW)('서버 업데이트 리허설(실제 실행 파�
     // 통화 경로가 있다(이 시험 설정에는 음성 서버가 없어 voice_disabled로 답한다. 옛 서버면 404)
     const cs = await s.call('callStart', { token: tok.admin, params: { channel_id: dm } });
     expect(cs.status, JSON.stringify(cs.body)).not.toBe(404);
+
+    // 이번 버전의 새 표에도 써 본다(되돌릴 때 걸리지 않아야 한다)
+    if ((newV.schema as number) >= 5) {
+      expect((await s.call('pinAdd', { token: tok.admin, params: { message_id: withFile.id } })).status).toBe(200);
+      expect((await s.call('savedAdd', { token: tok.admin, params: { message_id: withFile.id } })).status).toBe(200);
+      expect((await s.call('statusSet', { token: tok.admin, body: { mode: 'dnd', text: '리허설', expires_at: null } })).status).toBe(200);
+    }
 
     // 4. 업데이트 뒤 메시지 하나(되돌리면 사라진다)
     await s.call('messageSend', { token: tok.admin, params: { channel_id: cid }, body: { body: '업데이트 뒤' } });
@@ -125,8 +178,28 @@ describe.skipIf(!OLD || !NEW)('서버 업데이트 리허설(실제 실행 파�
     expect((await s.call('meta')).body.server_version).toBe(oldV.version);
     tok = { admin: (await s.login(U.admin)).token, editor: (await s.login(U.editor)).token, editor2: (await s.login(U.editor2)).token };
     expect(await bodies(tok.admin, cid)).toEqual(['하나', '둘', '셋']);
-    expect(await bodies(tok.editor, dm)).toEqual(['DM 안녕']);
+    expect(await bodies(tok.editor, dm)).toEqual(['DM 안녕', '첨부']);
+    expect(await fileHash(tok.editor)).toBe(want);
     await s.halt();
     expect(exe(OLD!, ['integrity', s.db()]).out.ok).toBe(true);
+
+    // 6. 사본도 없고 DB는 새 스키마뿐일 때: 업데이트 전 암호화 백업을 옛 실행 파일로 푼다
+    const target = join(s.dir, 'restored');
+    const dates = exe(OLD!, ['backup-list', '--config', s.config()]).out.dates as string[];
+    expect(dates).toHaveLength(1);
+    const rs = exe(OLD!, ['restore', '--config', s.config(), '--date', dates[0]!, '--target', target, '--caddy-data', join(s.dir, 'caddy'), '--passphrase-stdin'], PASS + '\n');
+    expect(rs.out.ok, JSON.stringify(rs.out)).toBe(true);
+    const restored = tables(join(target, 'db', 'messenger.db'));
+    // 복구는 epoch(workspace)를 새로 만들고 요청 영수증을 비우고 감사 기록에 자신을 한 줄 남긴다. 나머지는 그대로다
+    expect((restored.audit_log!.pop() as { action: string }).action).toBe('restore.prepare');
+    for (const [name, rows] of Object.entries(before)) if (name !== 'workspace' && name !== 'receipts') expect(restored[name], name).toEqual(rows);
+    rmSync(join(s.dir, 'data'), { recursive: true, force: true });
+    cpSync(target, join(s.dir, 'data'), { recursive: true });
+    await s.run(OLD!);
+    tok = { admin: (await s.login(U.admin)).token, editor: (await s.login(U.editor)).token, editor2: (await s.login(U.editor2)).token };
+    expect(await bodies(tok.admin, cid)).toEqual(['하나', '둘', '셋']);
+    expect(await bodies(tok.editor, dm)).toEqual(['DM 안녕', '첨부']);
+    expect(await fileHash(tok.editor)).toBe(want);
+    await s.halt();
   }, 120_000);
 });

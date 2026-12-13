@@ -176,8 +176,25 @@ export function updateSettings(fn: (s: ThemeSettings) => ThemeSettings): ThemeSe
   return next;
 }
 
+let windowScheme: Scheme | null = null;
+
+/**
+ * 이 창만 앱 테마와 상관없이 Folio 라이트·다크로 보인다(알림 창의 화이트·다크). null이면 다시 앱 테마를 따른다.
+ * 저장하지 않으니 다른 창과 앱 테마 설정은 그대로다.
+ */
+export function setWindowScheme(scheme: Scheme | null): void {
+  if (windowScheme === scheme) return;
+  windowScheme = scheme;
+  applyCurrent();
+}
+
 /** 지금 설정을 이 창에 적용한다 */
 export function applyCurrent(root?: HTMLElement): ThemeDef {
+  if (windowScheme) {
+    const fixed = builtinTheme(windowScheme === 'dark' ? DEFAULT_DARK_ID : DEFAULT_LIGHT_ID)!;
+    if (typeof document !== 'undefined') applyTokens(buildTokens(fixed), fixed.scheme, root);
+    return fixed;
+  }
   const s = loadSettings();
   const def = activeTheme(s);
   if (typeof document !== 'undefined') applyTokens(buildTokens(def, s.tweaks[def.id]), def.scheme, root);

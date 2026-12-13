@@ -275,7 +275,7 @@ export const accountCommands = [
     },
   }),
   cmd({
-    name: 'share.parse', summary: '공유 코드·링크 해석(DOC-12@v3, ITEM-45@DOC-12@v2, ISSUE-3, BUILD-0.0.4)', risk: 'R', auth: false,
+    name: 'share.parse', summary: '공유 코드·링크 해석(DOC-12@v3, ITEM-45@DOC-12@v2, ISSUE-3, MSG-42, BUILD-0.0.4)', risk: 'R', auth: false,
     positional: ['code'], args: z.object({ code: z.string().min(1) }),
     async run(_ctx, a) {
       const t = parseShareCode(a.code);

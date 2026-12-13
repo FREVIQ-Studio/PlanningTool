@@ -7,7 +7,7 @@ import type { SyncState } from './types';
 export type ChangeType = 'build' | 'category' | 'item' | 'document' | 'revision' | 'attachment' | 'profile' | 'settings'
   | 'comment' | 'issue' | 'lease' | 'calendar';
 const targets: Record<ChangeType, string[]> = {
-  build: ['builds', 'items', 'unassigned', 'calendar', 'my-work'],
+  build: ['builds', 'items', 'unassigned', 'calendar', 'my-work', 'playtests', 'playtest-items', 'playtest-feedback'],
   category: ['categories', 'items'],
   item: ['items', 'unassigned', 'item-doc-history', 'my-work'],
   document: ['documents', 'items', 'unassigned', 'item-doc-history', 'calendar', 'my-work', 'search', 'doc-checks'],
@@ -16,7 +16,7 @@ const targets: Record<ChangeType, string[]> = {
   profile: ['me', 'admin-users', 'admin-badges'],
   settings: ['app_meta', 'admin-badges', 'doc-templates', 'discipline-settings'],
   comment: ['comments', 'issue-comments', 'my-work', 'open-questions'],
-  issue: ['issues', 'issue-stats', 'calendar', 'issue', 'issue-specs', 'issue-deps', 'my-work', 'doc-issues'],
+  issue: ['issues', 'issue-stats', 'calendar', 'issue', 'issue-specs', 'issue-deps', 'my-work', 'doc-issues', 'playtest-items', 'playtest-feedback'],
   lease: ['leases'],
   calendar: ['calendar'],
 };

@@ -2,7 +2,8 @@
 // - 목록은 가상 스크롤. 위로 올리면 과거를 더 읽고, ?m=<메시지>면 그 자리로 이동한다.
 // - 맨 아래를 보고 있고 창이 앞에 있으면 읽음 처리한다(설계 6.3). 처음 열 때 안 읽은 위치에 "새 메시지" 줄을 보인다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, BellOff, Bell, Hash, Lock, LogOut, Star, Users, X } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { Archive, BellOff, Bell, Hash, Lock, LogOut, MessageSquareText, Search, Star, Users, X } from 'lucide-react';
 import { useAsk, useToast } from '../components/ui';
 import { IconButton } from '../components/ui/index';
 import type { Mentionable } from '../v3/Mention';
@@ -10,11 +11,17 @@ import type { ChannelView, Message } from './protocol';
 import type { ChatController } from './controller';
 import { channelTitle, typingUsers, type ChatData, type Pending } from './store';
 import { DayDivider, MessageRow, needsDayDivider } from './MessageRow';
+import { PinsButton } from './PinSave';
 import { ChatComposer } from './ChatComposer';
+import { canThreadNotify } from './threadNotify';
+import { ThreadNotifyButton } from './ThreadNotifyButton';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
-import { CallBanner, CallButton, CallRecord, isCallRecord } from './CallParts';
+import { CallBanner, CallButton, CallRecord, CallScreens, isCallRecord } from './CallParts';
+import { DmHeadStatus } from './StatusView';
+import { useFocusReply } from './mentioned';
 import { errorText } from './transport';
+import { searchPath } from './SearchView';
 
 export function useMembers(data: ChatData): Mentionable[] {
   return useMemo(() => Object.values(data.users).filter((u) => !u.deleted && u.status === 'active' && u.id !== data.me?.id)
@@ -53,7 +60,7 @@ function PendingRow({ p, ctl }: { p: Pending; ctl: ChatController }) {
 
 type Row = { kind: 'msg'; m: Message; prev?: Message } | { kind: 'pending'; p: Pending } | { kind: 'top'; more: boolean };
 
-export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThread, readOnly }: {
+export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThread, readOnly, onClosePanel }: {
   ctl: ChatController;
   data: ChatData;
   channel: ChannelView;
@@ -61,9 +68,12 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
   threadId: number | null;
   onOpenThread: (m: Message) => void;
   readOnly: boolean;
+  /** 음성 채널 옆 패널로 그릴 때: 머리를 줄이고 닫기 단추를 둔다 */
+  onClosePanel?: () => void;
 }) {
   const toast = useToast();
   const ask = useAsk();
+  const nav = useNavigate();
   const list = data.messages[channel.id];
   const members = useMembers(data);
   const [atBottom, setAtBottom] = useState(true);
@@ -131,21 +141,34 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
   const disabled = archived ? '보관된 채널입니다. 읽기만 할 수 있습니다.' : readOnly ? '앱 버전이 낮아 읽기만 할 수 있습니다. 앱을 업데이트하세요.' : null;
 
   return <section className="chat-conv" aria-label={`${title} 대화`}>
-    <header className="chat-conv-head">
+    {onClosePanel ? <header className="chat-conv-head">
+      <h2><MessageSquareText size={16} /><span>채팅</span></h2>
+      <div className="chat-conv-tools">
+        <PinsButton ctl={ctl} data={data} channel={channel} />
+        <IconButton label="이 채널에서 검색" onClick={() => nav(searchPath(channel.id))}><Search size={16} /></IconButton>
+        {channel.me && <IconButton label={channel.me.muted ? '알림 켜기' : '음소거'} aria-pressed={channel.me.muted} onClick={() => void toggle('muted')}>
+          {channel.me.muted ? <BellOff size={16} /> : <Bell size={16} />}</IconButton>}
+        <IconButton label="채팅 닫기" onClick={onClosePanel}><X size={16} /></IconButton>
+      </div>
+    </header> : <header className="chat-conv-head">
       <h2>{isDm ? <Users size={16} /> : channel.kind === 'private' ? <Lock size={16} /> : <Hash size={16} />}<span>{title}</span></h2>
+      <DmHeadStatus data={data} channel={channel} />
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
         <CallButton ctl={ctl} channel={channel} />
         {archived && <span className="chat-pill"><Archive size={13} /> 보관됨</span>}
+        <PinsButton ctl={ctl} data={data} channel={channel} />
         <span className="chat-pill" title="구성원 수"><Users size={13} /> {channel.member_count}</span>
+        <IconButton label={isDm ? '이 대화에서 검색' : '이 채널에서 검색'} onClick={() => nav(searchPath(channel.id))}><Search size={16} /></IconButton>
         {channel.me && <IconButton label={channel.me.starred ? '즐겨찾기 빼기' : '즐겨찾기'} aria-pressed={channel.me.starred} onClick={() => void toggle('starred')}>
           <Star size={16} fill={channel.me.starred ? 'currentColor' : 'none'} /></IconButton>}
         {channel.me && <IconButton label={channel.me.muted ? '알림 켜기' : '음소거'} aria-pressed={channel.me.muted} onClick={() => void toggle('muted')}>
           {channel.me.muted ? <BellOff size={16} /> : <Bell size={16} />}</IconButton>}
         {!isDm && !channel.is_default && <IconButton label="채널 나가기" onClick={() => void leave()}><LogOut size={16} /></IconButton>}
       </div>
-    </header>
+    </header>}
     <CallBanner ctl={ctl} channel={channel} users={data.users} />
+    <CallScreens ctl={ctl} channel={channel} users={data.users} />
     {!list ? <div className="chat-loading">불러오는 중…</div>
       : <VirtualList key={`${channel.id}:${focusId ?? ''}:${jump}`} items={rows} startAtBottom={!focusId || jump > 0} label={`${title} 메시지`}
         itemKey={(r) => (r.kind === 'msg' ? `m${r.m.id}` : r.kind === 'pending' ? `p${r.p.requestId}` : 'top')}
@@ -181,18 +204,20 @@ export function ThreadPanel({ ctl, data, rootId, channel, onClose, readOnly }: {
     end.current?.scrollIntoView?.({ block: 'end' });
     if (last) void ctl.markThreadRead(rootId, last).catch(() => {});
   }, [last, ctl, rootId]);
+  const focusReply = useFocusReply(ctl, rootId, t);
   const pending = data.pending.filter((p) => p.threadRootId === rootId);
   const isPost = channel?.mode === 'forum';
   const noun = isPost ? '댓글' : '답글';
   const disabled = channel?.archived_at ? '보관된 채널입니다.' : readOnly ? '앱 버전이 낮아 읽기만 할 수 있습니다.' : t?.root?.deleted_at ? '삭제된 메시지에는 답글을 달 수 없습니다.' : null;
   return <aside className="chat-thread" aria-label="스레드">
     <header className="chat-thread-head"><strong className="chat-thread-title">{t?.root?.title ?? '스레드'}</strong>{channel && <span className="muted">#{channelTitle(channel, data.users, data.me?.id)}</span>}
+      {canThreadNotify(ctl, t?.root ?? undefined) && <ThreadNotifyButton ctl={ctl} root={t!.root!} />}
       <IconButton label="스레드 닫기" onClick={onClose}><X size={16} /></IconButton></header>
     <div className="chat-thread-body">
       {!t?.root ? <div className="chat-loading">불러오는 중…</div> : <>
         <MessageRow m={t.root} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />
         <div className="chat-thread-count">{t.replies.length ? `${noun} ${t.root.reply_count}개` : `아직 ${noun}이 없습니다.`}</div>
-        {t.replies.map((m, i) => <MessageRow key={m.id} m={m} prev={t.replies[i - 1]} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread />)}
+        {t.replies.map((m, i) => <MessageRow key={m.id} m={m} prev={t.replies[i - 1]} ctl={ctl} users={data.users} me={data.me?.id} members={members} online={data.online} inThread highlight={m.id === focusReply} />)}
         {t.hasMore && <button type="button" className="v055-text-btn" onClick={() => void ctl.loadReplies(rootId, true)}>답글 더 보기</button>}
         {pending.map((p) => <PendingRow key={p.requestId} p={p} ctl={ctl} />)}
       </>}

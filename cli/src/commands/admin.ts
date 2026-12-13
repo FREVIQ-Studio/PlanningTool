@@ -193,6 +193,13 @@ export const adminCommands = [
     async run(ctx) { return { data: await ctx.api.read('get_egress_estimate_admin') }; },
   }),
   cmd({
+    name: 'admin.restore-drill', summary: '마지막 복구 시험 결과(최근 5번, 조회만)', risk: 'R', cap: 'admin.ops', human: 'admin', args: z.object({}),
+    async run(ctx) {
+      const { drills } = await ctx.api.read<{ drills: unknown[] }>('get_restore_drills_admin');
+      return { data: { last: drills[0] ?? null, drills } };
+    },
+  }),
+  cmd({
     name: 'admin.badges', summary: '관리자 배지(승인 대기 등)', risk: 'R', cap: 'admin.ops', human: 'admin', args: z.object({}),
     async run(ctx) { return { data: await ctx.api.read('get_admin_badges') }; },
   }),

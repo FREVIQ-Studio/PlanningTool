@@ -3,12 +3,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { filterCalendar, timelineRows, toIcs } from '../../../app/src/lib/schedule';
 import type { CalendarEntry } from '../../../app/src/lib/types';
+import { findQuote, makeAnchor, QUOTE_MAX, type TextAnchor } from '../../../app/src/lib/textAnchor';
 import type { Ctx } from '../core/context';
-import { usage } from '../core/errors';
+import { PtError, usage } from '../core/errors';
 import { buildRef, docId, docRow, issueId, itemId, plainId, revRow, userIdOf, userRef } from '../core/resolve';
 import { paged } from '../registry/paging';
 import { A, cmd } from '../registry/types';
+import { plainText } from '../edit/plain';
 import { uploadAttachment } from './attach';
+import { studioSearch } from './studioSearch';
 
 const revArg = z.union([z.string(), z.number()]).optional().describe('rev_no, vN, head, published');
 
@@ -20,6 +23,22 @@ async function commentTarget(ctx: Ctx, a: { doc?: string; rev?: string | number;
   if (a.item) { const id = itemId(a.item); return { type: 'item', id, label: `ITEM-${id}` }; }
   const id = issueId(a.issue!);
   return { type: 'issue', id, label: `ISSUE-${id}` };
+}
+
+// --quote: 리비전 본문에서 구절을 찾아 앱과 같은 위치 값으로 바꾼다
+async function quoteAnchor(ctx: Ctx, revId: number, quote: string, occurrence: number | undefined): Promise<TextAnchor> {
+  const rev = await ctx.api.one<{ content: string }>('doc_revisions', { select: 'content', id: `eq.${revId}` }, '리비전 본문');
+  const text = plainText(rev.content);
+  const hits = findQuote(text, quote);
+  if (!hits.length) throw new PtError('NOT_FOUND', '본문에서 그 구절을 찾지 못했습니다. 화면에 보이는 글자 그대로(마크다운 기호 없이) 주세요.', { reason: 'quote_not_found' });
+  if (hits.length > 1 && !occurrence) throw new PtError('AMBIGUOUS', `같은 구절이 ${hits.length}곳에 있습니다. --occurrence로 몇 번째인지 주세요.`, {
+    details: { candidates: hits.map((h, i) => ({ occurrence: i + 1, around: text.slice(Math.max(0, h.start - 20), h.end + 20).replace(/\s+/g, ' ') })) },
+  });
+  const hit = hits[(occurrence ?? 1) - 1];
+  if (!hit) throw usage(`--occurrence는 1~${hits.length}입니다.`);
+  const anchor = makeAnchor(text, hit.start, hit.end);
+  if (!anchor) throw usage(`--quote는 1~${QUOTE_MAX.toLocaleString('en-US')}자입니다.`);
+  return anchor;
 }
 
 async function mentionText(ctx: Ctx, names: string[] | undefined): Promise<string> {
@@ -36,6 +55,7 @@ function bodyOf(a: { body?: string; body_file?: string }): string {
 }
 
 export const collabCommands = [
+  studioSearch,
   // ── 리비전 검토 ──
   cmd({
     name: 'review.list', summary: '검토 요청 목록', risk: 'R',
@@ -100,9 +120,17 @@ export const collabCommands = [
   }),
   // ── 댓글 ──
   cmd({
-    name: 'comment.list', summary: '댓글 목록(--doc [--rev] / --item / --issue)', risk: 'R', untrusted: true,
-    args: z.object({ doc: A.optRef('DOC'), rev: revArg, item: A.optRef('ITEM'), issue: A.optRef('ISSUE'), open: A.bool('미해결 질문만'), limit: A.limit, cursor: A.cursor, all: A.all }),
+    name: 'comment.list', summary: '댓글 목록(--doc [--rev] [--prior] / --item / --issue). 구절 댓글은 anchor.quote에 구절이 있다', risk: 'R', untrusted: true,
+    args: z.object({ doc: A.optRef('DOC'), rev: revArg, item: A.optRef('ITEM'), issue: A.optRef('ISSUE'), open: A.bool('미해결 질문만'), prior: A.bool('그 리비전보다 앞선 리비전들의 댓글(--doc)'), limit: A.limit, cursor: A.cursor, all: A.all }),
     async run(ctx, a) {
+      if (a.prior) {
+        if (!a.doc || a.item || a.issue) throw usage('--prior는 --doc와 함께 씁니다.');
+        const d = await docRow(ctx, a.doc);
+        const r = await revRow(ctx, d, a.rev ?? 'head');
+        return paged(ctx, 'v_doc_comments', { select: 'id,target_id,rev_no,version_no,parent_id,kind,body,anchor,resolved_at,created_at,created_by,author_name,edited_at', filters: {
+          document_id: `eq.${d.id}`, rev_no: `lt.${r.rev_no}`, deleted_at: 'is.null', kind: a.open ? 'eq.question' : undefined, resolved_at: a.open ? 'is.null' : undefined,
+        }, limit: a.limit, cursor: a.cursor, all: a.all });
+      }
       const t = await commentTarget(ctx, a);
       return paged(ctx, 'comments', { select: 'id,parent_id,kind,body,anchor,resolved_at,created_at,created_by,edited_at,deleted_at', filters: {
         target_type: `eq.${t.type}`, target_id: `eq.${t.id}`, deleted_at: 'is.null', kind: a.open ? 'eq.question' : undefined, resolved_at: a.open ? 'is.null' : undefined,
@@ -110,14 +138,22 @@ export const collabCommands = [
     },
   }),
   cmd({
-    name: 'comment.add', summary: '댓글·질문 쓰기(--mention으로 사람·AI 멘션, --reply-to로 답글)', risk: 'W', cap: 'comment', human: 'viewer',
-    args: z.object({ doc: A.optRef('DOC'), rev: revArg, item: A.optRef('ITEM'), issue: A.optRef('ISSUE'), body: z.string().optional(), body_file: z.string().optional(), question: A.bool('질문으로'), reply_to: z.coerce.number().int().positive().optional(), mention: A.list('멘션할 사용자') }),
+    name: 'comment.add', summary: '댓글·질문 쓰기(--mention으로 사람·AI 멘션, --reply-to로 답글, --quote로 기획서 구절에)', risk: 'W', cap: 'comment', human: 'viewer',
+    args: z.object({ doc: A.optRef('DOC'), rev: revArg, item: A.optRef('ITEM'), issue: A.optRef('ISSUE'), body: z.string().optional(), body_file: z.string().optional(), question: A.bool('질문으로'), quote: z.string().optional().describe('댓글을 달 본문 구절(화면에 보이는 글자)'), occurrence: z.coerce.number().int().positive().optional().describe('같은 구절이 여럿일 때 몇 번째(1부터)'), reply_to: z.coerce.number().int().positive().optional(), mention: A.list('멘션할 사용자') }),
     async run(ctx, a) {
       const t = await commentTarget(ctx, a);
+      if (a.quote !== undefined && (!a.doc || a.reply_to)) throw usage('--quote는 --doc의 새 댓글에만 씁니다(답글에는 쓰지 않습니다).');
+      if (a.occurrence !== undefined && a.quote === undefined) throw usage('--occurrence는 --quote와 함께 씁니다.');
       const m = await mentionText(ctx, a.mention);
       const body = [bodyOf(a).trim(), m].filter(Boolean).join('\n\n');
       if (!body) throw usage('본문이 비었습니다.');
-      const id = await ctx.write<number>('add_comment', { p_target_type: t.type, p_target_id: t.id, p_body: body, p_kind: a.question ? 'question' : 'comment', p_parent_id: a.reply_to ?? null, p_anchor: null }, { target: t.label });
+      const kind = a.question ? 'question' : 'comment';
+      if (a.quote !== undefined) {
+        const anchor = await quoteAnchor(ctx, t.id, a.quote, a.occurrence);
+        const id = await ctx.write<number>('add_comment_v2', { p: { target_type: t.type, target_id: t.id, body, kind, anchor } }, { target: t.label });
+        return { data: { id, target: t.label, quote: anchor.quote } };
+      }
+      const id = await ctx.write<number>('add_comment', { p_target_type: t.type, p_target_id: t.id, p_body: body, p_kind: kind, p_parent_id: a.reply_to ?? null, p_anchor: null }, { target: t.label });
       return { data: { id, target: t.label } };
     },
   }),
@@ -268,12 +304,14 @@ export const collabCommands = [
     },
   }),
   cmd({
-    name: 'attach.list', summary: '첨부 목록(--doc 또는 --issue)', risk: 'R',
-    args: z.object({ doc: A.optRef('DOC'), issue: A.optRef('ISSUE'), limit: A.limit, cursor: A.cursor, all: A.all }),
+    name: 'attach.list', summary: '첨부 목록(--doc, --issue, --playtest 중 하나)', risk: 'R',
+    args: z.object({ doc: A.optRef('DOC'), issue: A.optRef('ISSUE'), playtest: A.optInt('플레이테스트 회차 ID'), limit: A.limit, cursor: A.cursor, all: A.all }),
     async run(ctx, a) {
-      if (!!a.doc === !!a.issue) throw usage('--doc 또는 --issue 하나를 주세요.');
+      if ([a.doc, a.issue, a.playtest].filter((v) => v !== undefined).length !== 1) throw usage('--doc, --issue, --playtest 중 하나를 주세요.');
       return paged(ctx, 'attachments', { select: 'id,document_id,issue_id,original_name,mime,size_bytes,created_at,created_by', key: 'created_at', filters: {
-        document_id: a.doc ? `eq.${docId(a.doc)}` : undefined, issue_id: a.issue ? `eq.${issueId(a.issue)}` : undefined, purging_at: 'is.null' }, limit: a.limit, cursor: a.cursor, all: a.all });
+        document_id: a.doc ? `eq.${docId(a.doc)}` : undefined, issue_id: a.issue ? `eq.${issueId(a.issue)}` : undefined,
+        // 열이 없는 옛 서버에서도 다른 두 조회는 되게, 줄 때만 거른다
+        playtest_id: a.playtest !== undefined ? `eq.${a.playtest}` : undefined, purging_at: 'is.null' }, limit: a.limit, cursor: a.cursor, all: a.all });
     },
   }),
   cmd({

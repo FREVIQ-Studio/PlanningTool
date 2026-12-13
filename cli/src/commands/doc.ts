@@ -10,6 +10,7 @@ import { revCache } from '../core/local';
 import { docId, docRow, revRow, userIdOf, type DocRow } from '../core/resolve';
 import { paged } from '../registry/paging';
 import { A, cmd } from '../registry/types';
+import { decodeBook, scenarioMarker } from '../../../app/src/scenario/model';
 import { applyPatch, decompose, findHeading, lint, sectionRange, visible, type PatchOp } from '../edit/blocks';
 import { compose, eolOf, hasConflictMarkers, split, toLf, withEol, type Front } from '../edit/frontmatter';
 import { merge3 } from '../edit/merge';
@@ -68,6 +69,13 @@ async function checkLease(ctx: Ctx, d: DocRow, ignore?: boolean) {
       reason: 'lease_held', details: { holder: l.holder_name, expires_at: l.expires_at },
       next: [nextStep('doc.push', { file: '<파일>', ignore_lease: true }, ['file']), nextStep('doc.lease.take-over', { target: `DOC-${d.id}`, reason: '…' }, ['target'])],
     });
+  }
+}
+
+/** 시나리오 원고는 글과 구조 정보(뒤쪽 주석)의 위치가 맞물려 있다. 글만 고치면 앱의 집필 화면이 열지 못하므로 저장 전에 막는다 */
+function checkScenario(before: string, after: string) {
+  if ((after.startsWith(scenarioMarker) || decodeBook(before)) && !decodeBook(after)) {
+    throw usage('시나리오 원고는 pt로 글을 고칠 수 없습니다. 회차·장면 구조가 깨집니다. Folio 앱의 집필 화면에서 고치세요.');
   }
 }
 
@@ -139,6 +147,21 @@ const docArg = { target: A.ref('DOC-42') };
 const revArg = z.union([z.string(), z.number()]).optional().describe('rev_no, rN, vN, head, published');
 
 export const docCommands = [
+  cmd({
+    name: 'studio.source', summary: 'AI 스튜디오용 원문 출처와 문단 확인', risk: 'R', untrusted: true, positional: ['target'],
+    args: z.object({ ...docArg, rev: revArg, block: z.string().min(1).optional().describe('doc blocks의 문단 ID') }),
+    async run(ctx, a) {
+      const doc = await docRow(ctx, a.target);
+      const rev = await revRow(ctx, doc, a.rev);
+      const { title, content } = await revContent(ctx, rev.id);
+      const ref = { docId: String(doc.id), revision: 'r' + rev.rev_no, blockId: a.block };
+      if (!a.block) return { data: { ref, title, content } };
+      if (doc.kind !== 'markdown') throw usage('마크다운 문서만 문단을 선택할 수 있습니다.');
+      const block = visible(decompose(toLf(content))).find(b => b.id === a.block);
+      if (!block) throw new PtError('NOT_FOUND', '해당 리비전에서 문단을 찾지 못했습니다.');
+      return { data: { ref, title, content: block.raw } };
+    },
+  }),
   cmd({
     name: 'doc.list', summary: '기획서 목록(--deleted: 삭제된 문서)', risk: 'R',
     args: z.object({ deleted: A.bool('삭제된 문서만'), discipline: DISC.optional(), kind: z.enum(['markdown', 'canvas']).optional(), parent: A.optRef('상위 DOC'), q: z.string().optional().describe('제목 검색'), assignee: A.optRef('담당자'), state: z.enum(['draft', 'published', 'published_with_changes']).optional(), limit: A.limit, cursor: A.cursor, all: A.all }),
@@ -225,6 +248,7 @@ export const docCommands = [
       if (toLf(base.content) === body && base.title === front.pt_title && d.head_rev_no === front.pt_base_rev) {
         return { data: { document_id: d.id, rev_no: d.head_rev_no, unchanged: true } };
       }
+      checkScenario(base.content, content);
       const reason = await requireReason(ctx, a.reason);
       await checkLease(ctx, d, a.ignore_lease);
       const r = await save(ctx, d, front.pt_base_rev, front.pt_title, content, reason);
@@ -687,6 +711,7 @@ async function patchAndSave(ctx: Ctx, target: string, baseRev: number | undefine
   const me = await ctx.me();
   const content = withEol(after, eol);
   checkSize(ctx, 'markdown', content, !!me.is_ai);
+  checkScenario(c.content, content);
   reason = await requireReason(ctx, reason);
   await checkLease(ctx, d, ignoreLease);
   const r = await save(ctx, d, base, c.title, content, reason);

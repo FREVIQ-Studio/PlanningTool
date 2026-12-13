@@ -2,7 +2,7 @@
 // React 밖에 두어 시험할 수 있게 한다. 화면은 ChatProvider로 하나를 만들어 쓴다.
 import type { ChannelMode, ChannelView, Message, NotificationItem, ServerEvent } from './protocol';
 import {
-  applyEphemeral, applyEvent, applyMessage, applyPage, applyReplies, applySync, ChatStore, setRead,
+  applyEphemeral, applyEvent, applyMessage, applyPage, applyReplies, applySync, ChatStore, setPin, setRead, setSaved,
   type Ephemeral, type Pending, type SyncData,
 } from './store';
 import { chat as defaultTransport, errorReason, errorText, isChatError, newRequestId, onFrame, onStatus, type ConnStatus, type Frame } from './transport';
@@ -124,7 +124,7 @@ export class ChatController {
 
   onStatus(s: ConnStatus): void {
     this.store.update((d) => ({ ...d, status: s }));
-    if (s.state === 'live') { this.flushRetries(); this.authFailNoted = false; }
+    if (s.state === 'live') { this.flushRetries(); this.authFailNoted = false; void this.loadFeatures(); }
     // 4001(재확인 기한 지남): 재확인되면 같은 연결 흐름을 깨워 커서부터 이어 받는다(놓친 알림도 온다).
     // 새로 로그인했으면 토큰이 바뀌었으니 새로 연결한다. 실패하면 Rust가 60초 뒤 다시 알려 다시 시도한다(0.6.3)
     if (s.state === 'auth_required' && !this.stopped && !this.authing) {
@@ -135,6 +135,16 @@ export class ChatController {
           this.authFailNoted = true;
           this.deps.notify?.(`메신저 재로그인 실패(잠시 뒤 다시 시도합니다): ${errorText(e)}`, 'err');
         });
+    }
+  }
+
+  /** 붙을 때마다 묻는다: 앱이 켜진 채로 서버가 업데이트되면 새 기능이 바로 보인다 */
+  private async loadFeatures(retry = true): Promise<void> {
+    try {
+      const features = (await this.t.request('meta')).features ?? [];
+      this.store.update((d) => (d.features?.join() === features.join() ? d : { ...d, features }));
+    } catch {
+      if (retry) setTimeout(() => { if (!this.stopped) void this.loadFeatures(false); }, 5_000);
     }
   }
 
@@ -179,10 +189,16 @@ export class ChatController {
     const r = await this.t.request('messageList', { params: { channel_id: channelId }, query: { around_seq: seq, limit: 50 } });
     this.store.update((d) => applyPage(d, channelId, r, 'around'));
   }
+  /** 메시지 하나. 볼 수 없으면(들어가지 않은 채널, 없는 메시지) 서버가 404로 거절한다 */
+  async getMessage(messageId: number): Promise<Message> {
+    return (await this.t.request('messageGet', { params: { message_id: messageId } })).message;
+  }
   /** ?m=<메시지>로 이동: 최상위면 그 자리를, 답글이면 뿌리 자리와 스레드를 연다 */
   async locate(messageId: number): Promise<Message> {
-    const { message } = await this.t.request('messageGet', { params: { message_id: messageId } });
-    if (message.seq !== null) await this.loadAround(message.channel_id, message.seq);
+    const message = await this.getMessage(messageId);
+    // 답글은 채널 목록에 없다: 뿌리 자리를 읽는다(읽지 않으면 채널이 "불러오는 중"에 머문다)
+    const top = message.seq === null && message.thread_root_id ? await this.getMessage(message.thread_root_id) : message;
+    if (top.seq !== null) await this.loadAround(top.channel_id, top.seq);
     return message;
   }
   async loadReplies(rootId: number, more = false): Promise<void> {
@@ -193,11 +209,17 @@ export class ChatController {
   }
 
   // ── 쓰기 ────────────────────────────────────────
-  /** 보내기: "보내는 중"으로 먼저 보이고 응답·이벤트의 client_msg_id로 맞춘다. 실패하면 같은 요청 ID로 다시 보낸다 */
-  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = [], title: string | null = null): Promise<void> {
+  /** 보내기: "보내는 중"으로 먼저 보이고 응답·이벤트의 client_msg_id로 맞춘다. 실패하면 같은 요청 ID로 다시 보낸다.
+   *  돌려주는 요청 ID로 결과를 본다(pendingOf: 보냈으면 없음, 못 보냈으면 failed) */
+  async send(channelId: number, body: string, threadRootId: number | null = null, files: Pending['files'] = [], title: string | null = null): Promise<string> {
     const p: Pending = { requestId: newRequestId(), channelId, threadRootId, body, files, title, createdAt: new Date().toISOString(), state: 'sending' };
     this.store.update((d) => ({ ...d, pending: [...d.pending, p] }));
     await this.deliver(p.requestId);
+    return p.requestId;
+  }
+
+  pendingOf(requestId: string): Pending | undefined {
+    return this.store.get().pending.find((p) => p.requestId === requestId);
   }
 
   async retry(requestId: string): Promise<void> {
@@ -262,6 +284,22 @@ export class ChatController {
       this.store.update((d) => applyEvent(d, ev(has)));
       throw e;
     }
+  }
+
+  // ── 고정·저장함 (설계 6.7) ───────────────────────────
+  pins(channelId: number) {
+    return this.t.request('pinList', { params: { channel_id: channelId } });
+  }
+  async setPinned(m: Message, on: boolean): Promise<void> {
+    const r = await this.t.request(on ? 'pinAdd' : 'pinRemove', { params: { message_id: m.id } });
+    this.store.update((d) => setPin(d, r.channel_id, r.message_id, r.pinned_at, r.pin_count));
+  }
+  saved(cursor?: string) {
+    return this.t.request('savedList', { query: { cursor, limit: 30 } as never });
+  }
+  async setSaved(messageId: number, on: boolean): Promise<void> {
+    const r = await this.t.request(on ? 'savedAdd' : 'savedRemove', { params: { message_id: messageId } });
+    this.store.update((d) => setSaved(d, messageId, r.saved));
   }
 
   /** 읽음(설계 6.3): 올리기만 한다. 응답의 수로 덮어쓴다 */
@@ -356,11 +394,20 @@ export class ChatController {
   }
 
   // ── 그 밖 ───────────────────────────────────────
-  search(q: string, channelId?: number, cursor?: string) {
-    return this.t.request('search', { query: { q, channel_id: channelId, cursor, limit: 30 } as never });
+  /** includeDm: 전체 검색에 DM도 넣는다. DM 하나를 범위로 고를 때도 true여야 나온다 */
+  search(q: string, channelId?: number, cursor?: string, includeDm = false) {
+    return this.t.request('search', { query: { q, channel_id: channelId, include_dm: includeDm, cursor, limit: 30 } as never });
+  }
+  /** 나를 부른 메시지(멘션·구독 스레드, includeDm이면 DM도). AI가 부른 것도 넣는다 */
+  inbox(cursor?: string, includeDm = false) {
+    return this.t.request('inbox', { query: { cursor, limit: 50, include_dm: includeDm, include_ai: true } as never });
   }
   threads(cursor?: string) {
     return this.t.request('threadList', { query: { cursor, limit: 30 } as never });
+  }
+  /** 스레드 답글 알림 받기·끄기(답글을 쓰지 않아도). 서버가 정한 값을 돌려준다 */
+  async setThreadNotify(rootId: number, on: boolean): Promise<boolean> {
+    return (await this.t.request(on ? 'threadSubscribe' : 'threadUnsubscribe', { params: { message_id: rootId } })).subscribed;
   }
   typing(channelId: number, threadRootId: number | null): void {
     void this.t.typing(channelId, threadRootId).catch(() => {});

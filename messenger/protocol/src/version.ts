@@ -19,6 +19,24 @@ export const HEADERS = {
   proxySecret: 'x-folio-proxy-secret',
   /** Caddy가 덮어쓴 접속 주소(설계 4.5). */
   realIp: 'x-real-ip',
+  /** 앱이 아는 기능(CLIENT_FEATURES 값을 쉼표로). 없으면 옛 앱이다. 서버는 모르는 값을 무시한다. */
+  clientFeatures: 'x-folio-client-features',
+} as const;
+
+/** 앱이 안다고 서버에 알리는 기능. HTTP는 헤더, WebSocket은 hello.client.features */
+export const CLIENT_FEATURES = {
+  /** 음성 채널의 글을 열어 읽을 수 있다 */
+  voiceChat: 'voice_chat',
+} as const;
+
+/** 서버가 GET /v1/meta의 features로 알리는 기능. 없으면(옛 서버) 앱은 그 기능만 숨긴다. 더하기만 한다. */
+export const SERVER_FEATURES = {
+  /** 음성 채널에 글을 쓸 수 있다 */
+  voiceChat: 'voice_chat',
+  /** 채널 메시지 고정 */
+  pins: 'pins',
+  /** 개인 저장함 */
+  saved: 'saved',
 } as const;
 
 // 세션 토큰 접두어 (설계 5.4). 로그·출력에서 찾아 가리기 위한 것이다.

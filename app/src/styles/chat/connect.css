@@ -1,0 +1,16 @@
+/* 메신저 ↔ 이슈·기획서 연결: 메시지에서 이슈 만들기, 메신저로 공유 */
+.chat-src { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; }
+.chat-src legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.chat-src label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.chat-src-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12.5px; }
+.chat-share { display: flex; flex-direction: column; gap: 10px; }
+.chat-share-what { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); }
+.chat-share-what strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-share-picked { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.chat-share-picked .ui-button { margin-left: auto; }
+.chat-share-list { height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.chat-share-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.chat-share-list button.sel { background: var(--accent-weak); }
+.chat-share-list button .small { margin-left: auto; }
+.chat-palette-title { display: flex; align-items: center; gap: 6px; }
+.chat-palette-title svg { flex: none; color: var(--muted); }

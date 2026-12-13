@@ -1,0 +1,7 @@
+/* 검색 범위·멘션함 */
+.chat-find-scope { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.chat-find-scope label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.chat-find-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 240px; padding: 2px 4px 2px 10px; border-radius: 12px; background: var(--accent-weak); font-weight: 600; }
+.chat-find-chip a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+.chat-find-chip button { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.chat-find-chip button:hover { background: var(--surface-2); color: var(--text); }

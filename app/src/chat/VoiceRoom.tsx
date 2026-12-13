@@ -1,7 +1,8 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
-// 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·팝아웃 한다.
-import { useEffect, useState } from 'react';
+// 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·전체화면·팝업창으로 뺀다.
+import { useCallback, useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
+import { useToast } from '../components/ui';
 import { Button, Dialog, IconButton } from '../components/ui/index';
 import type { ChannelView } from './protocol';
 import type { ChatController } from './controller';
@@ -11,7 +12,9 @@ import { useVoicePrefs } from '../voice/prefs';
 import { latencyLevel, latencyText } from './calls';
 import { comboLabel } from '../voice/ptt';
 import { UserVolumeBadge, useUserVolumeMenu } from '../voice/UserVolumeMenu';
+import { VoiceStateMark } from '../voice/VoiceStateMark';
 import { ScreenShareView } from '../voice/ScreenShareView';
+import { ShareQualityMenu } from '../voice/ShareQualityMenu';
 import { VoiceSettingsPanel } from '../voice/VoiceSettingsPanel';
 
 const PHASE_TEXT: Record<VoiceState['phase'], string> = {
@@ -39,13 +42,25 @@ export function VoiceSettingsButton({ size = 16 }: { size?: number }) {
   </>;
 }
 
-/** 화면 공유 단추. 서버가 아직 허락하지 않으면(옛 서버) 눌리지 않는다 */
-function ScreenShareButton({ voice, v, icon }: { voice: VoiceClient; v: VoiceState; icon?: boolean }) {
+/** 화면 공유 단추: 화질을 고르면 시작한다. 서버가 아직 허락하지 않으면(옛 서버) 눌리지 않는다 */
+export function ScreenShareButton({ voice, v, icon }: { voice: VoiceClient; v: VoiceState; icon?: boolean }) {
   const label = v.screenSharing ? '화면 공유 중지' : '화면 공유';
   const title = v.canScreenShare ? label : '메신저 서버를 업데이트하면 화면을 공유할 수 있습니다';
   const glyph = v.screenSharing ? <MonitorOff size={icon ? 16 : 14} /> : <Monitor size={icon ? 16 : 14} />;
-  if (icon) return <IconButton label={label} title={title} disabled={!v.canScreenShare && !v.screenSharing} className={`ui-icon-button${v.screenSharing ? ' live' : ''}`} onClick={() => void voice.toggleScreenShare()}>{glyph}</IconButton>;
-  return <Button title={title} disabled={!v.canScreenShare && !v.screenSharing} aria-pressed={v.screenSharing} onClick={() => void voice.toggleScreenShare()}>{glyph} {label}</Button>;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { shareQuality } = useVoicePrefs();
+  const close = useCallback(() => setAnchor(null), []);
+  const props = {
+    title, disabled: !v.canScreenShare && !v.screenSharing,
+    ...(v.screenSharing ? {} : { 'aria-haspopup': 'menu' as const, 'aria-expanded': !!anchor }),
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      if (v.screenSharing) void voice.stopScreenShare();
+      else setAnchor(anchor ? null : e.currentTarget);
+    },
+  };
+  const menu = anchor && !v.screenSharing && <ShareQualityMenu anchor={anchor} value={shareQuality} onClose={close} onPick={(q) => void voice.startScreenShare(q)} />;
+  if (icon) return <><IconButton label={label} {...props} className={`ui-icon-button${v.screenSharing ? ' live' : ''}`}>{glyph}</IconButton>{menu}</>;
+  return <><Button {...props} aria-pressed={v.screenSharing}>{glyph} {label}</Button>{menu}</>;
 }
 
 function PttHint({ v }: { v: VoiceState }) {
@@ -54,10 +69,12 @@ function PttHint({ v }: { v: VoiceState }) {
   return <span className={`chat-voice-ptt${v.pttHeld ? ' on' : ''}`}>{p.pttKey ? (v.pttHeld ? '말하는 중' : `${comboLabel(p.pttKey)} 키를 누르고 말하세요`) : '설정에서 푸시투톡 키를 정하세요'}</span>;
 }
 
-export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
+/** tools: 머리 오른쪽에 둘 단추(채팅 열기) */
+export function VoiceRoom({ ctl, data, channel, tools }: { ctl: ChatController; data: ChatData; channel: ChannelView; tools?: React.ReactNode }) {
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
-  const [onMenu, menu] = useUserVolumeMenu();
+  const toast = useToast();
+  const [onMenu, menu] = useUserVolumeMenu(v.screens);
   const name = channelTitle(channel, data.users, data.me?.id);
   const here = v.channelId === channel.id;
   const inRoom = here && (v.phase === 'connected' || v.phase === 'reconnecting');
@@ -70,9 +87,10 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
   return <section className="chat-conv chat-voice" aria-label={`${name} 음성 채널`}>
     <header className="chat-conv-head"><h2><Volume2 size={16} /><span>{name}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
+      {tools && <div className="chat-conv-tools">{tools}</div>}
     </header>
     <div className={`chat-voice-body${screens.length ? ' has-screens' : ''}`}>
-      <ScreenShareView screens={screens} nameOf={nameOf} />
+      <ScreenShareView screens={screens} nameOf={nameOf} voice={voice} onError={(t) => toast(t, 'err')} />
       {list.length > 0
         ? <ul className="chat-voice-people" aria-label="지금 있는 사람">
           {list.map((u) => {
@@ -82,8 +100,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
             return <li key={u} className={`chat-voice-person${talking ? ' speaking' : ''}`}
               onContextMenu={mine ? undefined : onMenu(u, n)} title={mine ? undefined : '오른쪽 클릭: 음량'}>
               <span className="chat-voice-avatar" aria-hidden="true">{initial(n)}</span>
-              <span>{n}{mine ? ' (나)' : ''} {!mine && <UserVolumeBadge userId={u} />}
-                {mine && inRoom && (v.muted || v.deafened) && <span className="voice-state">{v.deafened ? <HeadphoneOff size={12} aria-label="헤드셋 끔" /> : <MicOff size={12} aria-label="마이크 끔" />}</span>}
+              <span>{n}{mine ? ' (나)' : ''} {inRoom && <VoiceStateMark {...(mine ? v : v.peers[u])} />}{!mine && <UserVolumeBadge userId={u} />}
               </span>
             </li>;
           })}
@@ -102,7 +119,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
           : <Button variant="primary" disabled={busy} onClick={() => void voice.join(channel.id)}>{busy ? '연결 중…' : <><Volume2 size={14} /> 참여</>}</Button>}
         <VoiceSettingsButton />
       </div>
-      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 음량을 내 PC에서만 바꿉니다.</p>
+      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 목소리와 공유 소리를 내 PC에서만 바꿉니다.</p>
     </div>
     {menu}
   </section>;
@@ -111,7 +128,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
 /** 사이드바: 음성 채널 아래 지금 있는 사람 */
 export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
   const v = useVoice(voiceClient(ctl));
-  const [onMenu, menu] = useUserVolumeMenu();
+  const [onMenu, menu] = useUserVolumeMenu(v.channelId === channel.id ? v.screens : []);
   const list = people(channel, data, v);
   if (!list.length) return null;
   const me = data.me?.id;
@@ -120,7 +137,7 @@ export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data:
       const n = data.users[u]?.display_name ?? '알 수 없음';
       const sharing = v.channelId === channel.id && v.screens.some((s) => s.identity === u);
       return <li key={u} className={v.channelId === channel.id && v.speaking.includes(u) ? 'speaking' : ''} onContextMenu={u === me ? undefined : onMenu(u, n)}>
-        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{u !== me && <UserVolumeBadge userId={u} />}
+        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{v.channelId === channel.id && v.phase === 'connected' && <VoiceStateMark size={11} {...(u === me ? v : v.peers[u])} />}{u !== me && <UserVolumeBadge userId={u} />}
       </li>;
     })}
     {menu}

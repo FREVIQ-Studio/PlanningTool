@@ -18,7 +18,8 @@ function setup(initial = '# 제목\n\n본문\n') {
   const onChange = vi.fn();
   const onPickImage = vi.fn();
   const apiRef = createRef<BlockEditorApi | null>() as React.RefObject<BlockEditorApi | null>;
-  const r = render(<BlockEditor initial={initial} uid="u1" onChange={onChange} onUpload={vi.fn()} onPickImage={onPickImage} apiRef={apiRef} />);
+  const r = render(<BlockEditor initial={initial} uid="u1" onChange={onChange} onUpload={vi.fn()} onPickImage={onPickImage} apiRef={apiRef}
+    linkDocs={[{ id: 12, title: '전투 [수정]' }, { id: 3, title: '전투 수치표', path: '전투' }, { id: 7, title: '경제' }]} />);
   return { ...r, onChange, onPickImage, apiRef };
 }
 
@@ -47,6 +48,17 @@ describe('BlockEditor', () => {
     await waitFor(() => expect(menu.isConnected).toBe(false));
     expect(container.querySelector('h2')).not.toBeNull();
     expect(container.textContent).not.toContain('/제목');
+  });
+
+  it("'[['로 기획서를 찾아 제목 링크를 넣는다", async () => {
+    const { apiRef, onChange } = setup('');
+    act(() => apiRef.current!.insertMarkdown('참고 [[전투'));
+    await screen.findByRole('listbox', { name: '기획서 링크 넣기' });
+    const options = screen.getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['전투 [수정]DOC-12', '전투 수치표DOC-3 · 전투']);
+    fireEvent.mouseDown(options[0]);
+    await waitFor(() => expect(onChange.mock.lastCall![0]).toBe('참고 [전투 \\[수정\\]](DOC-12)\n'));
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it("'/이미지'는 파일 고르기를 연다", async () => {

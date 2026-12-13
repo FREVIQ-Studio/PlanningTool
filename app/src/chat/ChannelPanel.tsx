@@ -3,12 +3,12 @@
 // 0.7.1: 참여 전 초대된 채널은 흐리게 보이고 '참여'·'거절' 단추가 있다. 채널·DM 순서는 끌어 옮기거나 메뉴의 위로·아래로로 바꾼다(서버에 사용자마다 저장).
 import { useState, type DragEvent, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Bell, BellOff, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2, X } from 'lucide-react';
+import { AtSign, Bell, BellOff, Bookmark, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2, X } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useToast } from '../components/ui';
-import type { ChannelView } from './protocol';
+import { SERVER_FEATURES, type ChannelView } from './protocol';
 import type { ChatController } from './controller';
-import { channelTitle, isInvited, moveInOrder, orderChannels, type ChatData } from './store';
+import { channelTitle, hasFeature, isInvited, moveInOrder, orderChannels, type ChatData } from './store';
 import { errorText } from './transport';
 import { BrowseDialog, CreateChannelDialog, DmDialog } from './ChatDialogs';
 import type { ConnStatus } from './transport';
@@ -16,6 +16,8 @@ import { ChannelMenu, ChannelSettingsDialog } from './ChannelMenu';
 import { setChatNotify, useChatNotify } from './notifyPrefs';
 import { NotifySoundMenu } from './NotifySoundMenu';
 import { VoiceBar, VoicePeople } from './VoiceRoom';
+import { MyStatusRow, PresenceDot } from './StatusView';
+import { dmPresence, type DmPresence } from './presence';
 
 const STATUS_TEXT: Record<string, string> = {
   idle: '연결 전', connecting: '연결 중…', syncing: '맞추는 중…', live: '연결됨', reconnecting: '다시 연결하는 중…',
@@ -40,7 +42,7 @@ export interface DragProps {
   onEnd: () => void;
 }
 
-function Item({ c, title, online, onMenu, dnd }: { c: ChannelView; title: string; online?: boolean; onMenu: (c: ChannelView, e: MouseEvent) => void; dnd?: DragProps }) {
+function Item({ c, title, status, onMenu, dnd }: { c: ChannelView; title: string; status?: DmPresence; onMenu: (c: ChannelView, e: MouseEvent) => void; dnd?: DragProps }) {
   const unread = (c.me?.unread_count ?? 0) > 0 && !c.me?.muted;
   const isDm = c.kind === 'dm' || c.kind === 'group_dm';
   const badge = isDm ? c.me?.unread_count ?? 0 : c.me?.mention_count ?? 0;
@@ -60,10 +62,10 @@ function Item({ c, title, online, onMenu, dnd }: { c: ChannelView; title: string
   return <NavLink to={`/chat/c/${c.id}`} className={`chat-ch${unread ? ' chat-ch-unread' : ''}${c.me?.muted ? ' chat-ch-muted' : ''}${dnd?.drag?.id === c.id ? ' chat-ch-dragging' : ''}${isOver ? (dnd!.over!.after ? ' chat-ch-drop-after' : ' chat-ch-drop-before') : ''}`}
     onContextMenu={(e) => onMenu(c, e)} aria-haspopup="menu" {...drop}>
     <span className="chat-ch-icon" aria-hidden="true">
-      {isDm ? <span className={`chat-presence${online ? ' on' : ''}`} /> : c.mode === 'voice' ? <Volume2 size={14} /> : c.mode === 'forum' ? <LayoutList size={14} />
+      {isDm ? <PresenceDot presence={status?.presence ?? 'offline'} /> : c.mode === 'voice' ? <Volume2 size={14} /> : c.mode === 'forum' ? <LayoutList size={14} />
         : c.kind === 'private' ? <Lock size={14} /> : <Hash size={14} />}
     </span>
-    <span className="chat-ch-name">{title}</span>
+    <span className="chat-ch-name">{title}{isDm && status?.text && <span className="chat-ch-status" title={status.text}>{status.text}</span>}</span>
     {badge > 0 && <span className="chat-ch-badge" aria-label={`${isDm ? '안 읽은 메시지' : '멘션'} ${badge}개`}>{badge > 99 ? '99+' : badge}</span>}
   </NavLink>;
 }
@@ -114,6 +116,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   const me = data.me?.id;
   const title = (c: ChannelView) => channelTitle(c, data.users, me);
   const joined = Object.values(data.channels).filter((c) => c.me && (!c.archived_at || c.me.unread_count));
+  const mentions = joined.reduce((n, c) => (c.kind === 'dm' || c.kind === 'group_dm' || c.me?.muted ? n : n + (c.me?.mention_count ?? 0)), 0);
   const invited = Object.values(data.channels).filter((c) => isInvited(c) && !c.archived_at).sort((a, b) => title(a).localeCompare(title(b), 'ko'));
   const byTitle = (a: ChannelView, b: ChannelView) => title(a).localeCompare(title(b), 'ko');
   const byRecent = (a: ChannelView, b: ChannelView) => b.last_seq - a.last_seq || a.id - b.id;
@@ -122,7 +125,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   const chans = orderChannels(joined.filter((c) => !c.me?.starred && (c.kind === 'public' || c.kind === 'private')), order, byTitle);
   const dms = orderChannels(joined.filter((c) => !c.me?.starred && (c.kind === 'dm' || c.kind === 'group_dm')), order, byRecent);
   const groups: Record<string, ChannelView[]> = { starred, chans, dms };
-  const dmOnline = (c: ChannelView) => c.dm_user_ids.some((u) => u !== me && data.online[u]);
+  const dmStatus = (c: ChannelView) => dmPresence(data, c);
   const groupOf = (id: number) => Object.keys(groups).find((g) => groups[g].some((c) => c.id === id));
   /** 묶음 안에서 id를 to 자리로 옮기고 서버에 저장한다 */
   const moveTo = (group: string, id: number, to: number) => {
@@ -161,6 +164,9 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   return <nav className="chat-panel" aria-label="메신저 채널">
     <div className="chat-panel-top">
       <NavLink to="/chat/threads" className="chat-ch"><span className="chat-ch-icon"><MessageSquareText size={14} /></span><span className="chat-ch-name">스레드</span></NavLink>
+      <NavLink to="/chat/mentions" className="chat-ch"><span className="chat-ch-icon"><AtSign size={14} /></span><span className="chat-ch-name">멘션함</span>
+        {mentions > 0 && <span className="chat-ch-badge" aria-label={`안 읽은 멘션 ${mentions}개`}>{mentions > 99 ? '99+' : mentions}</span>}</NavLink>
+      {hasFeature(data, SERVER_FEATURES.saved) && <NavLink to="/chat/saved" className="chat-ch"><span className="chat-ch-icon"><Bookmark size={14} /></span><span className="chat-ch-name">저장함</span></NavLink>}
       <NavLink to="/chat/search" className="chat-ch"><span className="chat-ch-icon"><Search size={14} /></span><span className="chat-ch-name">검색</span></NavLink>
       <div className="chat-notify-row">
         <button type="button" className={`chat-ch chat-notify-toggle${notifyOn ? '' : ' off'}`} aria-pressed={!notifyOn}
@@ -173,11 +179,12 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
           <Music size={13} />
         </button>
       </div>
+      {data.statuses && <MyStatusRow ctl={ctl} />}
       {soundAt && <NotifySoundMenu uid={uid} x={soundAt.x} y={soundAt.y} onClose={() => setSoundAt(null)} />}
     </div>
     {starred.length > 0 && <section>
       <h3 className="chat-panel-h"><Star size={13} /> 즐겨찾기</h3>
-      {starred.map((c) => <Item key={c.id} c={c} title={title(c)} online={dmOnline(c)} onMenu={openMenu} dnd={dnd('starred')} />)}
+      {starred.map((c) => <Item key={c.id} c={c} title={title(c)} status={dmStatus(c)} onMenu={openMenu} dnd={dnd('starred')} />)}
     </section>}
     <section>
       <h3 className="chat-panel-h">채널
@@ -193,7 +200,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
       <h3 className="chat-panel-h">DM
         <button type="button" className="v055-tool" aria-label="새 DM" title="새 DM" onClick={() => setDialog('dm')}><Plus size={14} /></button>
       </h3>
-      {dms.map((c) => <Item key={c.id} c={c} title={title(c)} online={dmOnline(c)} onMenu={openMenu} dnd={dnd('dms')} />)}
+      {dms.map((c) => <Item key={c.id} c={c} title={title(c)} status={dmStatus(c)} onMenu={openMenu} dnd={dnd('dms')} />)}
     </section>
     <VoiceBar ctl={ctl} data={data} />
     {/* 잘 붙어 있을 때(연결됨)는 보이지 않는다(0.7.2). 연결 중·끊김·오류만 알린다 */}

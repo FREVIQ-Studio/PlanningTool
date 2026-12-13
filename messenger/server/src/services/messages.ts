@@ -5,6 +5,7 @@ import { authorize, messageFor, readableChannelFor } from '../authz';
 import { E } from '../util/errors';
 import { iso, qs } from '../util/misc';
 import { emit } from './events';
+import { forgetMessage } from './pins';
 import { extractMentions, extractRefs, indexTokens, preview, toSearchText } from './text';
 import { messageView, messageViews, prefsOf, type ChannelRow, type FileRow, type MemberRow, type MessageRow } from './views';
 
@@ -168,9 +169,8 @@ export interface SendInput {
   title?: string | null;
 }
 
-/** 채널 종류 규칙 (selfhost-voice-design 5.2): 음성 채널엔 쓸 수 없고, 포스트형 새 글은 제목이 필수, 그 밖에는 제목을 받지 않는다 */
+/** 채널 종류 규칙 (selfhost-voice-design 5.2): 포스트형 새 글은 제목이 필수, 채팅형·음성 채널은 제목을 받지 않는다 */
 function checkModeRules(channel: { mode: 'chat' | 'forum' | 'voice' }, isRoot: boolean, title: string | null): string | null {
-  if (channel.mode === 'voice') throw E.invalid('channel_is_voice', '음성 채널에는 메시지를 쓸 수 없습니다.');
   const t = title?.normalize('NFC').trim() || null;
   if (channel.mode === 'forum' && isRoot) {
     if (!t) throw E.invalid('post_title_required', '포스트형 채널의 글에는 제목이 필요합니다.');
@@ -272,7 +272,7 @@ export function editMessage(ctx: AppContext, actor: Actor, id: number, body: str
   }
 }
 
-/** 소프트 삭제: 본문·검색글·색인·첨부 연결·멘션·참조·반응을 지우고 자리만 남긴다 */
+/** 소프트 삭제: 본문·검색글·색인·첨부 연결·멘션·참조·반응·고정·저장을 지우고 자리만 남긴다 */
 export function deleteMessage(ctx: AppContext, actor: Actor, id: number): MessageRow {
   const { db } = ctx;
   const a = messageFor(db, actor, id);
@@ -285,6 +285,7 @@ export function deleteMessage(ctx: AppContext, actor: Actor, id: number): Messag
   db.run('delete from mentions where message_id = ?', id);
   db.run('delete from refs where message_id = ?', id);
   db.run('delete from reactions where message_id = ?', id);
+  forgetMessage(ctx, actor, a.message);
   db.run('insert into audit_log (actor, action, target, route, created_at) values (?, ?, ?, ?, ?)', actor.id, 'message.delete', String(id), 'messages.delete', now);
   const row = getRow(ctx, id);
   emit(ctx, 'message.deleted', a.channel.id, null, {

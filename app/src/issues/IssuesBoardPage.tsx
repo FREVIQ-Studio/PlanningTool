@@ -80,6 +80,8 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
   const [creating, setCreating] = useState(search.get('create') === '1');
   const [reassignOpen, setReassignOpen] = useState(search.get('reassign') === '1');
   const [drawerIssueId, setDrawerIssueId] = useState<number | null>(routeIssueId);
+  // 열려 있는 동안 주소가 다른 이슈로 바뀌면(빠른 버그 신고로 새 이슈를 만들었을 때 등) 그 이슈를 연다
+  useEffect(() => { if (routeIssueId) setDrawerIssueId(routeIssueId); }, [routeIssueId]);
 
   const allBuilds = !routeBuildId && view !== 'backlog' && selectedBuild === 'all';
   const effectiveBuildId = routeBuildId ?? (view === 'backlog' || allBuilds ? null
@@ -289,7 +291,7 @@ export function IssuesBoardPage({ routeBuildMode = false }: { routeBuildMode?: b
           onCreated={(newId, buildId) => { showCreated(buildId ?? null); openIssue(newId); }}
         />
       )}
-      {drawerIssueId !== null && <IssueDrawer issueId={drawerIssueId} onClose={closeDrawer} />}
+      {drawerIssueId !== null && <IssueDrawer key={drawerIssueId} issueId={drawerIssueId} onClose={closeDrawer} />}
       {reassignOpen && <ReassignIssuesDialog onClose={() => setReassignOpen(false)} />}
     </div>
   );

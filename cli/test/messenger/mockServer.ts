@@ -12,8 +12,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import { extractShareCodes } from '../../../app/src/lib/shareCode';
 import {
-  DirectoryClaims, ERROR_CODES, HEADERS, LIMITS, ROUTES, SIGN_CONTEXT, TicketClaims, computeInputHash, fileIdFromRequestId, signInput,
+  DirectoryClaims, ERROR_CODES, HEADERS, LIMITS, ROUTES, SERVER_FEATURES, SIGN_CONTEXT, TicketClaims, computeInputHash, fileIdFromRequestId, signInput,
   type ErrorCode, type FileMeta, type Message, type RouteDef, type SignedBlob, type User,
 } from '../../../messenger/protocol/src/node';
 
@@ -45,8 +46,13 @@ export async function startMockMessenger(o: MockOptions) {
     receipts: new Map<string, { op: string; hash: string; replay: () => Json }>(),
     aiSends: new Map<string, number[]>(),
     aiPerHour: 60 as number,
+    statuses: new Map<string, { mode: string; text: string; expires_at: string | null }>(),
     counts: { login: 0, reverify: 0, dmOpen: 0, send: 0, requests: 0, originRejected: 0 },
     hashMismatch: 0,
+    /** 비우면 옛 서버 흉내 */
+    features: Object.values(SERVER_FEATURES) as string[],
+    pins: new Map<number, { by: string; at: string }>(),
+    saved: new Map<string, Map<number, string>>(),
     seq: { channel: 0, message: 0, session: 0 },
   };
   const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -99,9 +105,14 @@ export async function startMockMessenger(o: MockOptions) {
       mentions: x.deleted_at ? [] : mentionsOf(x, c),
       files: x.deleted_at ? [] : x.file_ids.map((id) => st.files.get(id)!.meta),
       reactions: [...x.reactions].filter(([, s]) => s.size).map(([emoji, s]) => ({ emoji, count: s.size, user_ids: [...s].sort() })),
-      title: null,
+      title: null, pinned_at: st.pins.get(x.id)?.at ?? null,
     };
   };
+
+  const pinState = (x: Msg) => ({
+    message_id: x.id, channel_id: x.channel_id, pinned: st.pins.has(x.id), pinned_at: st.pins.get(x.id)?.at ?? null,
+    pin_count: [...st.pins.keys()].filter((id) => st.messages.get(id)!.channel_id === x.channel_id).length, duplicate: false,
+  });
 
   // ── 권한 ──
   const canSee = (c: Chan, uid: string) => c.members.has(uid) || c.kind === 'public';
@@ -166,7 +177,7 @@ export async function startMockMessenger(o: MockOptions) {
   // ── 처리기 ──
   type Ctx = { uid: string; user: DirUser; sess: Sess; params: Json; query: Json; body: Json; raw: Buffer; headers: IncomingMessage['headers']; requestId: string | null };
   const H: Record<string, (c: Ctx) => Json | { binary: Buffer; type: string; name: string }> = {
-    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax } }),
+    meta: () => ({ server_version: '0.0.0-mock', protocol_version: 1, min_client_version: { app: '0.6.0', pt: '0.5.6' }, epoch, aud: o.aud, limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax }, features: st.features }),
     'users.list': () => ({ users: [...st.users.values()].map(userView) }),
     'channels.list': ({ uid, query }) => ({
       channels: [...st.channels.values()].filter((c) => (query.scope === 'all' ? canSee(c, uid) : c.members.has(uid)))
@@ -279,6 +290,8 @@ export async function startMockMessenger(o: MockOptions) {
       const sel = all.slice(0, query.limit as number);
       return { root: msgView(root), replies: sel.map(msgView), has_more: all.length > sel.length };
     },
+    'threads.subscribe': ({ uid, params }) => threadSub(params.message_id as number, uid, true),
+    'threads.unsubscribe': ({ uid, params }) => threadSub(params.message_id as number, uid, false),
     'reactions.add': ({ uid, params, body }) => {
       const x = messageFor(params.message_id as number, uid);
       if (!x.reactions.has(String(body.emoji)) && x.reactions.size >= LIMITS.reactionsPerMessageMax) fail('PT422', 'too_many_reactions', '반응 종류가 너무 많습니다.');
@@ -291,10 +304,53 @@ export async function startMockMessenger(o: MockOptions) {
       x.reactions.get(String(params.emoji))?.delete(uid);
       return { message_id: x.id, emoji: String(params.emoji), duplicate: false };
     },
+    'pins.list': ({ uid, params }) => {
+      const c = channelFor(params.channel_id as number, uid);
+      const pins = [...st.pins].filter(([id]) => st.messages.get(id)!.channel_id === c.id).reverse();
+      return { pins: pins.map(([id, p]) => ({ message: msgView(st.messages.get(id)!), pinned_by: p.by, pinned_at: p.at })), max: LIMITS.pinsPerChannelMax };
+    },
+    'pins.add': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      if (!st.pins.has(x.id)) st.pins.set(x.id, { by: uid, at: now() });
+      return pinState(x);
+    },
+    'pins.remove': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      const p = st.pins.get(x.id);
+      if (p && p.by !== uid && x.user_id !== uid && st.channels.get(x.channel_id)!.members.get(uid)!.role !== 'owner') fail('PT403', 'unpin_forbidden', '고정을 풀 수 없습니다.');
+      st.pins.delete(x.id);
+      return pinState(x);
+    },
+    'saved.list': ({ uid, query }) => ({
+      items: [...(st.saved.get(uid) ?? new Map<number, string>())].reverse().flatMap(([id, at]) => {
+        const x = st.messages.get(id)!;
+        const c = st.channels.get(x.channel_id)!;
+        if (!c.members.has(uid) || (!query.include_dm && (c.kind === 'dm' || c.kind === 'group_dm'))) return [];
+        return [{ message: msgView(x), channel_name: c.name, channel_kind: c.kind, saved_at: at }];
+      }).slice(0, query.limit as number),
+      next_cursor: null,
+    }),
+    'saved.add': ({ uid, params }) => {
+      const x = messageFor(params.message_id as number, uid);
+      const mine = st.saved.get(uid) ?? new Map<number, string>();
+      st.saved.set(uid, mine);
+      if (!mine.has(x.id)) mine.set(x.id, now());
+      return { message_id: x.id, saved: true, saved_at: mine.get(x.id)!, duplicate: false };
+    },
+    'saved.remove': ({ uid, params }) => {
+      st.saved.get(uid)?.delete(params.message_id as number);
+      return { message_id: params.message_id, saved: false, saved_at: null, duplicate: false };
+    },
     unread: ({ uid, query }) => ({
       channels: [...st.channels.values()].filter((c) => c.members.has(uid) && (query.include_dm || !(c.kind === 'dm' || c.kind === 'group_dm')))
         .map((c) => { const u = unreadOf(c, uid); return { channel_id: c.id, last_seq: c.last_seq, last_read_seq: c.members.get(uid)!.last_read_seq, unread_count: u.unread, mention_count: u.mention }; }),
     }),
+    'status.list': () => ({ statuses: [...st.statuses].map(([user_id, s]) => ({ user_id, ...s, idle: false })), online_user_ids: [...new Set([...st.sessions.values()].map((s) => s.uid))] }),
+    'status.set': ({ uid, body }) => {
+      const s = { mode: body.mode as string, text: body.text as string, expires_at: body.expires_at as string | null };
+      if (s.mode === 'auto' && !s.text) { st.statuses.delete(uid); s.expires_at = null; } else st.statuses.set(uid, s);
+      return { status: { user_id: uid, ...s, idle: false }, duplicate: false };
+    },
     'channels.mark_read': ({ uid, params, body }) => {
       const c = channelFor(params.channel_id as number, uid);
       const m = c.members.get(uid)!;
@@ -327,6 +383,23 @@ export async function startMockMessenger(o: MockOptions) {
       }).reverse().slice(0, query.limit as number);
       return { hits: hits.map((x) => { const c = st.channels.get(x.channel_id)!; return { message: msgView(x), channel_name: c.name, channel_kind: c.kind }; }), next_cursor: null };
     },
+    'refs.messages': ({ uid, query }) => {
+      const refsOf = (x: Msg) => extractShareCodes(x.body).map(({ target: t }) => ({
+        kind: t.kind, target: t.kind === 'build' ? t.name : String(t.id), version: 'version' in t ? t.version ?? 0 : 0,
+      })).filter((r) => r.kind === query.kind && r.target === query.target);
+      const all = [...st.messages.values()].filter((x) => {
+        const c = st.channels.get(x.channel_id)!;
+        if (x.deleted_at || !c.members.has(uid) || ((c.kind === 'dm' || c.kind === 'group_dm') && !query.include_dm)) return false;
+        return refsOf(x).some((r) => query.version === undefined || r.version === query.version);
+      }).reverse();
+      return {
+        hits: all.slice(0, query.limit as number).map((x) => {
+          const c = st.channels.get(x.channel_id)!;
+          return { message: msgView(x), channel_name: c.name, channel_kind: c.kind, versions: refsOf(x).map((r) => r.version).filter((v) => v > 0) };
+        }),
+        total: all.length, next_cursor: null,
+      };
+    },
     'files.upload': ({ uid, headers, raw, requestId }) => {
       const name = decodeURIComponent(String(headers[HEADERS.fileName] ?? ''));
       const sha = createHash('sha256').update(raw).digest('hex');
@@ -349,6 +422,11 @@ export async function startMockMessenger(o: MockOptions) {
       fail('PT404', 'not_found', '파일을 찾을 수 없습니다.');
     }
     return f!;
+  }
+
+  function threadSub(id: number, uid: string, on: boolean) {
+    if (messageFor(id, uid).thread_root_id !== null) fail('PT422', 'thread_root_invalid', '스레드 뿌리 메시지가 아닙니다.');
+    return { root_id: id, subscribed: on, duplicate: false };
   }
 
   // ── 경로 표 → 처리 ──

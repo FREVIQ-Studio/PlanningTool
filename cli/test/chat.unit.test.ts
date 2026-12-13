@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blockedName, checkBody, messageId, parseTarget } from '../src/commands/chat';
+import { blockedName, checkBody, messageId, parseTarget, statusExpiry } from '../src/commands/chat';
 import { fromServer, PtError } from '../src/core/errors';
 import { redact } from '../src/core/envelope';
 import { AI_SEND_LIMITS, aiSendCheck, aiSendRecord, messengerError } from '../src/core/messenger';
@@ -110,6 +110,20 @@ describe('입력 해시', () => {
   });
 });
 
+describe('상태 만료', () => {
+  it('--for와 --until', () => {
+    const now = new Date(2026, 11, 13, 14, 0).getTime();
+    expect(statusExpiry({}, now)).toBeUndefined();
+    expect(statusExpiry({ for: 'none' }, now)).toBeNull();
+    expect(Date.parse(statusExpiry({ for: '30m' }, now)!)).toBe(now + 1_800_000);
+    expect(Date.parse(statusExpiry({ for: 'today' }, now)!)).toBe(new Date(2026, 11, 14).getTime());
+    expect(Date.parse(statusExpiry({ until: '2026-12-31T00:00:00Z' }, now)!)).toBe(Date.parse('2026-12-31T00:00:00Z'));
+    for (const bad of [{ for: '2x' }, { for: '0m' }, { until: '언젠가' }, { until: '2020-01-01T00:00:00Z' }, { for: '1h', until: '2026-12-31T00:00:00Z' }]) {
+      expect(() => statusExpiry(bad, now)).toThrow();
+    }
+  });
+});
+
 describe('레지스트리·MCP', () => {
   it('chat 명령의 등급과 능력', () => {
     const by = (n: string) => commands.find((c) => c.name === n)!;
@@ -125,8 +139,8 @@ describe('레지스트리·MCP', () => {
     const tools = listTools(false);
     expect(tools.map((t) => t.name)).toEqual(['pt_describe', 'pt_query', 'pt_mutate', 'pt_danger', 'pt_admin']);
     const en = (n: string) => (tools.find((t) => t.name === n)!.inputSchema as { properties: { command: { enum: string[] } } }).properties.command.enum;
-    expect(en('pt_query')).toEqual(expect.arrayContaining(['chat.read', 'chat.search', 'chat.inbox', 'admin.messenger.show']));
-    expect(en('pt_mutate')).toEqual(expect.arrayContaining(['chat.send', 'chat.reply', 'chat.mark-read', 'chat.file.upload']));
+    expect(en('pt_query')).toEqual(expect.arrayContaining(['chat.read', 'chat.search', 'chat.refs', 'chat.inbox', 'admin.messenger.show']));
+    expect(en('pt_mutate')).toEqual(expect.arrayContaining(['chat.send', 'chat.reply', 'chat.mark-read', 'chat.presence.set', 'chat.presence.clear', 'chat.file.upload']));
     expect(en('pt_danger')).toContain('chat.channel.archive');
     expect(en('pt_admin')).toContain('admin.messenger.set');
     expect(mcpCommands().some((c) => c.name === 'chat.status')).toBe(true);

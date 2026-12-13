@@ -268,6 +268,8 @@ async fn serve(mut tcp: TcpStream, cfg: Arc<RelayConfig>, port: u16) -> Result<(
     if !rest.is_empty() {
         up.write_all(&rest).await.map_err(|_| ())?;
     }
+    // TLS는 소켓이 막히면 끝 레코드를 안쪽 버퍼에 남긴다. 서버가 요청을 다 받아야 답하므로 여기서 내보낸다
+    up.flush().await.map_err(|_| ())?;
     let _ = tokio::io::copy_bidirectional(&mut tcp, &mut up).await;
     Ok(())
 }
@@ -472,7 +474,8 @@ mod tests {
 
     /// 사설 CA로 127.0.0.2 인증서를 낸 가짜 서버(127.0.0.1에서 듣는다 = 같은 망 주소 역할).
     /// 받은 요청 머리와 본문을 본문으로 돌려주고 연결을 유지한다(keep-alive). 경로에 /chunked가 있으면 chunked로 답한다.
-    /// WebSocket 업그레이드면 101 뒤 받은 바이트를 그대로 돌려준다. 받은 TLS 연결 수를 센다
+    /// WebSocket 업그레이드면 101 뒤 받은 바이트를 그대로 돌려준다. 받은 TLS 연결 수를 센다.
+    /// 쓸 때마다 flush한다: 하지 않으면 PC가 바빠 소켓이 막힌 때 마지막 TLS 레코드가 나가지 않아 받는 쪽이 끝없이 기다린다
     async fn echo_server() -> (String, u16, Arc<std::sync::atomic::AtomicUsize>) {
         let ca_key = rcgen::KeyPair::generate().unwrap();
         let mut ca = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
@@ -518,8 +521,10 @@ mod tests {
                         let lower = head.to_ascii_lowercase();
                         if lower.contains("upgrade: websocket") {
                             tls.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").await.unwrap();
+                            tls.flush().await.unwrap();
                             if !rest.is_empty() {
                                 tls.write_all(&rest).await.unwrap();
+                                tls.flush().await.unwrap();
                             }
                             loop {
                                 let n = tls.read(&mut tmp).await.unwrap_or(0);
@@ -527,6 +532,7 @@ mod tests {
                                     return;
                                 }
                                 tls.write_all(&tmp[..n]).await.unwrap();
+                                tls.flush().await.unwrap();
                             }
                         }
                         let len: usize = lower
@@ -554,10 +560,12 @@ mod tests {
                             }
                             out.extend_from_slice(b"0\r\n\r\n");
                             tls.write_all(&out).await.unwrap();
+                            tls.flush().await.unwrap();
                         } else {
                             let mut out = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", payload.len()).into_bytes();
                             out.extend_from_slice(&payload);
                             tls.write_all(&out).await.unwrap();
+                            tls.flush().await.unwrap();
                         }
                     }
                 });

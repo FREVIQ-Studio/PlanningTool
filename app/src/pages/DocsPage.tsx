@@ -15,6 +15,7 @@ import { ancestors, childMap, loadCollapsed, saveCollapsed } from '../lib/docTre
 import { ErrorBox, Loading, PublishBadge, VersionBadge, useRun } from '../components/ui';
 import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/index';
 import { DocCheckToggle, docCheckInfo, needsMyCheck, useDocChecks } from '../v053/docChecks';
+import { FavoriteButton, useFavorites } from '../docs/favorites';
 import '../v054/changes.css';
 
 // 목록 스크롤 위치: 기획서를 열었다가 뒤로·목록으로 돌아오면 그 자리로 (v0.5.4, 이번 실행 동안)
@@ -31,9 +32,10 @@ export function DocsPage() {
   const items = useItemCounts();
   const seen = useSeenMap();
   const checks = useDocChecks();
+  const favs = useFavorites();
   const { canEdit, isAdmin, profile } = useAuth();
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
-  const [state, setState] = useState<'all' | 'draft' | 'changes' | 'unlinked' | 'unchecked' | 'deleted'>('all');
+  const [state, setState] = useState<'all' | 'fav' | 'draft' | 'changes' | 'unlinked' | 'unchecked' | 'deleted'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
   const [q, setQ] = useState('');
   const [search, setSearch] = useSearchParams();
@@ -65,6 +67,7 @@ export function DocsPage() {
   const match = (d: DocumentRow) =>
     (disc === 'all' || d.discipline === disc) && (!q || d.title.includes(q))
     && (state === 'deleted' ? !!d.deleted_at : !d.deleted_at)
+    && (state !== 'fav' || favs.includes(d.id))
     && (state !== 'draft' || d.publish_state === 'draft')
     && (state !== 'changes' || d.publish_state === 'published_with_changes')
     && (state !== 'unlinked' || !linked.has(d.id))
@@ -136,7 +139,7 @@ export function DocsPage() {
           <option value="all">모든 직군</option>{Object.entries(DISCIPLINE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <select value={state} onChange={(e) => setState(e.target.value as typeof state)}>
-          <option value="all">전체</option><option value="draft">확정 전 초안</option><option value="changes">작성 중 변경 있음</option>
+          <option value="all">전체</option><option value="fav">즐겨찾기</option><option value="draft">확정 전 초안</option><option value="changes">작성 중 변경 있음</option>
           <option value="unlinked">빌드 연결 없음</option>{!checks.error && <option value="unchecked">확인 안 함</option>}{isAdmin && <option value="deleted">삭제된 기획서</option>}
         </select>
       </div>
@@ -235,6 +238,7 @@ function Row({ d, depth, guides, last }: { d: DocumentRow; depth: number; guides
             {kids.length > 0 && <span className="b-tree-count muted small">({kids.length})</span>}
             {d.is_ai_author && <Badge tone="info">AI</Badge>}
             {mark && <span className={`mark m-${mark}`}>{mark}</span>}
+            {!d.deleted_at && <FavoriteButton docId={d.id} title={d.title} />}
           </span>
         </td>
         <td className="v053-check-col"><DocCheckToggle docId={d.id} title={d.title} map={checks} tree={d.deleted_at ? undefined : subtree(d.id)} /></td>
@@ -258,6 +262,7 @@ function DocCard({ d }: { d: DocumentRow }) {
       <span className="row gap">{n ? <Folder size={14} className="b-tree-folder" aria-hidden /> : <KindIcon kind={d.kind} />}<span className="muted small">DOC-{d.id} · {DISCIPLINE[d.discipline]}</span></span>
       <div className="row gap">
         <DocCheckToggle docId={d.id} title={d.title} map={checks} tree={d.deleted_at ? undefined : subtree(d.id)} />
+        {!d.deleted_at && <FavoriteButton docId={d.id} title={d.title} />}
         {d.is_ai_author && <Badge tone="info">AI</Badge>}
         <PublishBadge s={d.publish_state} />
       </div>

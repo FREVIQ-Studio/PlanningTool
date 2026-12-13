@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceClient, tokenAllowsScreenShare, voiceErrorText, type RoomLike } from './voice';
-import { resetVoicePrefsCache, setUserVolume, setVoicePrefs } from '../voice/prefs';
+import { resetVoicePrefsCache, setStreamVolume, setUserVolume, setVoicePrefs } from '../voice/prefs';
 
 function fakeRoom(opts: { fail?: Error } = {}) {
   const calls: string[] = [];
@@ -103,14 +103,16 @@ function richRoom() {
   const base = fakeRoom();
   const extra: string[] = [];
   let resolve: ((id: string) => number) | null = null;
+  let stream: ((id: string) => number) | null = null;
   const room: RoomLike = {
     ...base.room,
-    setVolumes: (fn) => { resolve = fn; extra.push('volumes'); },
+    setVolumes: (fn, s) => { resolve = fn; stream = s; extra.push('volumes'); },
+    setWatching: (id, on) => { extra.push(`watch ${id} ${on}`); },
     setOutputDevice: vi.fn(async (id: string) => { extra.push(`device ${id}`); }),
     setTalk: (open) => { extra.push(`talk ${open}`); },
     setScreenShare: vi.fn(async (on: boolean) => { extra.push(`screen ${on}`); }),
   };
-  return { room, calls: base.calls, extra, fire: base.fire, vol: (id: string) => resolve!(id) };
+  return { room, calls: base.calls, extra, fire: base.fire, vol: (id: string) => resolve!(id), streamVol: (id: string) => stream!(id) };
 }
 
 describe('voice client 0.7.x', () => {
@@ -129,6 +131,25 @@ describe('voice client 0.7.x', () => {
     });
     return { v, r, sounds, press: (h: boolean) => held?.(h), hasPtt: () => held !== null };
   }
+
+  it('keeps stream sound apart from the voice of the same person', async () => {
+    const { v, r } = rich(jwt({ canPublish: true }));
+    await v.join(1);
+    setVoicePrefs({ outputVolume: 50 });
+    setUserVolume('u2', { volume: 0 });
+    setStreamVolume('u2', { volume: 60 });
+    expect(r.vol('u2')).toBe(0);
+    expect(r.streamVol('u2')).toBeCloseTo(0.3);
+    // 나에게만 음소거는 공유 소리에도 앞선다. 풀면 정해 둔 값으로 돌아온다
+    setUserVolume('u2', { muted: true });
+    expect(r.streamVol('u2')).toBe(0);
+    setUserVolume('u2', { muted: false });
+    expect(r.streamVol('u2')).toBeCloseTo(0.3);
+    await v.toggleDeafen();
+    expect(r.streamVol('u2')).toBe(0);
+    v.setWatching('TR_1', false);
+    expect(r.extra.at(-1)).toBe('watch TR_1 false');
+  });
 
   it('applies per-user volume, output volume and deafen', async () => {
     setUserVolume('u2', { volume: 150 });
@@ -172,6 +193,41 @@ describe('voice client 0.7.x', () => {
     await v.toggleMute();
     await v.leave();
     expect(sounds).toEqual(['selfJoin', 'join', 'leave', 'mute', 'selfLeave']);
+  });
+
+  it('toggles mic and headset from the shortcut keys only while in a room, with different sounds', async () => {
+    const r = richRoom();
+    const sounds: string[] = [];
+    let press: ((w: 'mute' | 'deafen') => void) | null = null;
+    let fail: ((m: string | null) => void) | null = null;
+    const v = new VoiceClient({
+      relay: async () => ({ ws_base: 'ws://x' }), join: async () => ({ token: jwt({}) }), createRoom: async () => r.room, sound: (k) => sounds.push(k),
+      toggleKeys: (on, err) => { press = on; fail = err; return () => { press = null; }; },
+    });
+    expect(press).toBeNull();
+    await v.join(1);
+    press!('mute');
+    expect(v.get()).toMatchObject({ muted: true, deafened: false });
+    press!('mute');
+    press!('deafen');
+    expect(v.get()).toMatchObject({ muted: false, deafened: true });
+    press!('deafen');
+    expect(sounds).toEqual(['selfJoin', 'mute', 'unmute', 'deafen', 'undeafen']);
+    fail!('이미 쓰는 키');
+    expect(v.get().error).toBe('이미 쓰는 키');
+    fail!(null);
+    expect(v.get().error).toBeNull();
+    await v.leave();
+    expect(press).toBeNull();
+  });
+
+  it('keeps who turned off their mic or headset and forgets it on leave', async () => {
+    const { v, r } = rich(jwt({}));
+    await v.join(1);
+    r.fire().peers?.({ u2: { muted: true, deafened: false }, u3: { muted: true, deafened: true } });
+    expect(v.get().peers.u3).toEqual({ muted: true, deafened: true });
+    await v.leave();
+    expect(v.get().peers).toEqual({});
   });
 
   it('screen share follows the token and the room', async () => {

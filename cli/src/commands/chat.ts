@@ -10,11 +10,12 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { z } from 'zod';
-import { LIMITS, UUID_RE, type ChannelView, type Message, type User } from '../../../messenger/protocol/src/index';
+import { LIMITS, SERVER_FEATURES, UUID_RE, type ChannelView, type Message, type PresenceStatus, type User } from '../../../messenger/protocol/src/index';
 import type { Ctx } from '../core/context';
 import { PtError, usage } from '../core/errors';
 import { aiSendCheck, aiSendRecord, messenger, type MessengerClient } from '../core/messenger';
 import { A, cmd } from '../registry/types';
+import { parseShareCode, shareCode } from '../../../app/src/lib/shareCode';
 
 // ── 대상 해석 ──────────────────────────────────────
 const nfc = (s: string) => s.normalize('NFC').trim();
@@ -45,6 +46,14 @@ export function parseTarget(ref: string): TargetRef {
   const id = /^(?:c:)?([1-9]\d{0,15})$/i.exec(r);
   if (id) return { kind: 'channel_id', id: Number(id[1]) };
   return { kind: 'channel_name', name: r.replace(/^#/, '').trim() };
+}
+
+/** 공유 코드 → 언급된 대화 조건. ITEM의 @DOC-…는 어느 문서 기준인지라 조건에 넣지 않는다 */
+export function refQuery(code: string): { code: string; query: { kind: 'doc' | 'item' | 'issue' | 'build'; target: string; version?: number } } {
+  const t = parseShareCode(code.trim());
+  if (!t || t.kind === 'chat' || t.kind === 'msg') throw usage(`공유 코드 형식이 올바르지 않습니다: ${code} (예: DOC-12, DOC-12@v3, ISSUE-5, ITEM-45, BUILD-0.0.3)`);
+  if (t.kind === 'build') return { code: shareCode(t), query: { kind: 'build', target: t.name } };
+  return { code: shareCode(t), query: { kind: t.kind, target: String(t.id), ...('version' in t && t.version ? { version: t.version } : {}) } };
 }
 
 class Resolver {
@@ -102,6 +111,37 @@ class Resolver {
   }
 }
 
+// ── 상태(자리 비움·방해 금지·한 줄 상태) ────────────────────
+/** --for 30m·2h·1d·today·none 또는 --until ISO 시각 → 만료 시각. 아무것도 없으면 undefined(지금 값 그대로) */
+export function statusExpiry(a: { for?: string; until?: string }, now = Date.now()): string | null | undefined {
+  if (a.for !== undefined && a.until !== undefined) throw usage('--for와 --until 중 하나만 주세요.');
+  if (a.until !== undefined) {
+    const t = Date.parse(a.until);
+    if (Number.isNaN(t)) throw usage(`시각 형식이 올바르지 않습니다: ${a.until} (예: 2026-12-13T18:00:00+09:00)`);
+    if (t <= now) throw usage('--until은 지금보다 뒤여야 합니다.');
+    return new Date(t).toISOString();
+  }
+  if (a.for === undefined) return undefined;
+  if (a.for === 'none') return null;
+  if (a.for === 'today') { const d = new Date(now); d.setHours(24, 0, 0, 0); return d.toISOString(); }
+  const m = /^([1-9]\d{0,4})([mhd])$/.exec(a.for);
+  if (!m) throw usage(`기간 형식이 올바르지 않습니다: ${a.for} (예: 30m, 2h, 1d, today, none)`);
+  return new Date(now + Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as 'm' | 'h' | 'd']).toISOString();
+}
+
+const noStatus = (user_id: string): PresenceStatus => ({ user_id, mode: 'auto', text: '', expires_at: null, idle: false });
+const slimStatus = (s: PresenceStatus, online: boolean) => ({
+  presence: !online ? 'offline' : s.mode === 'dnd' ? 'dnd' : s.mode === 'away' || s.idle ? 'away' : 'online',
+  mode: s.mode, text: s.text, expires_at: s.expires_at,
+});
+/** 이 경로들에는 대상별 404가 없다. 404는 상태를 모르는 옛 메신저 서버다 */
+async function statusCall<T>(p: Promise<T>): Promise<T> {
+  try { return await p; } catch (e) {
+    if (e instanceof PtError && e.status === 404) throw new PtError('UNSUPPORTED', '메신저 서버가 상태를 지원하지 않습니다. 서버 업데이트가 필요합니다.', { reason: 'server_outdated' });
+    throw e;
+  }
+}
+
 const brief = (u: User) => ({ id: u.id, display_name: u.display_name, is_ai: u.is_ai });
 const isDm = (c: { kind: string }) => c.kind === 'dm' || c.kind === 'group_dm';
 
@@ -142,7 +182,7 @@ function slim(m: Message) {
     id: m.id, ref: `MSG-${m.id}`, channel_id: m.channel_id, seq: m.seq, thread_root_id: m.thread_root_id,
     user_id: m.user_id, is_ai: m.is_ai, via: m.via, kind: m.kind, body: m.body, client_msg_id: m.client_msg_id,
     created_at: m.created_at, edited_at: m.edited_at, deleted_at: m.deleted_at,
-    reply_count: m.reply_count, last_reply_at: m.last_reply_at,
+    reply_count: m.reply_count, last_reply_at: m.last_reply_at, pinned_at: m.pinned_at ?? undefined,
     mentions: m.mentions, files: m.files.map((f) => ({ id: f.id, name: f.name, content_type: f.content_type, size: f.size, status: f.status })),
     reactions: m.reactions.map((r) => ({ emoji: r.emoji, count: r.count })),
   };
@@ -150,7 +190,7 @@ function slim(m: Message) {
 
 function slimChannel(c: ChannelView) {
   return {
-    id: c.id, kind: c.kind, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default,
+    id: c.id, kind: c.kind, mode: c.mode, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default, pin_count: c.pin_count,
     member_count: c.member_count, last_seq: c.last_seq, dm_user_ids: c.dm_user_ids.length ? c.dm_user_ids : undefined,
     joined: c.me !== null, unread_count: c.me?.unread_count, mention_count: c.me?.mention_count, last_read_seq: c.me?.last_read_seq,
   };
@@ -220,7 +260,7 @@ export const chatCommands = [
       const s = m.current!;
       return {
         data: {
-          server: { version: meta.server_version, protocol_version: meta.protocol_version, min_client_version: meta.min_client_version, epoch: meta.epoch },
+          server: { version: meta.server_version, protocol_version: meta.protocol_version, min_client_version: meta.min_client_version, epoch: meta.epoch, features: meta.features },
           endpoint: { urls: m.endpoint.urls, tls_mode: m.endpoint.tls.mode, updated_at: m.endpoint.updated_at },
           session: { session_id: s.session_id, user: brief(s.user), role: s.user.role, reverified_at: new Date(s.reverified_at).toISOString(), reverify_by: s.reverify_by, admin_until: s.admin_until },
         },
@@ -347,6 +387,17 @@ export const chatCommands = [
     },
   }),
   cmd({
+    name: 'chat.get', summary: '메시지 하나(메시지 링크 MSG-42의 원문)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['message'],
+    args: z.object({ message: msgArg, include_dm: includeDmArg }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      const msg = (await m.get('messageGet', { params: { message_id: messageId(a.message) } })).message;
+      const c = await r.channel(String(msg.channel_id));
+      dmGuard(m, c, a.include_dm, `pt chat get ${a.message}`);
+      return { data: { channel: { id: c.id, kind: c.kind, name: c.name }, message: slim(msg) } };
+    },
+  }),
+  cmd({
     name: 'chat.thread.get', summary: '스레드(뿌리 메시지와 답글)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['message'],
     args: z.object({ message: msgArg, after: A.optInt('이 답글 ID 뒤'), limit: A.limit, include_dm: includeDmArg }),
     async run(ctx, a) {
@@ -357,6 +408,16 @@ export const chatCommands = [
       return { data: { root: slim(res.root), replies: res.replies.map(slim), has_more: res.has_more } };
     },
   }),
+  ...([['subscribe', '스레드 답글 알림 받기(답글을 쓰지 않아도)', 'threadSubscribe'], ['unsubscribe', '스레드 답글 알림 끄기(멘션은 계속 알린다)', 'threadUnsubscribe']] as const).map(([verb, summary, route]) => cmd({
+    name: `chat.thread.${verb}`, summary, risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      const msg = (await m.get('messageGet', { params: { message_id: messageId(a.message) } })).message;
+      const rootId = msg.thread_root_id ?? msg.id;   // 답글을 가리켜도 그 스레드를 다룬다
+      return { data: await m.write(route, { params: { message_id: rootId }, target: rootId }) };
+    },
+  })),
   cmd({
     name: 'chat.send', summary: '메시지 보내기(@사용자는 DM, --thread는 스레드 답글, --attach는 파일)', risk: 'W', cap: 'chat.write', human: '채널 구성원', untrusted: true, positional: ['target'],
     args: z.object({
@@ -423,6 +484,71 @@ export const chatCommands = [
     },
   }),
   cmd({
+    name: 'chat.pin.list', summary: '채널에 고정한 메시지(최근에 고정한 것부터)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['channel'],
+    args: z.object({ channel: target, include_dm: includeDmArg }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const c = await r.channel(a.channel);
+      dmGuard(m, c, a.include_dm, `pt chat pin list ${c.id}`);
+      const res = await m.get('pinList', { params: { channel_id: c.id } });
+      return { data: { channel: { id: c.id, kind: c.kind, name: c.name }, max: res.max, pins: res.pins.map((p) => ({ ...slim(p.message), pinned_by: p.pinned_by, pinned_at: p.pinned_at })) } };
+    },
+  }),
+  cmd({
+    name: 'chat.pin.add', summary: '메시지를 채널에 고정(채널마다 50개까지)', risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const id = messageId(a.message);
+      return { data: await m.write('pinAdd', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.pin.rm', summary: '고정 풀기(고정한 사람·글쓴이·채널 소유자·관리자)', risk: 'W', cap: 'chat.write', human: '고정한 사람·글쓴이·채널 소유자·admin', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const id = messageId(a.message);
+      return { data: await m.write('pinRemove', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.list', summary: '내 저장함(나만 보인다), 최근에 저장한 것부터', risk: 'R', human: 'member', untrusted: true,
+    args: z.object({ include_dm: includeDmArg, limit: A.limit, cursor: A.cursor }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const res = await m.get('savedList', { query: { include_dm: includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
+      return {
+        data: res.items.map((i) => ({ channel_name: i.channel_name, channel_kind: i.channel_kind, saved_at: i.saved_at, ...slim(i.message) })),
+        page: { next_cursor: res.next_cursor, limit: a.limit },
+      };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.add', summary: '메시지를 내 저장함에 담기', risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const id = messageId(a.message);
+      return { data: await m.write('savedAdd', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.rm', summary: '내 저장함에서 빼기', risk: 'W', cap: 'chat.write', human: 'member', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const id = messageId(a.message);
+      return { data: await m.write('savedRemove', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
     name: 'chat.search', summary: '메시지 검색(두 글자 이상 권장, 낱말끼리 AND)', risk: 'R', human: 'member', untrusted: true, positional: ['query'],
     args: z.object({ query: z.string().trim().min(1).max(LIMITS.searchQueryMax), in: A.optRef('채널 하나로 좁히기'), include_dm: includeDmArg, limit: A.limit, cursor: A.cursor }),
     async run(ctx, a) {
@@ -432,6 +558,26 @@ export const chatCommands = [
       const res = await m.get('search', { query: { q: a.query, channel_id: c?.id, include_dm: c ? isDm(c) || includeDm(m, a.include_dm) : includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
       return {
         data: res.hits.map((h) => ({ channel_name: h.channel_name, channel_kind: h.channel_kind, ...slim(h.message) })),
+        page: { next_cursor: res.next_cursor, limit: a.limit },
+      };
+    },
+  }),
+  cmd({
+    name: 'chat.refs', summary: '언급된 대화: 공유 코드를 인용한 메시지(내가 참여한 채널만), 최신순', risk: 'R', human: 'member', untrusted: true, positional: ['code'],
+    args: z.object({ code: A.ref('공유 코드: DOC-12, DOC-12@v3(그 버전만), ITEM-45, ISSUE-5, BUILD-0.0.3'), include_dm: includeDmArg, limit: A.limit, cursor: A.cursor }),
+    async run(ctx, a) {
+      const q = refQuery(a.code);
+      const { m } = await open(ctx);
+      let res;
+      try {
+        res = await m.get('refMessages', { query: { ...q.query, include_dm: includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
+      } catch (e) {
+        // 이 경로에는 대상별 404가 없다. 404는 경로를 모르는 옛 메신저 서버다
+        if (e instanceof PtError && e.status === 404) throw new PtError('UNSUPPORTED', '메신저 서버가 언급된 대화를 지원하지 않습니다. 서버 업데이트가 필요합니다.', { reason: 'server_outdated' });
+        throw e;
+      }
+      return {
+        data: { code: q.code, total: res.total, messages: res.hits.map((h) => ({ channel_name: h.channel_name, channel_kind: h.channel_kind, versions: h.versions, ...slim(h.message) })) },
         page: { next_cursor: res.next_cursor, limit: a.limit },
       };
     },
@@ -464,6 +610,46 @@ export const chatCommands = [
       const { m, r } = await open(ctx);
       const c = await r.channel(a.channel);
       return { data: await m.write('markRead', { params: { channel_id: c.id }, body: a.upto === undefined ? {} : { upto_seq: a.upto }, target: c.id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.list', summary: '사람들의 상태(online·away·dnd·offline)와 한 줄 글. 사용자를 주면 그 사람만', risk: 'R', human: 'member', untrusted: true, positional: ['user'],
+    args: z.object({ user: A.optRef('사용자(@이름·@me·UUID)'), all: A.bool('접속하지 않은 사람도(기본은 접속했거나 상태가 있는 사람만)') }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      const res = await statusCall(m.get('statusList'));
+      const online = new Set(res.online_user_ids);
+      const by = new Map(res.statuses.map((s) => [s.user_id, s]));
+      const users = a.user ? [await r.user(a.user.replace(/^@/, ''))]
+        : (await r.allUsers()).filter((u) => !u.deleted && u.status === 'active' && (a.all || online.has(u.id) || by.has(u.id)));
+      return { data: users.map((u) => ({ ...brief(u), ...slimStatus(by.get(u.id) ?? noStatus(u.id), online.has(u.id)) })) };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.set', summary: '내 상태 바꾸기: 자리 비움·방해 금지·한 줄 글과 지울 때. 주지 않은 값은 그대로', risk: 'W', cap: 'chat.write', human: 'member',
+    args: z.object({
+      mode: z.enum(['auto', 'away', 'dnd']).optional().describe('auto(접속 상태대로), away(자리 비움), dnd(방해 금지: 알림 창·소리·벨을 막는다)'),
+      text: z.string().max(LIMITS.statusTextMax).optional().describe(`한 줄 상태(${LIMITS.statusTextMax}자까지, 빈 글이면 지운다)`),
+      for: z.string().optional().describe('이만큼 뒤에 지운다: 30m, 2h, 1d, today(오늘까지), none(지우지 않음)'),
+      until: z.string().optional().describe('이 시각에 지운다(ISO 8601)'),
+    }),
+    async run(ctx, a) {
+      const expires = statusExpiry(a);
+      if (a.mode === undefined && a.text === undefined && expires === undefined) throw usage('--mode, --text, --for·--until 가운데 하나는 주세요. 지우려면 pt chat presence clear');
+      const { m } = await open(ctx);
+      const cur = (await statusCall(m.get('statusList'))).statuses.find((s) => s.user_id === m.me.id) ?? noStatus(m.me.id);
+      const body = { mode: a.mode ?? cur.mode, text: a.text ?? cur.text, expires_at: expires === undefined ? cur.expires_at : expires };
+      const res = await statusCall(m.write('statusSet', { body, target: m.me.id }));
+      return { data: { mode: res.status.mode, text: res.status.text, expires_at: res.status.expires_at, duplicate: res.duplicate } };
+    },
+  }),
+  cmd({
+    name: 'chat.presence.clear', summary: '내 상태 지우기(온라인으로)', risk: 'W', cap: 'chat.write', human: 'member',
+    args: z.object({}),
+    async run(ctx) {
+      const { m } = await open(ctx);
+      const res = await statusCall(m.write('statusSet', { body: { mode: 'auto', text: '', expires_at: null }, target: m.me.id }));
+      return { data: { mode: res.status.mode, text: res.status.text, expires_at: res.status.expires_at, duplicate: res.duplicate } };
     },
   }),
   cmd({

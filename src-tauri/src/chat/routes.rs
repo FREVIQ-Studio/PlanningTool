@@ -82,6 +82,12 @@ pub const ROUTES: &[Route] = &[
     Route { name: "messageDelete", op: "messages.delete", method: Method::Delete, path: "/v1/messages/{message_id}", auth: Auth::Session, write: true },
     Route { name: "replies", op: "messages.replies", method: Method::Get, path: "/v1/messages/{message_id}/replies", auth: Auth::Session, write: false },
     Route { name: "reactionAdd", op: "reactions.add", method: Method::Post, path: "/v1/messages/{message_id}/reactions", auth: Auth::Session, write: true },
+    Route { name: "pinList", op: "pins.list", method: Method::Get, path: "/v1/channels/{channel_id}/pins", auth: Auth::Session, write: false },
+    Route { name: "pinAdd", op: "pins.add", method: Method::Put, path: "/v1/messages/{message_id}/pin", auth: Auth::Session, write: true },
+    Route { name: "pinRemove", op: "pins.remove", method: Method::Delete, path: "/v1/messages/{message_id}/pin", auth: Auth::Session, write: true },
+    Route { name: "savedList", op: "saved.list", method: Method::Get, path: "/v1/saved", auth: Auth::Session, write: false },
+    Route { name: "savedAdd", op: "saved.add", method: Method::Put, path: "/v1/messages/{message_id}/saved", auth: Auth::Session, write: true },
+    Route { name: "savedRemove", op: "saved.remove", method: Method::Delete, path: "/v1/messages/{message_id}/saved", auth: Auth::Session, write: true },
     Route { name: "reactionRemove", op: "reactions.remove", method: Method::Delete, path: "/v1/messages/{message_id}/reactions/{emoji}", auth: Auth::Session, write: true },
     Route { name: "unread", op: "unread", method: Method::Get, path: "/v1/unread", auth: Auth::Session, write: false },
     Route { name: "inbox", op: "inbox", method: Method::Get, path: "/v1/inbox", auth: Auth::Session, write: false },
@@ -90,11 +96,14 @@ pub const ROUTES: &[Route] = &[
     Route { name: "threadSubscribe", op: "threads.subscribe", method: Method::Put, path: "/v1/threads/{message_id}/subscription", auth: Auth::Session, write: true },
     Route { name: "threadUnsubscribe", op: "threads.unsubscribe", method: Method::Delete, path: "/v1/threads/{message_id}/subscription", auth: Auth::Session, write: true },
     Route { name: "search", op: "search", method: Method::Get, path: "/v1/search", auth: Auth::Session, write: false },
+    Route { name: "refMessages", op: "refs.messages", method: Method::Get, path: "/v1/refs", auth: Auth::Session, write: false },
     Route { name: "fileUpload", op: "files.upload", method: Method::Post, path: "/v1/files", auth: Auth::Session, write: true },
     Route { name: "fileMeta", op: "files.meta", method: Method::Get, path: "/v1/files/{file_id}/meta", auth: Auth::Session, write: false },
     Route { name: "fileGet", op: "files.get", method: Method::Get, path: "/v1/files/{file_id}", auth: Auth::Session, write: false },
     Route { name: "prefsGet", op: "prefs.get", method: Method::Get, path: "/v1/prefs", auth: Auth::Session, write: false },
     Route { name: "prefsUpdate", op: "prefs.update", method: Method::Patch, path: "/v1/prefs", auth: Auth::Session, write: true },
+    Route { name: "statusList", op: "status.list", method: Method::Get, path: "/v1/statuses", auth: Auth::Session, write: false },
+    Route { name: "statusSet", op: "status.set", method: Method::Put, path: "/v1/me/status", auth: Auth::Session, write: true },
     Route { name: "adminStats", op: "admin.stats", method: Method::Get, path: "/v1/admin/stats", auth: Auth::Admin, write: false },
 ];
 
@@ -138,6 +147,9 @@ mod tests {
         assert_eq!(snap["headers"]["inputHash"], crate::chat::http::HDR_INPUT_HASH);
         assert_eq!(snap["headers"]["fileName"], crate::chat::http::HDR_FILE_NAME);
         assert_eq!(snap["headers"]["fileSha256"], crate::chat::http::HDR_FILE_SHA256);
+        assert_eq!(snap["headers"]["clientFeatures"], crate::chat::http::HDR_CLIENT_FEATURES);
+        let known: Vec<&str> = snap["client_features"].as_object().unwrap().values().filter_map(|v| v.as_str()).collect();
+        assert_eq!(known, crate::chat::http::CLIENT_FEATURES);
         assert_eq!(snap["ws_close"]["SESSION_EXPIRED"], crate::chat::ws::CLOSE_SESSION_EXPIRED);
         assert_eq!(snap["ws_close"]["FORBIDDEN"], crate::chat::ws::CLOSE_FORBIDDEN);
         assert_eq!(snap["ws_close"]["PROTOCOL_TOO_OLD"], crate::chat::ws::CLOSE_PROTOCOL_TOO_OLD);

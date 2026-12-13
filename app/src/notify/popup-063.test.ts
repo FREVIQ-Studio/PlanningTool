@@ -70,6 +70,31 @@ describe('알림 창', () => {
     expect(live().at(-1)!.querySelector('.fn-chip')).toBeNull();
   });
 
+  it('화이트·다크는 이 창의 색만 바꾸고, 떠 있는 카드를 남긴 채 앱 테마로 돌아온다', () => {
+    const root = document.documentElement;
+    const surface = () => root.style.getPropertyValue('--surface');
+    const theme = (id: string) => {
+      localStorage.setItem('folio-theme', JSON.stringify({ v: 1, mode: 'manual', themeId: id }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'folio-theme' }));
+    };
+    emit('popup://add', card());
+    theme('harbor'); // 어두운 앱 테마
+    expect([root.dataset.theme, surface()]).toEqual(['dark', '#25333A']);
+    const saved = localStorage.getItem('folio-theme');
+    emit('popup://style', { style: 'soft', tone: 'light', me: null });
+    expect([root.dataset.theme, root.dataset.style, surface()]).toEqual(['light', 'soft', '#FFFFFF']);
+    expect(live()).toHaveLength(1);
+    expect(localStorage.getItem('folio-theme')).toBe(saved);
+    emit('popup://style', { style: 'soft', tone: 'dark', me: null });
+    expect([root.dataset.theme, surface()]).toEqual(['dark', '#171B23']);
+    theme('warm-paper'); // 앱 테마를 밝게 바꿔도 다크로 남는다
+    expect([root.dataset.theme, surface()]).toEqual(['dark', '#171B23']);
+    emit('popup://style', { style: 'soft', tone: 'app', me: null });
+    expect([root.dataset.theme, surface()]).toEqual(['light', '#FFFCF6']);
+    emit('popup://style', { style: 'soft', tone: 'nope', me: null }); // 모르는 값은 앱 테마
+    expect(surface()).toBe('#FFFCF6');
+  });
+
   it('빠른 답장: 초점을 잠시 받고 카드 ID와 글만 보낸다', async () => {
     emit('popup://style', { style: 'soft', me: '김민성' });
     const c = card();
@@ -122,5 +147,15 @@ describe('알림 창', () => {
     expect(s.querySelector('.fn-pill')!.textContent).toBe('Folio 알림');
     s.click();
     expect(invoke).toHaveBeenCalledWith('popup_open', { id: f.id });
+  });
+
+  it('화면 공유가 시작되면(popup://clear) 떠 있는 카드를 바로 치우고, 다음 알림은 다시 뜬다', () => {
+    emit('popup://add', card());
+    emit('popup://add', card());
+    emit('popup://clear', null);
+    expect(stack().children).toHaveLength(0);
+    expect(invoke).toHaveBeenCalledWith('popup_layout', { height: 0 });
+    emit('popup://add', card());
+    expect(live()).toHaveLength(1);
   });
 });

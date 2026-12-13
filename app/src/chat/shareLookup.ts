@@ -31,6 +31,17 @@ export const fetchShareInfo: Fetcher = async (kind, ids) => {
   } else if (kind === 'issue') {
     const rows = await select<{ id: number; title: string; status: string }[]>((s) => s.from('v_issues').select('id,title,status').in('id', ids.map(Number)));
     for (const r of rows) out.set(String(r.id), { title: r.title, status: r.status });
+  } else if (kind === 'msg') {
+    // 원문은 보는 사람의 메신저 권한으로 묻는다. 본문은 카드에 싣지 않는다(DM·비공개 채널)
+    const ctl = getActiveController();
+    await Promise.all(ids.map(async (id) => {
+      const m = await ctl?.getMessage(Number(id)).catch(() => null);
+      const d = ctl?.store.get();
+      if (!m || m.deleted_at || !d) return;
+      const c = d.channels[m.channel_id];
+      const who = (m.user_id && d.users[m.user_id]?.display_name) || '알 수 없는 사용자';
+      out.set(id, { title: `${who}님의 메시지`, extra: c ? `${c.kind === 'public' || c.kind === 'private' ? '#' : ''}${channelTitle(c, d.users, d.me?.id)}` : null });
+    }));
   } else if (kind === 'chat') {
     // 메신저 채널 이름은 지금 붙어 있는 메신저가 안다. 들어가지 않은 채널은 코드만 보인다
     const d = getActiveController()?.store.get();

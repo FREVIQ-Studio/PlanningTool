@@ -19,7 +19,8 @@ const KIND_LABEL = Object.fromEntries(NOTIF_KINDS.map((k) => [k.kind, k.label]))
 
 export interface DesktopPrefs { enabled: boolean; kinds: Record<NotifKind, boolean> }
 export type DesktopRow = NotificationRow & { path: string; kind?: NotifKind };
-export interface ToastPlan { title: string; body: string; path: string; id?: number }
+/** mention: @멘션 알림. 알림을 막는 동안 멘션만 통과시킬 때 Rust가 본다(notify/gate.ts) */
+export interface ToastPlan { title: string; body: string; path: string; id?: number; mention?: boolean }
 
 // 저장 값이 비었거나 일부만 있어도 기본값(모두 켬)으로 채운다
 export function normalizePrefs(raw: unknown): DesktopPrefs {
@@ -71,7 +72,7 @@ export function writeLastToastId(uid: string, id: number) {
 
 export async function showDesktopToast(t: ToastPlan): Promise<void> {
   if (!isTauri) return;
-  await invoke('desktop_notify', { title: t.title, body: t.body, path: t.path });
+  await invoke('desktop_notify', { title: t.title, body: t.body, path: t.path, mention: t.mention ?? false });
 }
 
 // Windows 시작 시 자동 실행(이 PC 설정). 웹 실행에서는 null.

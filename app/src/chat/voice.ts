@@ -8,10 +8,12 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatController } from './controller';
 import { chat, errorReason, errorText } from './transport';
-import { effectiveVolume, getUserVolume, getVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
+import { effectiveStreamVolume, effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
 import { playVoiceSound, type VoiceSound } from '../voice/sounds';
 import { startPtt } from '../voice/ptt';
+import { startToggleKeys, type VoiceToggle } from '../voice/toggleKeys';
 import { MicPipeline } from '../voice/micPipeline';
+import { captureVideo, publishVideo, sharePreset, type ShareQuality } from '../voice/shareQuality';
 
 export type VoicePhase = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -24,8 +26,17 @@ export interface ScreenShare {
   local: boolean;
   /** 방송 소리가 함께 오는가 */
   hasAudio: boolean;
+  /** 보기 중지한 화면. 영상·소리를 받지 않는다(setWatching으로 다시 본다) */
+  stopped?: boolean;
   attach(el: HTMLVideoElement): void;
   detach(el: HTMLVideoElement): void;
+}
+
+/** 다른 참여자가 스스로 끈 것 */
+export interface PeerVoice {
+  muted: boolean;
+  /** 헤드셋 끔. 옛 앱이나 옛 서버에서는 알 수 없어 마이크 끔으로만 보인다 */
+  deafened: boolean;
 }
 
 export interface VoiceState {
@@ -44,11 +55,13 @@ export interface VoiceState {
   screens: ScreenShare[];
   /** 푸시투톡 키를 누르는 중 */
   pttHeld: boolean;
+  /** 마이크나 헤드셋을 끈 다른 참여자(사용자 id) */
+  peers: Record<string, PeerVoice>;
 }
 
 export const idleVoice: VoiceState = {
   channelId: null, phase: 'idle', muted: false, deafened: false, speaking: [], error: null,
-  screenSharing: false, canScreenShare: false, screens: [], pttHeld: false,
+  screenSharing: false, canScreenShare: false, screens: [], pttHeld: false, peers: {},
 };
 
 /** livekit-client에서 쓰는 만큼만(시험에서 가짜로 바꾼다). ?가 붙은 것은 없어도 된다 */
@@ -56,14 +69,16 @@ export interface RoomLike {
   connect(url: string, token: string): Promise<void>;
   disconnect(): Promise<void> | void;
   setMicEnabled(on: boolean): Promise<void>;
-  /** 받은 소리 끄기(헤드셋 끄기) */
+  /** 받은 소리 끄기(헤드셋 끄기). 서버가 허락하면 다른 사람에게도 알린다 */
   setOutputMuted(muted: boolean): void;
-  /** 사람별 음량(0~4)을 정하는 함수. 바뀌면 다시 부른다 */
-  setVolumes?(resolve: (identity: string) => number): void;
+  /** 사람별 음량(0~4)을 정하는 함수(목소리, 공유 소리). 바뀌면 다시 부른다 */
+  setVolumes?(voice: (identity: string) => number, stream: (identity: string) => number): void;
   setOutputDevice?(deviceId: string): Promise<void>;
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
   setTalk?(open: boolean): void;
-  setScreenShare?(on: boolean): Promise<void>;
+  setScreenShare?(on: boolean, quality?: ShareQuality): Promise<void>;
+  /** 다른 사람 화면 보기 중지·다시 보기 */
+  setWatching?(shareId: string, on: boolean): void;
   /** 연결 지연(왕복, ms). 잴 수 없으면 null (0.7.2, 통화 창·음성 막대의 신호 아이콘) */
   latency?(): Promise<number | null>;
   on(handlers: {
@@ -72,6 +87,8 @@ export interface RoomLike {
     reconnected(): void;
     disconnected(reason: string | null): void;
     screens?(list: ScreenShare[]): void;
+    /** 다른 참여자의 마이크·헤드셋 끔이 바뀜(끈 사람만) */
+    peers?(peers: Record<string, PeerVoice>): void;
     /** 내 화면 공유가 끝남(Windows 공유 중지 단추 등) */
     screenShareEnded?(): void;
     participantJoined?(identity: string): void;
@@ -87,6 +104,8 @@ export interface VoiceDeps {
   sound?(kind: VoiceSound): void;
   /** 푸시투톡 키 잡기(시험에서는 없다). 끄는 함수를 돌려준다 */
   ptt?(onHeld: (held: boolean) => void, onError: (msg: string) => void): () => void;
+  /** 마이크·헤드셋 끄기 단축키 잡기(시험에서는 없다) */
+  toggleKeys?(onToggle: (which: VoiceToggle) => void, onError: (msg: string | null) => void): () => void;
 }
 
 export function voiceErrorText(e: unknown): string {
@@ -124,6 +143,7 @@ export class VoiceClient {
   /** 동시에 두 번 누를 때 나중 것만 남긴다 */
   private gen = 0;
   private stopPtt: (() => void) | null = null;
+  private stopKeys: (() => void) | null = null;
   private stopPrefs: (() => void) | null = null;
 
   constructor(private deps: VoiceDeps) {}
@@ -144,11 +164,14 @@ export class VoiceClient {
   /** 사람 한 명의 실제 음량(설정·사람별 값·헤드셋 끄기) */
   volumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getUserVolume(identity), this.state.deafened);
 
+  /** 그 사람 공유 소리의 실제 음량 */
+  streamVolumeOf = (identity: string): number => effectiveStreamVolume(getVoicePrefs(), getUserVolume(identity), getStreamVolume(identity), this.state.deafened);
+
   /** 설정(음량·장치·말하기 방식)이 바뀌면 방에 반영한다 */
   private applyPrefs(): void {
     const r = this.room;
     if (!r) return;
-    r.setVolumes?.(this.volumeOf);
+    r.setVolumes?.(this.volumeOf, this.streamVolumeOf);
     r.setTalk?.(getVoicePrefs().talkMode !== 'ptt' || this.state.pttHeld);
   }
 
@@ -156,7 +179,7 @@ export class VoiceClient {
     if (this.state.channelId === channelId && (this.state.phase === 'connected' || this.state.phase === 'connecting')) return;
     const my = ++this.gen;
     await this.dropRoom();
-    this.set({ channelId, phase: 'connecting', speaking: [], error: null, screens: [], screenSharing: false, canScreenShare: false, pttHeld: false });
+    this.set({ channelId, phase: 'connecting', speaking: [], error: null, screens: [], screenSharing: false, canScreenShare: false, pttHeld: false, peers: {} });
     let room: RoomLike | null = null;
     try {
       const [{ ws_base }, { token }] = await Promise.all([this.deps.relay(), this.deps.join(channelId)]);
@@ -176,13 +199,14 @@ export class VoiceClient {
           // 채널에서 빠지거나 다른 PC에서 들어가면 서버가 내보낸다
           this.set({ ...idleVoice, muted: this.state.muted, deafened: this.state.deafened, error: reason ? '음성 채널에서 나왔습니다.' : null });
         },
+        peers: (peers) => { if (my === this.gen) this.set({ peers }); },
         screens: (list) => { if (my === this.gen) this.set({ screens: list }); },
         screenShareEnded: () => { if (my === this.gen) this.set({ screenSharing: false }); },
         participantJoined: () => { if (my === this.gen && this.state.phase === 'connected') this.sound('join'); },
         participantLeft: () => { if (my === this.gen && this.state.phase === 'connected') this.sound('leave'); },
       });
       this.room = room;
-      room.setVolumes?.(this.volumeOf);
+      room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
       const p = getVoicePrefs();
       if (p.outputDeviceId) await room.setOutputDevice?.(p.outputDeviceId).catch(() => {});
       room.setTalk?.(p.talkMode !== 'ptt');
@@ -219,6 +243,10 @@ export class VoiceClient {
       (held) => { this.set({ pttHeld: held }); this.room?.setTalk?.(getVoicePrefs().talkMode !== 'ptt' || held); },
       (msg) => this.set({ error: msg }),
     ) ?? null;
+    this.stopKeys = this.deps.toggleKeys?.(
+      (which) => { void (which === 'mute' ? this.toggleMute() : this.toggleDeafen()); },
+      (msg) => this.set({ error: msg }),
+    ) ?? null;
   }
 
   private stopSession(): void {
@@ -226,6 +254,8 @@ export class VoiceClient {
     this.stopPrefs = null;
     this.stopPtt?.();
     this.stopPtt = null;
+    this.stopKeys?.();
+    this.stopKeys = null;
   }
 
   async leave(): Promise<void> {
@@ -244,7 +274,7 @@ export class VoiceClient {
     this.set({ muted, deafened });
     if (this.room) {
       this.room.setOutputMuted(deafened);
-      this.room.setVolumes?.(this.volumeOf);
+      this.room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
       this.sound(muted ? 'mute' : 'unmute');
       await this.room.setMicEnabled(!muted && !deafened).catch((e) => this.set({ error: voiceErrorText(e) }));
     }
@@ -255,18 +285,19 @@ export class VoiceClient {
     this.set({ deafened });
     if (this.room) {
       this.room.setOutputMuted(deafened);
-      this.room.setVolumes?.(this.volumeOf);
-      this.sound(deafened ? 'mute' : 'unmute');
+      this.room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
+      this.sound(deafened ? 'deafen' : 'undeafen');
       await this.room.setMicEnabled(!deafened && !this.state.muted).catch((e) => this.set({ error: voiceErrorText(e) }));
     }
   }
 
-  /** 화면 공유 시작: Windows가 창·화면 고르기를 띄운다. 고르지 않고 닫으면 아무 일도 없다 */
-  async startScreenShare(): Promise<void> {
+  /** 화면 공유 시작: Windows가 창·화면 고르기를 띄운다. 고르지 않고 닫으면 아무 일도 없다. 화질을 주면 기억하고, 없으면 지난번 것을 쓴다 */
+  async startScreenShare(quality?: ShareQuality): Promise<void> {
     const r = this.room;
     if (!r?.setScreenShare || !this.state.canScreenShare || this.state.screenSharing) return;
+    if (quality) setVoicePrefs({ shareQuality: quality });
     try {
-      await r.setScreenShare(true);
+      await r.setScreenShare(true, getVoicePrefs().shareQuality);
       if (this.room === r) this.set({ screenSharing: true, error: null });
     } catch (e) {
       if (this.room !== r) return;
@@ -280,15 +311,20 @@ export class VoiceClient {
     if (r?.setScreenShare) await r.setScreenShare(false).catch(() => {});
   }
 
+  /** 다른 사람 화면 보기 중지(on=false)·다시 보기. 멈춘 동안에는 영상과 방송 소리를 받지 않는다 */
+  setWatching(shareId: string, on: boolean): void {
+    this.room?.setWatching?.(shareId, on);
+  }
+
   /** 연결 지연(왕복, ms). 연결 전이거나 잴 수 없으면 null */
   async latency(): Promise<number | null> {
     if (this.state.phase !== 'connected') return null;
     return (await this.room?.latency?.().catch(() => null)) ?? null;
   }
 
-  async toggleScreenShare(): Promise<void> {
+  async toggleScreenShare(quality?: ShareQuality): Promise<void> {
     if (this.state.screenSharing) await this.stopScreenShare();
-    else await this.startScreenShare();
+    else await this.startScreenShare(quality);
   }
 
   private async dropRoom(): Promise<void> {
@@ -310,36 +346,49 @@ async function liveKitRoom(): Promise<RoomLike> {
   document.body.appendChild(sink);
   let deafened = false;
   let resolve: (identity: string) => number = () => 1;
+  let resolveStream: (identity: string) => number = () => 1;
+  /** 보기 중지한 화면(트랙 sid) */
+  const stopped = new Set<string>();
   let mic: MicPipeline | null = null;
   let micTrack: import('livekit-client').LocalAudioTrack | null = null;
   let talk = true;
   let screen: { video: import('livekit-client').LocalVideoTrack; audio: import('livekit-client').LocalAudioTrack | null } | null = null;
   let h: Parameters<RoomLike['on']>[0] | null = null;
 
-  const volumeFor = (id: string) => (deafened ? 0 : resolve(id));
   const applyVolume = (p: import('livekit-client').RemoteParticipant) => {
-    const v = volumeFor(p.identity);
-    p.setVolume(v, lk.Track.Source.Microphone);
-    p.setVolume(v, lk.Track.Source.ScreenShareAudio);
+    p.setVolume(deafened ? 0 : resolve(p.identity), lk.Track.Source.Microphone);
+    p.setVolume(deafened ? 0 : resolveStream(p.identity), lk.Track.Source.ScreenShareAudio);
   };
   const applyAll = () => { for (const p of room.remoteParticipants.values()) applyVolume(p); };
 
-  const shareOf = (identity: string, local: boolean, track: import('livekit-client').VideoTrack, hasAudio: boolean): ScreenShare => ({
-    id: track.sid ?? `${identity}-screen`,
-    identity,
-    local,
-    hasAudio,
-    attach: (el) => { track.attach(el); },
-    detach: (el) => { track.detach(el); },
-  });
+  // 내용이 같으면 같은 객체를 다시 준다: 다른 사람이 드나들 때마다 영상을 떼었다 붙이면 보던 화면이 깜박인다
+  const known = new Map<string, { share: ScreenShare; track: import('livekit-client').VideoTrack | null }>();
+  const shareOf = (id: string, identity: string, local: boolean, track: import('livekit-client').VideoTrack | null, hasAudio: boolean): ScreenShare => {
+    const old = known.get(id);
+    if (old && old.track === track && old.share.hasAudio === hasAudio) return old.share;
+    const share: ScreenShare = {
+      id, identity, local, hasAudio,
+      ...(track ? {} : { stopped: true }),
+      attach: (el) => { track?.attach(el); },
+      detach: (el) => { track?.detach(el); },
+    };
+    known.set(id, { share, track });
+    return share;
+  };
   const emitScreens = () => {
     const out: ScreenShare[] = [];
-    if (screen) out.push(shareOf(room.localParticipant.identity, true, screen.video, !!screen.audio));
+    const me = room.localParticipant.identity;
+    if (screen) out.push(shareOf(screen.video.sid ?? `${me}-screen`, me, true, screen.video, !!screen.audio));
     for (const p of room.remoteParticipants.values()) {
       const pub = p.getTrackPublication(lk.Track.Source.ScreenShare);
-      const t = pub?.videoTrack;
-      if (pub?.isSubscribed && t) out.push(shareOf(p.identity, false, t, !!p.getTrackPublication(lk.Track.Source.ScreenShareAudio)));
+      if (!pub) continue;
+      const hasAudio = !!p.getTrackPublication(lk.Track.Source.ScreenShareAudio);
+      // 다시 보기를 누른 뒤 영상이 올 때까지도 칸을 남겨 둔다
+      const waiting = pub.isDesired && known.get(pub.trackSid)?.track === null;
+      if (stopped.has(pub.trackSid) || (waiting && !pub.videoTrack)) out.push(shareOf(pub.trackSid, p.identity, false, null, hasAudio));
+      else if (pub.isSubscribed && pub.videoTrack) out.push(shareOf(pub.trackSid, p.identity, false, pub.videoTrack, hasAudio));
     }
+    for (const id of known.keys()) if (!out.some((s) => s.id === id)) known.delete(id);
     h?.screens?.(out);
   };
 
@@ -357,6 +406,61 @@ async function liveKitRoom(): Promise<RoomLike> {
   room.on(lk.RoomEvent.TrackUnpublished, () => emitScreens());
   room.on(lk.RoomEvent.ParticipantConnected, (p) => { applyVolume(p); h?.participantJoined?.(p.identity); });
   room.on(lk.RoomEvent.ParticipantDisconnected, (p) => { h?.participantLeft?.(p.identity); emitScreens(); });
+
+  // ── 다른 참여자의 마이크·헤드셋 끔 ──
+  // 마이크는 트랙의 음소거로 안다(옛 앱도 된다). 끈 채로 들어온 사람은 마이크 트랙이 아예 없다.
+  // 헤드셋은 참여자 속성 deaf=1로 알린다. 서버 토큰이 속성 수정을 허락할 때만 보낸다
+  const DEAF = 'deaf';
+  /** 막 들어온 사람은 마이크를 올리는 동안 꺼진 것처럼 보이지 않게 잠깐 기다린다 */
+  const JOIN_GRACE_MS = 3000;
+  const joined = new Map<string, number>();
+  let peersSent = '{}';
+  const emitPeers = () => {
+    const out: Record<string, PeerVoice> = {};
+    for (const p of room.remoteParticipants.values()) {
+      const pub = p.getTrackPublication(lk.Track.Source.Microphone);
+      const deaf = p.attributes[DEAF] === '1';
+      const fresh = Date.now() - (joined.get(p.identity) ?? 0) < JOIN_GRACE_MS;
+      const muted = deaf || (pub ? pub.isMuted : !fresh);
+      if (muted) out[p.identity] = { muted, deafened: deaf };
+    }
+    const key = JSON.stringify(out);
+    if (key === peersSent) return;
+    peersSent = key;
+    h?.peers?.(out);
+  };
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  for (const ev of [lk.RoomEvent.Connected, lk.RoomEvent.Reconnected, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished, lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.ParticipantAttributesChanged] as const) {
+    room.on(ev, () => emitPeers());
+  }
+  room.on(lk.RoomEvent.ParticipantConnected, (p) => {
+    joined.set(p.identity, Date.now());
+    clearTimeout(graceTimer);
+    graceTimer = setTimeout(emitPeers, JOIN_GRACE_MS + 50);
+    emitPeers();
+  });
+  room.on(lk.RoomEvent.ParticipantDisconnected, (p) => { joined.delete(p.identity); emitPeers(); });
+  /** 내 헤드셋 끔을 알린다. 실패해도 음성은 그대로다 */
+  const tellDeaf = () => {
+    const me = room.localParticipant;
+    const want = deafened ? '1' : '';
+    if (room.state !== lk.ConnectionState.Connected || !me.permissions?.canUpdateMetadata || (me.attributes[DEAF] ?? '') === want) return;
+    void me.setAttributes({ [DEAF]: want }).catch(() => {}).then(() => { if ((deafened ? '1' : '') !== want) tellDeaf(); });
+  };
+  // 다시 들어간 연결에는 속성이 남아 있지 않을 수 있다
+  room.on(lk.RoomEvent.Reconnected, () => tellDeaf());
+
+  const setWatching = (id: string, on: boolean) => {
+    for (const p of room.remoteParticipants.values()) {
+      const pub = p.getTrackPublication(lk.Track.Source.ScreenShare);
+      if (pub?.trackSid !== id) continue;
+      if (on) stopped.delete(id);
+      else stopped.add(id);
+      pub.setSubscribed(on);
+      p.getTrackPublication(lk.Track.Source.ScreenShareAudio)?.setSubscribed(on);
+      emitScreens();
+    }
+  };
 
   const stopScreen = async () => {
     const s = screen;
@@ -377,6 +481,7 @@ async function liveKitRoom(): Promise<RoomLike> {
       await audioContext.resume().catch(() => {});
     },
     disconnect: async () => {
+      clearTimeout(graceTimer);
       await stopScreen();
       await room.disconnect();
       mic?.stop();
@@ -393,16 +498,18 @@ async function liveKitRoom(): Promise<RoomLike> {
         await room.localParticipant.publishTrack(micTrack, { source: lk.Track.Source.Microphone, dtx: true, red: true });
       } else await micTrack?.unmute();
     },
-    setOutputMuted: (m) => { deafened = m; applyAll(); },
-    setVolumes: (fn) => { resolve = fn; applyAll(); },
+    setOutputMuted: (m) => { deafened = m; applyAll(); tellDeaf(); },
+    setVolumes: (voice, stream) => { resolve = voice; resolveStream = stream; applyAll(); },
+    setWatching,
     setOutputDevice: async (id) => { await room.switchActiveDevice('audiooutput', id || 'default'); },
     setTalk: (open) => { talk = open; mic?.setTalk(open); },
-    setScreenShare: async (on) => {
+    setScreenShare: async (on, quality = 'normal') => {
       if (!on) { await stopScreen(); return; }
       if (screen) return;
+      const preset = sharePreset(quality);
       // 창이나 화면 전체를 고른다. 화면 전체이면 Windows 소리도 함께 보낼 수 있다(Folio 자신의 소리는 뺀다)
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+        video: captureVideo(preset),
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false } as MediaTrackConstraints,
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',
@@ -411,14 +518,14 @@ async function liveKitRoom(): Promise<RoomLike> {
       } as DisplayMediaStreamOptions);
       const v = stream.getVideoTracks()[0];
       if (!v) { for (const t of stream.getTracks()) t.stop(); throw new Error('공유할 화면을 받지 못했습니다'); }
-      v.contentHint = 'detail';
+      v.contentHint = preset.contentHint;
       const a = stream.getAudioTracks()[0] ?? null;
       const video = new lk.LocalVideoTrack(v, undefined, true);
       const audio = a ? new lk.LocalAudioTrack(a, undefined, true) : null;
       screen = { video, audio };
       v.addEventListener('ended', () => { void stopScreen().then(() => h?.screenShareEnded?.()); });
       try {
-        await room.localParticipant.publishTrack(video, { source: lk.Track.Source.ScreenShare, screenShareEncoding: lk.ScreenSharePresets.h1080fps15.encoding, simulcast: false });
+        await room.localParticipant.publishTrack(video, { source: lk.Track.Source.ScreenShare, ...publishVideo(preset) });
         if (audio) await room.localParticipant.publishTrack(audio, { source: lk.Track.Source.ScreenShareAudio, dtx: false, red: false });
       } catch (e) {
         await stopScreen();
@@ -466,6 +573,7 @@ export function voiceClient(ctl: ChatController): VoiceClient {
       createRoom: liveKitRoom,
       sound: playVoiceSound,
       ptt: startPtt,
+      toggleKeys: startToggleKeys,
     });
     window.addEventListener('beforeunload', () => { void shared?.leave(); });
   }

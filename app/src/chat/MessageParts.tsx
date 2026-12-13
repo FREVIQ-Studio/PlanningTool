@@ -8,8 +8,9 @@ import { useToast } from '../components/ui';
 import type { FileMeta, Message, User } from './protocol';
 import { cachedShareInfo, lookupShare, type ShareInfo } from './shareLookup';
 import { chat, errorText } from './transport';
+import { MediaFile } from './MediaFile';
 
-const KIND_LABEL: Record<ShareTarget['kind'], string> = { doc: '기획서', item: '항목', issue: '이슈', build: '빌드', chat: '메신저' };
+const KIND_LABEL: Record<ShareTarget['kind'], string> = { doc: '기획서', item: '항목', issue: '이슈', build: '빌드', chat: '메신저', msg: '메시지' };
 
 function ShareCard({ code, target }: { code: string; target: ShareTarget }) {
   const nav = useNavigate();
@@ -84,7 +85,7 @@ export function Attachments({ files }: { files: FileMeta[] }) {
   const [big, setBig] = useState<string | null>(null);
   if (!files.length) return null;
   return <div className="chat-files">
-    {files.map((f) => (isInlineImage(f) ? <ImageFile key={f.id} f={f} onOpen={setBig} /> : <FileChip key={f.id} f={f} />))}
+    {files.map((f) => (isInlineImage(f) ? <ImageFile key={f.id} f={f} onOpen={setBig} /> : <MediaFile key={f.id} f={f} />))}
     {big && <div className="chat-lightbox" role="dialog" aria-label="이미지 크게 보기" onClick={() => setBig(null)}
       onKeyDown={(e) => { if (e.key === 'Escape') setBig(null); }} tabIndex={-1}><img src={big} alt="" /></div>}
   </div>;

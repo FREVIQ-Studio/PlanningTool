@@ -1,12 +1,14 @@
 ﻿#requires -Version 5.1
 <#
-  복구 리허설(운영 서버 PC, 관리자 PowerShell). 운영 데이터는 건드리지 않는다.
+  복구 리허설(운영 서버 PC, 관리자 PowerShell). 운영 데이터는 건드리지 않는다(끝에 결과 한 줄만 적는다).
     1. 지금 백업(messenger.bat backup)
     2. 최신 백업 검사(backup-verify --latest): 암호 해제와 해시
     3. 최신 백업을 빈 임시 폴더에 풀기(restore --target <임시> --caddy-data <임시>): 메신저 DB 무결성, 첨부 해시, Folio 덤프·첨부
     4. Folio DB를 별도 이름(folio_drill_<시각>)으로 되살리기(folio-restore-db). 운영 DB 'folio'는 그대로다
     5. 대조: 표 목록, 표별 행 수(운영 DB와), 첨부 파일 수 = storage.objects 수, 되살린 사설 루트 CA = 지금 루트 CA
     6. 임시 DB와 임시 폴더를 지우고 결과를 logs\restore-drill-<시각>.txt에 남긴다
+    7. 결과 요약(시각, 시험한 백업, 대조 수치, 실패한 점검 이름)을 운영 Folio DB에 적는다. 앱의 관리자 > 운영과 pt가 보여 준다.
+       운영 DB에 쓰는 것은 이 한 줄뿐이다. Folio 서버가 옛 버전이면 건너뛴다
   사용: powershell -NoProfile -ExecutionPolicy Bypass -File Test-FolioRestoreDrill.ps1 [-Root C:\FolioMessenger] [-SkipBackup]
   백업 암호는 화면에서 한 번 입력받아 실행 파일의 표준 입력으로만 넘긴다(파일·인자·로그에 남기지 않는다).
 #>
@@ -31,10 +33,20 @@ $target = Join-Path $work 'data'
 $caddyTmp = Join-Path $work 'caddy-data'
 $drillDb = 'folio_drill_' + ($stamp -replace '-', '_')
 $script:fails = 0
+$script:failed = @()
+$script:summary = @{ drilled_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
 
 function Write-Line([string] $s) { Write-Host $s; Add-Content -LiteralPath $log -Value $s -Encoding UTF8 }
 function Pass([string] $name, [string] $detail = '') { Write-Line ("통과  {0} {1}" -f $name, $detail) }
-function Fail([string] $name, [string] $detail = '') { $script:fails++; Write-Line ("실패  {0} {1}" -f $name, $detail) }
+function Fail([string] $name, [string] $detail = '') { $script:fails++; $script:failed += $name; Write-Line ("실패  {0} {1}" -f $name, $detail) }
+
+# 결과 한 줄을 적는 SQL. 값은 base64로 넘긴다(명령줄 따옴표·한글 문제가 없고, 값이 SQL로 읽히지 않는다)
+function New-DrillRecordSql([hashtable] $Summary, [string[]] $Failed) {
+    $o = @{ ok = (@($Failed).Count -eq 0); failed = @($Failed) }
+    foreach ($k in $Summary.Keys) { $o[$k] = $Summary[$k] }
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $o -Compress -Depth 3)))
+    return "select app.record_restore_drill(convert_from(decode('$b64', 'base64'), 'UTF8')::jsonb)"
+}
 
 function Invoke-Exe([string[]] $ExeArgs, [string] $Stdin = $null) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -106,6 +118,7 @@ try {
     $l = Invoke-Exe @('backup-list', '--config', $cfgPath)
     $date = @($l.Json.dates)[0]
     if (-not $date) { throw '백업 목록이 비어 있습니다.' }
+    $script:summary.backup_stamp = if ($l.Json.stamps) { [string]@($l.Json.stamps)[0] } else { [string]$date }
     Write-Line "대상 백업: $date 의 마지막 백업$(if ($l.Json.stamps) { ' (' + @($l.Json.stamps)[0] + ')' })"
 
     # 3. 임시 폴더에 풀기. 관리자·SYSTEM만 읽게 먼저 잠근다(평문 DB가 풀린다)
@@ -157,16 +170,19 @@ where c.relkind = 'r' and n.nspname in ('public', 'auth', 'storage', 'app', 'sup
     }
     $rows = ($drill.GetEnumerator() | Measure-Object -Property Value -Sum).Sum
     if ($diff.Count) { Write-Line ("참고  백업 뒤 바뀐 표 {0}개(백업 뒤 쓰기라면 정상): {1}" -f $diff.Count, ($diff -join '; ')) }
+    $script:summary.tables = $drill.Count; $script:summary.total_rows = [long]$rows; $script:summary.changed_tables = $diff.Count
     Pass '행 수 대조' ("되살린 DB {0}행, 같은 표 {1}개, 다른 표 {2}개" -f $rows, ($drill.Count - $diff.Count), $diff.Count)
     foreach ($k in 'public.profiles', 'public.documents', 'storage.objects') {
         if ($live.ContainsKey($k) -and $live[$k] -gt 0 -and (-not $drill.ContainsKey($k) -or $drill[$k] -eq 0)) { Fail "핵심 표 $k" '되살린 DB가 비어 있습니다.' }
     }
     $objs = [long]((Invoke-Sql $drillDb 'select count(*) from storage.objects')[0])
     $files = @(Get-ChildItem -LiteralPath (Join-Path $target 'folio\storage') -Recurse -File -ErrorAction SilentlyContinue).Count
+    $script:summary.files = $files; $script:summary.file_rows = $objs
     if ($files -eq $objs) { Pass '첨부 수 = storage.objects' "$files" } else { Fail '첨부 수 = storage.objects' "파일 $files / 행 $objs" }
 } catch {
     Write-Line ("멈춤: " + $_.Exception.Message)
     $script:fails++
+    if (-not $script:failed.Count) { $script:failed += '점검 전에 멈춤' }
 } finally {
     $pw = $null
     # 6. 뒷정리: 임시 DB와 임시 폴더(평문 DB·첨부·설정)
@@ -178,6 +194,13 @@ where c.relkind = 'r' and n.nspname in ('public', 'auth', 'storage', 'app', 'sup
         try { Remove-Item -LiteralPath $work -Recurse -Force; Write-Line "지움  임시 폴더 $work" }
         catch { Write-Line "경고  임시 폴더를 지우지 못했습니다: $work" }
     }
+    # 7. 결과 요약. 적지 못해도 시험 결과는 바꾸지 않는다
+    try {
+        if (@(Invoke-Sql 'folio' "select 1 where to_regprocedure('app.record_restore_drill(jsonb)') is not null").Count) {
+            Invoke-Sql 'folio' (New-DrillRecordSql $script:summary $script:failed) | Out-Null
+            Write-Line '기록  앱의 관리자 > 운영에 결과를 남겼습니다.'
+        } else { Write-Line '참고  Folio 서버가 옛 버전이라 앱에는 결과를 남기지 않았습니다.' }
+    } catch { Write-Line "경고  앱에 결과를 남기지 못했습니다($($_.Exception.Message))" }
     foreach ($k in 'PGHOST', 'PGPORT', 'PGUSER', 'PGDATABASE', 'PGCLIENTENCODING') { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
 }
 Write-Line ''

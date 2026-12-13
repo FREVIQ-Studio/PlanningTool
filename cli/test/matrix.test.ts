@@ -17,22 +17,30 @@ type Exp = number | 'empty';
 const EXPECT: Array<[string, (ctx: Fx) => string[], Exp[]]> = [
   ['doc.list', () => ['doc', 'list', '--limit', '5'], [0, 0, 0, 0, 0, 'empty', 0]],
   ['doc.get', (f) => ['doc', 'get', '--target', f.doc], [0, 0, 0, 0, 0, 5, 0]],
+  ['studio.source', (f) => ['studio', 'source', f.doc, '--rev', 'r1'], [0, 0, 0, 0, 0, 5, 0]],
   ['doc.create', () => ['doc', 'create', '--title', 'm', '--discipline', 'dev', '--reason', '행렬 시험'], [4, 0, 0, 0, 4, 4, 0]],
   ['build.create', (f) => ['build', 'create', '--name', `9.${f.n()}.0`, '--title', 'm'], [4, 0, 0, 0, 4, 4, 0]],
   ['issue.create', () => ['issue', 'create', '--title', 'm', '--type', 'task', '--priority', 'p3', '--discipline', 'dev'], [0, 0, 0, 0, 4, 4, 0]],
+  // 플레이테스트: 시작은 편집자부터, 결과·피드백은 회원 누구나(위임자가 꺼진 AI는 회차가 보이지 않는다)
+  ['playtest.start', (f) => ['playtest', 'start', f.build, '--title', 'm', '--close-open'], [4, 0, 0, 0, 4, 5, 0]],
+  ['playtest.result', (f) => ['playtest', 'result', f.round, '--fail', f.roundItem], [0, 0, 0, 0, 4, 5, 0]],
+  ['playtest.feedback.add', (f) => ['playtest', 'feedback', 'add', f.round, '--text', 'm'], [0, 0, 0, 0, 4, 5, 0]],
+  ['playtest.promote', (f) => ['playtest', 'promote', '--item', f.roundItem], [0, 0, 0, 0, 4, 4, 0]],
+  ['playtest.delete', (f) => ['playtest', 'delete', f.oldRound(), '--yes', '--reason', '행렬 시험'], [4, 4, 0, 4, 4, 5, 0]],
   // 남이 만든 문서 삭제: 관리자(관리자 위임 AI 포함)만
   ['doc.delete', (f) => ['doc', 'delete', '--target', f.fresh(), '--yes', '--reason', '행렬 시험'], [4, 4, 0, 4, 4, 5, 0]],
   ['doc.delete(--yes 없음)', (f) => ['doc', 'delete', '--target', f.doc, '--reason', '행렬 시험'], [9, 9, 9, 9, 9, 9, 9]],
   ['admin.user.list', () => ['admin', 'user', 'list'], [4, 4, 0, 4, 4, 4, 0]],
+  ['admin.restore-drill', () => ['admin', 'restore-drill'], [4, 4, 0, 4, 4, 4, 0]],
   ['admin.meta.set', () => ['admin', 'meta', 'set', '--download-note', 'm', '--yes', '--reason', '행렬 시험'], [4, 4, 0, 4, 4, 4, 0]],
 ];
 
-interface Fx { doc: string; n: () => number; fresh: () => string }
+interface Fx { doc: string; build: string; round: string; roundItem: string; oldRound: () => string; n: () => number; fresh: () => string }
 
 let lite: any;
 const home = makeHome();
 const env = { ...home.env, PT_AGENT: 'matrix' };
-const fx: Fx = { doc: '', n: (() => { let i = 0; return () => ++i; })(), fresh: () => '' };
+const fx: Fx = { doc: '', build: '8.8.8', round: '', roundItem: '', oldRound: () => '', n: (() => { let i = 0; return () => ++i; })(), fresh: () => '' };
 const freshDocs: string[] = [];
 
 beforeAll(async () => {
@@ -77,6 +85,18 @@ beforeAll(async () => {
   fx.doc = await mkDoc();
   for (let i = 0; i < WHO.length; i++) freshDocs.push(await mkDoc());
   fx.fresh = () => freshDocs.shift()!;
+  // 결과를 적을 회차와 새로 시작해 볼 빌드를 나눈다(빌드당 열린 회차는 하나)
+  for (const name of ['8.8.8', '8.8.9']) expect((await adm(['build', 'create', '--name', name, '--title', 'm'])).code).toBe(0);
+  const start = async () => {
+    const r = await runPt(env, ['--profile', 'admin', 'playtest', 'start', '8.8.9', '--title', '문', '--close-open']);
+    expect(r.code, r.stdout).toBe(0);
+    return String(r.out.data.id);
+  };
+  const old: string[] = [];
+  for (let i = 0; i < WHO.length; i++) old.push(await start());
+  fx.oldRound = () => old.shift()!;
+  fx.round = await start();
+  fx.roundItem = String((await runPt(env, ['--profile', 'admin', 'playtest', 'get', fx.round])).out.data.items[0].id);
 }, 180_000);
 afterAll(async () => { await lite?.close(); home.cleanup(); });
 

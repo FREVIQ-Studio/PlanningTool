@@ -9,6 +9,8 @@ import {
 } from '../lib/inputPrefs';
 import { checkForUpdatesNow, installUpdateNow, type ManualCheckResult } from '../v3/UpdateNotice';
 import { Button, Card } from '../components/ui/index';
+import { WhatsNewDialog } from '../whatsnew/WhatsNewDialog';
+import { notesBetween, RELEASE_NOTES } from '../whatsnew/seen';
 import { useAsk } from '../components/ui';
 
 type CheckState = { kind: 'idle' } | { kind: 'checking' } | ManualCheckResult;
@@ -18,6 +20,7 @@ export function UpdateSettings({ check = checkForUpdatesNow, install = installUp
 }) {
   const { version } = useAuth();
   const [state, setState] = useState<CheckState>({ kind: 'idle' });
+  const [history, setHistory] = useState(false);
   const run = async () => {
     setState({ kind: 'checking' });
     setState(await check());
@@ -30,7 +33,9 @@ export function UpdateSettings({ check = checkForUpdatesNow, install = installUp
         {state.kind === 'checking' ? '확인 중…' : '업데이트 확인'}
       </Button>
       {state.kind === 'available' && <Button onClick={() => void install()}>지금 업데이트</Button>}
+      <Button onClick={() => setHistory(true)}>지난 패치 내역</Button>
     </div>
+    {history && <WhatsNewDialog title="지난 패치 내역" notes={notesBetween(RELEASE_NOTES, null, version)} onClose={() => setHistory(false)} />}
     <p className="small" role="status">
       {!desktop && '설치한 앱에서만 업데이트를 확인할 수 있습니다.'}
       {state.kind === 'latest' && '최신 버전입니다.'}

@@ -8,13 +8,15 @@
 // 인증 전·후 연결 자리를 따로 센다: 인증 전 전체 30·IP당 5·3초, 인증 뒤 전체 200·사용자당 5(넘으면 가장 오래된 것을 닫는다).
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { ClientFrame, LIMITS, PROTOCOL_VERSION, WS_CLOSE, type CallEndReason, type CallInfo, type ResyncReason } from '@folio/messenger-protocol';
+import { ClientFrame, LIMITS, PROTOCOL_VERSION, WS_CLOSE, type CallEndReason, type CallInfo, type ResyncReason, type PresenceStatus } from '@folio/messenger-protocol';
 import type { AppContext, EventSink } from '../context';
 import { authenticate, epoch, reverifyDeadline } from '../auth/sessions';
 import { ApiError } from '../util/errors';
 import { canReceive, frameOf, type EventRow } from '../services/events';
 import { voiceRooms } from '../services/voice';
+import { isVoiceChatEvent, parseFeatures, seesVoiceChat } from '../services/voiceChat';
 import { liveCalls } from '../services/calls';
+import { expireStatuses, listStatuses, statusOf } from '../services/status';
 import { acceptKey, WsConn } from './wsframe';
 
 export const WS_LIMITS = {
@@ -26,6 +28,8 @@ export const WS_LIMITS = {
   replayMax: 2000,
   retentionMs: 30 * 86400_000,
   presenceGraceMs: 30_000,
+  /** PC 입력이 이만큼 없으면 자리 비움 */
+  idleMs: 10 * 60_000,
 };
 
 type State = 'pending' | 'syncing' | 'replaying' | 'live' | 'closed';
@@ -39,9 +43,13 @@ interface Conn {
   sessionId: string | null;
   kind: 'app' | 'cli' | 'mcp' | null;
   isAi: boolean;
+  /** 앱이 hello로 알린 기능 */
+  features: ReadonlySet<string>;
   pending: EventRow[];
   missedPongs: number;
   helloTimer: NodeJS.Timeout | null;
+  /** 마지막 활동 신호. null이면 활동 신호를 보내지 않는 앱이다 */
+  activeAt: number | null;
 }
 
 export class Hub implements EventSink {
@@ -50,6 +58,7 @@ export class Hub implements EventSink {
   private heartbeat: NodeJS.Timeout | null = null;
   private presenceTimers = new Map<string, NodeJS.Timeout>();
   private online = new Set<string>();
+  private idle = new Set<string>();
   private shuttingDown = false;
 
   attach(ctx: AppContext): void {
@@ -95,9 +104,11 @@ export class Hub implements EventSink {
       sessionId: null,
       kind: null,
       isAi: false,
+      features: new Set(),
       pending: [],
       missedPongs: 0,
       helloTimer: null,
+      activeAt: null,
     };
     conn.ws = new WsConn(socket, { onText: (t) => this.onText(conn, t), onClose: () => this.onClosed(conn) }, LIMITS.wsFrameBytesMax);
     // 인증 전 자리: 전체 30, IP당 5
@@ -151,7 +162,12 @@ export class Hub implements EventSink {
       return;
     }
     if (frame.t === 'typing') return this.typing(conn, frame.channel_id, frame.thread_root_id ?? null);
-    // activity·focus: 1단계에서는 받기만 한다
+    if (frame.t === 'activity') {
+      if (conn.kind !== 'app' || !conn.userId) return;
+      conn.activeAt = Math.max(conn.activeAt ?? 0, this.ctx.clock.now() - (frame.idle_ms ?? 0));
+      this.checkIdle(conn.userId);
+    }
+    // focus는 받기만 한다
   }
 
   private hello(conn: Conn, h: Extract<ClientFrame, { t: 'hello' }>): void {
@@ -180,6 +196,7 @@ export class Hub implements EventSink {
     conn.sessionId = actor.session.id;
     conn.kind = h.client.kind;
     conn.isAi = actor.isAi;
+    conn.features = parseFeatures(h.client.features);
     const ep = epoch(this.ctx);
     const reason = this.resyncReason(h.resume ?? null, ep);
     const ready = (resumed: boolean, r: ResyncReason | null) =>
@@ -198,13 +215,20 @@ export class Hub implements EventSink {
     const hi = this.maxEventId();
     const cache = new Map<number, Set<string>>();
     const rows = this.ctx.db.all<EventRow>('select * from events where id > ? and id <= ? order by id', from, hi);
-    for (const e of rows) if (canReceive(this.ctx, e, actor.id, cache)) this.send(conn, frameOf(e));
-    for (const e of conn.pending) if (e.id > hi && canReceive(this.ctx, e, actor.id)) this.send(conn, frameOf(e));
+    for (const e of rows) if (this.receives(conn, e, cache)) this.send(conn, frameOf(e));
+    for (const e of conn.pending) if (e.id > hi && this.receives(conn, e)) this.send(conn, frameOf(e));
     conn.pending = [];
     if (conn.state === 'replaying') conn.state = 'live';
     this.sendPresenceSnapshot(conn);
+    this.send(conn, JSON.stringify({ t: 'user.status', d: { full: true, statuses: listStatuses(this.ctx) } }));
     this.sendVoiceSnapshot(conn);
     this.sendCallSnapshot(conn);
+  }
+
+  /** 권한(canReceive)과, 옛 앱에 보내지 않을 음성 채널 글인지를 함께 본다 */
+  private receives(c: Conn, e: EventRow, cache?: Map<number, Set<string>>): boolean {
+    if (!c.userId || !canReceive(this.ctx, e, c.userId, cache)) return false;
+    return seesVoiceChat(c) || !isVoiceChatEvent(this.ctx.db, e);
   }
 
   private maxEventId(): number {
@@ -235,7 +259,7 @@ export class Hub implements EventSink {
       const frame = frameOf(e);
       for (const c of this.conns) {
         if (!c.userId || (c.state !== 'live' && c.state !== 'replaying')) continue;
-        if (!canReceive(this.ctx, e, c.userId, cache)) continue;
+        if (!this.receives(c, e, cache)) continue;
         if (c.state === 'replaying') c.pending.push(e);
         else this.send(c, frame);
       }
@@ -278,6 +302,7 @@ export class Hub implements EventSink {
       if (again || !this.online.has(userId)) return;
       this.online.delete(userId);
       this.broadcastPresence(userId, 'offline');
+      if (this.idle.delete(userId)) this.userStatus([statusOf(this.ctx, userId)]);
     }, WS_LIMITS.presenceGraceMs);
     t.unref();
     this.presenceTimers.set(userId, t);
@@ -285,6 +310,29 @@ export class Hub implements EventSink {
 
   private broadcastPresence(userId: string, status: 'online' | 'offline'): void {
     const frame = JSON.stringify({ t: 'presence.changed', d: { user_id: userId, status } });
+    for (const c of this.conns) if (c.state === 'live') this.send(c, frame);
+  }
+
+  // ── 자동 자리 비움: 앱 연결이 모두 10분 넘게 조용하면 idle. 옛 앱(활동 신호 없음)이 하나라도 붙어 있으면 활동 중으로 본다 ──
+
+  idleUserIds(): string[] {
+    return [...this.idle];
+  }
+
+  private checkIdle(userId: string): void {
+    const mine = [...this.conns].filter((c) => c.userId === userId && c.kind === 'app' && c.state !== 'pending' && c.state !== 'closed');
+    if (!mine.length) return; // 끊김 유예 중에는 그대로 둔다
+    const now = this.ctx.clock.now();
+    const idle = mine.every((c) => c.activeAt !== null && now - c.activeAt >= WS_LIMITS.idleMs);
+    if (idle === this.idle.has(userId)) return;
+    if (idle) this.idle.add(userId);
+    else this.idle.delete(userId);
+    this.userStatus([statusOf(this.ctx, userId)]);
+  }
+
+  userStatus(statuses: PresenceStatus[]): void {
+    if (!statuses.length) return;
+    const frame = JSON.stringify({ t: 'user.status', d: { full: false, statuses } });
     for (const c of this.conns) if (c.state === 'live') this.send(c, frame);
   }
 
@@ -340,6 +388,8 @@ export class Hub implements EventSink {
   /** 25초마다 ping. 두 번 연속 pong이 없으면 닫는다. 재확인 기한이 지난 세션은 4001 */
   private tick(): void {
     const now = this.ctx.clock.now();
+    this.userStatus(expireStatuses(this.ctx));
+    for (const u of this.online) this.checkIdle(u);
     for (const c of this.conns) {
       if (c.state === 'pending' || c.state === 'closed') continue;
       if (c.missedPongs >= 2) {

@@ -27,11 +27,14 @@ import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
 import { useRealtimeSync } from '../lib/notificationReads';
 import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
+import { listDrafts } from '../lib/drafts';
 import { QuickBugListener } from '../v040/QuickBug';
 import { CliLoginApproval } from '../v050/CliLoginApproval';
 import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
-import { chatTab, ChatShellEffects, ChatTabBadge } from '../nav/chat';
+import { chatTab, ChatShellEffects, ChatStatusItem, ChatTabBadge } from '../nav/chat';
+import { WhatsNewHost } from '../whatsnew/WhatsNewHost';
 import logo from '../assets/logo.svg';
+import { Sparkles } from 'lucide-react';
 
 const areas: { to: string; label: string; Icon: typeof House; short: string; disabled?: boolean }[] = [
   { to: '/', label: '홈', Icon: House, short: '홈' },
@@ -56,7 +59,8 @@ export function Layout() {
   const offlineSince = useSyncExternalStore(onOfflineState, offlineState);
   // 메신저가 켜진 워크스페이스에만 7번째 탭(설계 9.1)
   const messenger = useMessengerEnabled().enabled;
-  const tabs: typeof areas = messenger ? [...areas, chatTab] : areas;
+  const tabs: typeof areas = [...areas, ...(messenger ? [chatTab] : []),
+    { to: '/studio', label: 'AI 스튜디오', short: 'AI', Icon: Sparkles }];
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
@@ -127,12 +131,8 @@ export function Layout() {
   }, [nav, toast]);
 
   const confirmSignOut = async () => {
-    const uid = profile?.id;
-    let drafts = 0;
-    try {
-      for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(`draft:${uid}:`)) drafts++;
-    } catch { /* 저장소가 없으면 건너뛴다 */ }
-    if (drafts && !await ask({ title: '로그아웃', message: `저장하지 않은 편집 임시 내용이 ${drafts}건 있습니다. 다시 로그인하면 편집 화면에서 불러올 수 있습니다.`, confirm: '로그아웃' })) return;
+    const drafts = listDrafts(profile?.id).length;
+    if (drafts && !await ask({ title: '로그아웃', message: `저장하지 않은 편집 임시 내용이 ${drafts}건 있습니다. 다시 로그인하면 기획서 탭의 "저장 안 된 초안"에서 볼 수 있습니다.`, confirm: '로그아웃' })) return;
     await signOut();
   };
 
@@ -186,6 +186,7 @@ export function Layout() {
         {/* 프로필은 오른쪽 위 한 곳에만 둔다(v0.3.4). 누르면 내 프로필·설정·관리·로그아웃 */}
         <Menu label={`${profile?.display_name ?? '사용자'} 메뉴`} trigger={<span className="shell-profile-trigger"><Avatar name={profile?.display_name ?? ''} />{pending > 0 && <span className="shell-profile-dot" aria-hidden="true" />}</span>}>
           <div className="shell-profile-head"><strong>{profile?.display_name ?? '사용자'}</strong></div>
+          <ChatStatusItem />
           <NavLink to="/me"><UserRound size={15} /> 내 프로필</NavLink>
           <NavLink to="/settings"><Settings size={15} /> 설정</NavLink>
           {isAdminRole && <>
@@ -223,6 +224,7 @@ export function Layout() {
     <NavGestureListener go={navHistory.go} />
     <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}
       refresh={() => void refresh()} palette={() => setPalette(true)} home={() => nav('/')} />
+    <WhatsNewHost version={version} />
     <ChatShellEffects unread={sync?.unread_notifications} />
   </div></ChatProvider>;
 }

@@ -1,18 +1,35 @@
-import { useState } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useBuilds } from '../lib/queries';
 import { ISSUE_PRIORITY_LABEL, ISSUE_TYPE_LABEL, useInvalidateLaneB, useMembers } from '../lib/queries/laneB';
 import { rpc } from '../lib/api';
 import { DISCIPLINE } from '../lib/format';
 import { useRun, useToast } from '../components/ui';
-import { appendImagesToNewIssue, useIssueImageDrop } from '../lib/issueAttachments';
+import { appendRefsToIssue, uploadIssueImage, useIssueImageDrop } from '../lib/issueAttachments';
+import { withRepro } from '../lib/reproForm';
+import { ShotTray } from '../shots/ShotTray';
+import { addShots, uploadShots, type Shot } from '../shots/shots';
+import { ReproFields, useReproForm } from './ReproFields';
 import { Button, Dialog } from '../components/ui/index';
+
+/** 창 위쪽 '가져온 곳' 칸(메신저 메시지 등)이 제목·설명·첨부를 채울 때 쓴다. hold면 만들기를 잠시 막는다 */
+export interface IssueDraftApi {
+  title: string;
+  description: string;
+  setTitle: Dispatch<SetStateAction<string>>;
+  setDescription: Dispatch<SetStateAction<string>>;
+  setShots: Dispatch<SetStateAction<Shot[]>>;
+  setHold: (hold: boolean) => void;
+}
 
 export function IssueCreateDialog({
   defaultBuildId,
   defaultItemId,
   defaultType = 'task',
   title: dialogTitle = '새 이슈',
+  initialTitle = '',
+  initialDescription = '',
+  source,
   onClose,
   onCreated,
 }: {
@@ -20,6 +37,9 @@ export function IssueCreateDialog({
   defaultItemId?: number | null;
   defaultType?: 'task' | 'bug' | 'request';
   title?: string;
+  initialTitle?: string;
+  initialDescription?: string;
+  source?: (api: IssueDraftApi) => ReactNode;
   onClose: () => void;
   onCreated?: (id: number, buildId: number | null) => void;
 }) {
@@ -31,8 +51,8 @@ export function IssueCreateDialog({
   const invalidate = useInvalidateLaneB();
 
   const writableBuilds = (builds.data ?? []).filter((b) => b.status === 'planned' || b.status === 'active');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(initialTitle);
+  const [description, setDescription] = useState(initialDescription);
   const [type, setType] = useState<'task' | 'bug' | 'request'>(defaultType);
   const [priority, setPriority] = useState<'p0' | 'p1' | 'p2' | 'p3'>('p2');
   const [buildId, setBuildId] = useState<string>(defaultBuildId ? String(defaultBuildId) : '');
@@ -42,9 +62,11 @@ export function IssueCreateDialog({
   const [dueDate, setDueDate] = useState<string>('');
   const [labelsRaw, setLabelsRaw] = useState<string>('');
   const [saving, setSaving] = useState(false);
-  const [shots, setShots] = useState<File[]>([]);
+  const [shots, setShots] = useState<Shot[]>([]);
+  const repro = useReproForm();
+  const [hold, setHold] = useState(false);
   const toast = useToast();
-  const drop = useIssueImageDrop({ issueId: null, onFiles: (f) => setShots((s) => [...s, ...f].slice(0, 5)), onError: (m) => toast(m, 'err') });
+  const drop = useIssueImageDrop({ issueId: null, onFiles: (f) => setShots((s) => addShots(s, f)), onError: (m) => toast(m, 'err') });
 
   const buildItems = (items.data ?? []).filter((i) => buildId && i.build_id === Number(buildId));
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
@@ -53,13 +75,14 @@ export function IssueCreateDialog({
   const viewerNeedsItem = !canEdit && !!buildId && !itemId;
 
   const submit = async () => {
-    if (!title.trim() || saving || viewerNeedsItem) return;
+    if (!title.trim() || saving || hold || viewerNeedsItem) return;
     setSaving(true);
+    const fullDescription = withRepro(description, repro.value);
     const labels = labelsRaw.split(',').map((s) => s.trim()).filter(Boolean);
     const id = await run(() => rpc<number>('create_issue', {
       p: {
         title: title.trim(),
-        description,
+        description: fullDescription,
         type,
         priority,
         build_id: buildId ? Number(buildId) : null,
@@ -72,10 +95,11 @@ export function IssueCreateDialog({
     }), '이슈를 만들었습니다.');
     if (id && shots.length) {
       // 이슈를 먼저 만든 뒤 스크린샷을 올리고 설명 끝에 붙인다. 실패해도 이슈는 남는다.
-      await run(() => appendImagesToNewIssue(id, shots, description), `첨부 ${shots.length}개를 붙였습니다.`);
+      await run(() => uploadShots(shots, (f) => uploadIssueImage(id, f)).then((refs) => appendRefsToIssue(id, refs, fullDescription)), `첨부 ${shots.length}개를 붙였습니다.`);
     }
     setSaving(false);
     if (id) {
+      repro.remember();
       invalidate(id);
       onCreated?.(id, buildId ? Number(buildId) : null);
       onClose();
@@ -89,10 +113,11 @@ export function IssueCreateDialog({
       onClose={onClose}
       footer={<>
         <Button onClick={onClose}>취소</Button>
-        <Button variant="primary" disabled={!title.trim() || saving || viewerNeedsItem} onClick={submit}>만들기</Button>
+        <Button variant="primary" disabled={!title.trim() || saving || hold || viewerNeedsItem} onClick={submit}>만들기</Button>
       </>}
     >
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        {source?.({ title, description, setTitle, setDescription, setShots, setHold })}
         <label className="field"><span>제목<em className="req">*</em></span>
           <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="무엇을 해야 하나요?" />
         </label>
@@ -146,10 +171,8 @@ export function IssueCreateDialog({
         <label className={`field v040-dropzone${drop.over ? ' v040-drop-over' : ''}`} {...drop.bind}><span>설명 (마크다운, 16KiB 이하)</span>
           <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="재현 방법, 요구사항, 참고 링크 등 · 스크린샷은 Ctrl+V 또는 끌어 놓기, HTML 파일은 끌어 놓기" />
         </label>
-        {shots.length > 0 && <div className="row gap wrap small">
-          <span className="muted">만들면 붙일 첨부:</span>
-          {shots.map((f, k) => <span key={k} className="badge">{f.name || `스크린샷 ${k + 1}`} <button type="button" className="link" aria-label="빼기" onClick={() => setShots((s) => s.filter((_, j) => j !== k))}>×</button></span>)}
-        </div>}
+        <ShotTray shots={shots} onChange={setShots} busy={saving} label="만들면 붙일 첨부" />
+        <ReproFields repro={repro} />
         <button type="submit" hidden />
       </form>
     </Dialog>

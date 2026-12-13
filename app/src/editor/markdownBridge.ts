@@ -8,6 +8,7 @@ import { TaskList, TaskItem } from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
 import Paragraph from '@tiptap/extension-paragraph';
 import { renderMarkdown } from '../lib/markdown';
+import { CalloutBlockquote, Details, DetailsSummary } from './docBlocks';
 
 // 앱의 마크다운 렌더러(marked)와 같은 규칙: GFM + 줄바꿈 한 번은 <br>
 const MARKED_OPTIONS = { gfm: true, breaks: true };
@@ -29,10 +30,14 @@ export function markdownExtensions(image: AnyExtension = Image.configure({ inlin
       // 앱 마크다운에 없는 밑줄(++text++)은 만들지 않는다
       underline: false,
       paragraph: false,
+      blockquote: false,
       // 링크를 눌러도 편집기 창이 이동하지 않게. 자동 링크는 본문을 바꾸므로 끈다
       link: { openOnClick: false, autolink: false, linkOnPaste: true },
     }),
     InlineImageParagraph,
+    CalloutBlockquote,
+    Details,
+    DetailsSummary,
     Markdown.configure({ markedOptions: MARKED_OPTIONS }),
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
@@ -65,7 +70,9 @@ export function tidyMarkdown(md: string): string {
     }
     blank = 0;
     let l = line.replace(/ {2,}$/, '');
-    if (/^\s*\|.*\|\s*$/.test(l)) l = tidyRow(l);
+    const quote = /^(?:\s*>)+\s*(?=\|)/.exec(l)?.[0] ?? ''; // 인용문·콜아웃 안의 표
+    const row = l.slice(quote.length);
+    if (/^\s*\|.*\|\s*$/.test(row)) l = quote + tidyRow(row);
     out.push(l);
   }
   while (out.length && out[out.length - 1] === '') out.pop();
@@ -102,12 +109,16 @@ function normalizeHtml(html: string): string {
     .trim();
 }
 
+const comments = (md: string) => (md.match(/<!--[\s\S]*?-->/g) ?? []).join('\n');
+
 // 블록 편집기로 열어도 보이는 결과가 같은지 (같지 않으면 마크다운 모드로 연다).
+// 주석은 화면에 안 보이지만 AI 스튜디오의 시나리오 구역(folio-story) 같은 데이터가 들어 있어, 사라지면 안전하지 않다.
 // 실패하면 안전하게 false.
 export function isBlockSafe(md: string): boolean {
   if (!md.trim()) return true;
   try {
-    return normalizeHtml(renderMarkdown(md)) === normalizeHtml(renderMarkdown(roundtripMarkdown(md)));
+    const back = roundtripMarkdown(md);
+    return comments(md) === comments(back) && normalizeHtml(renderMarkdown(md)) === normalizeHtml(renderMarkdown(back));
   } catch {
     return false;
   }

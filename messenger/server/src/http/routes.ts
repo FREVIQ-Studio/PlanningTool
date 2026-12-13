@@ -2,15 +2,19 @@
 // 모든 경로는 정책(policy)을 선언한다. 정책이 없는 경로가 있으면 서버가 시작하지 않는다(설계 11.2-2).
 // 정책은 이 경로가 어떤 판정을 거치는지 적은 것이고, 실제 판정은 authz.ts와 *For 접근 함수가 한다.
 import { readFileSync, statSync } from 'node:fs';
-import { LIMITS, PROTOCOL_VERSION, ROUTES, type RouteName } from '@folio/messenger-protocol';
+import { LIMITS, PROTOCOL_VERSION, ROUTES, SERVER_FEATURES, type RouteName } from '@folio/messenger-protocol';
 import type { Actor, AppContext } from '../context';
 import { fileFor } from '../authz';
 import { revokeSession, epoch } from '../auth/sessions';
 import * as ch from '../services/channels';
 import * as msg from '../services/messages';
+import * as pins from '../services/pins';
 import { search } from '../services/search';
+import { refMessages } from '../services/refs';
 import { joinVoice } from '../services/voice';
+import { actorSeesVoiceChat, channelForClient } from '../services/voiceChat';
 import { answerCall, declineCall, endCall, startCall } from '../services/calls';
+import { listStatuses, setStatus, statusOf, type StatusInput } from '../services/status';
 import { diskFree, filesBytes, usageLevel } from '../services/files';
 import { fileView, prefsOf, userView, type UserRow } from '../services/views';
 import { E } from '../util/errors';
@@ -63,7 +67,7 @@ const P = <T>(c: Call, k: string) => c.params[k] as T;
 const B = <T>(c: Call) => c.body as T;
 const Q = <T>(c: Call) => c.query as T;
 
-const channelRes = (c: Call, id: number) => ({ channel: ch.channelViewById(c.ctx, c.actor, id) });
+const channelRes = (c: Call, id: number) => ({ channel: channelForClient(c.actor, ch.channelViewById(c.ctx, c.actor, id)) });
 
 export function lastBackupAt(ctx: AppContext): string | null {
   try {
@@ -100,6 +104,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
       epoch: epoch(c.ctx),
       aud: c.ctx.config.aud,
       limits: { message_body_max: LIMITS.messageBodyMax, file_bytes_max: LIMITS.fileBytesMax, image_side_max: LIMITS.imageSideMax },
+      features: Object.values(SERVER_FEATURES),
     }),
   },
   // 인증 경로는 http/server.ts가 직접 처리한다(세션 없이 들어오거나 기한 밖에서도 통과)
@@ -147,18 +152,20 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
           sync_event_id: syncEventId,
           me,
           users,
-          channels: ch.listChannels(c.ctx, c.actor, { scope: 'joined', include_dm: true, include_archived: true }),
+          channels: ch.listChannels(c.ctx, c.actor, { scope: 'joined', include_dm: true, include_archived: true }).map((x) => channelForClient(c.actor, x)),
           prefs: prefsOf(db, c.actor.id),
           server_time: iso(c.ctx.clock.now()),
           online_user_ids: c.ctx.sink.onlineUserIds(),
           invites: ch.listInvites(c.ctx, c.actor),
           channel_order: ch.channelOrder(c.ctx, c.actor.id),
+          saved_message_ids: pins.savedIds(c.ctx, c.actor.id),
+          user_statuses: listStatuses(c.ctx),
         };
       }),
   },
   userList: { policy: 'self', kind: 'read', run: (c) => ({ users: c.ctx.db.all<UserRow>('select * from users order by display_name, id').map(userView) }) },
 
-  channelList: { policy: 'channel.visible', kind: 'read', run: (c) => ({ channels: ch.listChannels(c.ctx, c.actor, Q(c)) }) },
+  channelList: { policy: 'channel.visible', kind: 'read', run: (c) => ({ channels: ch.listChannels(c.ctx, c.actor, Q(c)).map((x) => channelForClient(c.actor, x)) }) },
   channelCreate: {
     policy: 'channel.create',
     kind: 'write',
@@ -272,7 +279,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
   },
   voiceJoin: { policy: 'channel.member', kind: 'read', run: (c) => joinVoice(c.ctx, c.actor, P(c, 'channel_id')) },
   // DM 통화(0.7.1): 신호만, 상태는 메모리. 판정은 services/calls.ts(DM 구성원, 사람만)
-  callStart: { policy: 'channel.member', kind: 'read', run: (c) => startCall(c.ctx, c.actor, P(c, 'channel_id')) },
+  callStart: { policy: 'channel.member', kind: 'read', run: (c) => startCall(c.ctx, c.actor, P(c, 'channel_id'), B<{ force: boolean }>(c).force) },
   callAnswer: { policy: 'channel.member', kind: 'read', run: (c) => answerCall(c.ctx, c.actor, P(c, 'channel_id')) },
   callDecline: { policy: 'channel.member', kind: 'read', run: (c) => declineCall(c.ctx, c.actor, P(c, 'channel_id')) },
   callEnd: { policy: 'channel.member', kind: 'read', run: (c) => endCall(c.ctx, c.actor, P(c, 'channel_id')) },
@@ -328,6 +335,51 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
   },
   replies: { policy: 'message.member', kind: 'read', run: (c) => msg.replies(c.ctx, c.actor, P(c, 'message_id'), Q(c)) },
+  pinList: { policy: 'channel.member', kind: 'read', run: (c) => pins.listPins(c.ctx, c.actor, P(c, 'channel_id')) },
+  // 푸는 권한은 authz 'message.unpin'이 본다(고정한 사람·글쓴이·소유자·관리자)
+  pinAdd: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const r = pins.addPin(c.ctx, c.actor, P(c, 'message_id'));
+      return { result: r, ref: `${r.message_id}:${r.channel_id}` };
+    },
+    replay: (c, ref) => {
+      const [id, chId] = ref.split(':').map(Number);
+      return pins.pinState(c.ctx, id!, chId!);
+    },
+  },
+  pinRemove: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const r = pins.removePin(c.ctx, c.actor, P(c, 'message_id'));
+      return { result: r, ref: `${r.message_id}:${r.channel_id}` };
+    },
+    replay: (c, ref) => {
+      const [id, chId] = ref.split(':').map(Number);
+      return pins.pinState(c.ctx, id!, chId!);
+    },
+  },
+  savedList: { policy: 'self', kind: 'read', run: (c) => pins.listSaved(c.ctx, c.actor, Q(c)) },
+  savedAdd: {
+    policy: 'message.member',
+    kind: 'write',
+    write: (c) => {
+      const id = P<number>(c, 'message_id');
+      return { result: pins.addSaved(c.ctx, c.actor, id), ref: String(id) };
+    },
+    replay: (c, ref) => pins.savedState(c.ctx, c.actor, Number(ref)),
+  },
+  savedRemove: {
+    policy: 'self',
+    kind: 'write',
+    write: (c) => {
+      const id = P<number>(c, 'message_id');
+      return { result: pins.removeSaved(c.ctx, c.actor, id), ref: String(id) };
+    },
+    replay: (c, ref) => pins.savedState(c.ctx, c.actor, Number(ref)),
+  },
   reactionAdd: {
     policy: 'message.member',
     kind: 'write',
@@ -357,7 +409,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
     },
   },
 
-  unread: { policy: 'self', kind: 'read', run: (c) => ({ channels: ch.unreadList(c.ctx, c.actor, Q(c)) }) },
+  unread: { policy: 'self', kind: 'read', run: (c) => ({ channels: ch.unreadList(c.ctx, c.actor, { ...Q<{ channel_ids?: number[]; include_dm: boolean }>(c), hide_voice: !actorSeesVoiceChat(c.actor) }) }) },
   inbox: { policy: 'self', kind: 'read', run: (c) => msg.inbox(c.ctx, c.actor, Q(c)) },
   threadList: { policy: 'self', kind: 'read', run: (c) => msg.threadList(c.ctx, c.actor, Q(c)) },
   threadRead: {
@@ -395,6 +447,7 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
   },
 
   search: { policy: 'self', kind: 'read', run: (c) => search(c.ctx, c.actor, Q(c)) },
+  refMessages: { policy: 'self', kind: 'read', run: (c) => refMessages(c.ctx, c.actor, Q(c)) },
 
   fileUpload: { policy: 'file.upload', kind: 'special' },
   fileMeta: { policy: 'file.reader', kind: 'read', run: (c) => ({ file: fileView(fileFor(c.ctx.db, c.actor, P(c, 'file_id'))) }) },
@@ -415,6 +468,14 @@ export const HANDLERS: { [K in RouteName]: Handler } = {
       return { result: { prefs: next }, ref: c.actor.id };
     },
     replay: (c) => ({ prefs: prefsOf(c.ctx.db, c.actor.id) }),
+  },
+
+  statusList: { policy: 'self', kind: 'read', run: (c) => ({ statuses: listStatuses(c.ctx), online_user_ids: c.ctx.sink.onlineUserIds() }) },
+  statusSet: {
+    policy: 'self',
+    kind: 'write',
+    write: (c) => ({ result: { status: setStatus(c.ctx, c.actor, B<StatusInput>(c)) }, ref: c.actor.id }),
+    replay: (c) => ({ status: statusOf(c.ctx, c.actor.id) }),
   },
 
   adminStats: {

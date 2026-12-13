@@ -1,6 +1,6 @@
 {
   "name": "planning-tool",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "팀 공용 기획툴 — 빌드 버전별 기획서 배정·확정 버전 고정·이관 관리 (Tauri 2 + React + Supabase)",
   "type": "module",
@@ -24,6 +24,7 @@
     "backup:migrate": "node scripts/backup-migrate.mjs",
     "measure:usage": "node scripts/measure-usage.mjs",
     "release:latest-json": "node scripts/release-latest-json.mjs",
+    "release:notes": "node scripts/release-notes.mjs",
     "release:build": "node scripts/build-release.mjs",
     "cli:build": "vite build -c cli/vite.config.ts",
     "cli:link": "node scripts/cli-link.mjs",
@@ -46,6 +47,7 @@
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-blockquote": "^3.35.2",
     "@tiptap/extension-image": "^3.35.2",
     "@tiptap/extension-list": "^3.35.2",
     "@tiptap/extension-paragraph": "^3.35.2",

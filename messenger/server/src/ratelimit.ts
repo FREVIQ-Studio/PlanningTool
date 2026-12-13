@@ -93,6 +93,7 @@ export class Limiter {
   readonly ticket: FixedWindow;
   readonly messageHuman: TokenBucket;
   readonly search: FixedWindow;
+  readonly refs: FixedWindow;
   readonly uploadsInFlight = new Map<string, number>();
   readonly typing: FixedWindow;
 
@@ -102,6 +103,8 @@ export class Limiter {
     this.ticket = new FixedWindow(60, 3600_000, clock);
     this.messageHuman = new TokenBucket(5, 20, clock);
     this.search = new FixedWindow(30, 60_000, clock);
+    // 문서·이슈를 열 때마다 부르므로 검색과 따로 세고 넉넉하게 둔다
+    this.refs = new FixedWindow(120, 60_000, clock);
     this.typing = new FixedWindow(1, 3000, clock);
   }
 
@@ -111,6 +114,7 @@ export class Limiter {
     this.ticket.sweep();
     this.messageHuman.sweep();
     this.search.sweep();
+    this.refs.sweep();
     this.typing.sweep();
   }
 }

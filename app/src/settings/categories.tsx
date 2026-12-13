@@ -7,6 +7,7 @@ import { useMessengerEnabled } from '../chat/ChatProvider';
 import { ChatNotificationSettings } from '../chat/ChatSettings';
 import { AccountInfoSettings, DisplayNameSettings, PasswordSettings } from '../pages/MePage';
 import { AutostartSetting, DesktopNotificationSettings } from '../v3/DesktopNotifier';
+import { DigestSettings, GateSettings } from '../notify/GateSettings';
 import { OfflinePrefetchCard } from '../v040/OfflinePrefetchCard';
 import { CliSettings } from '../v050/CliSettings';
 import type { SettingsCategory } from './registry';
@@ -56,7 +57,9 @@ export const CORE_CATEGORIES: SettingsCategory[] = [
   },
   {
     id: 'notifications', label: '알림', group: 'app', order: 20, Icon: Bell, keywords: ['알림', 'notification'],
-    sections: [{ id: 'desktop', title: '데스크톱 알림', keywords: ['알림 창', '알림 종류', '알림 소리', '소리', '알림 창 모양', '테스트 알림', 'Windows'], Component: DesktopNotificationSettings }],
+    sections: [{ id: 'desktop', title: '데스크톱 알림', keywords: ['알림 창', '알림 종류', '알림 소리', '소리', '알림 창 모양', '알림 창 색', '화이트', '다크', '테스트 알림', 'Windows'], Component: DesktopNotificationSettings, order: 10 },
+      { id: 'gate', title: '알림 멈추기', keywords: ['화면 공유', '공유 중', '알림 끄기', '방해', '조용한 시간', '시간대', '요일', '멘션', '전화'], Component: GateSettings, order: 20 },
+      { id: 'digest', title: '하루 요약', keywords: ['마감', '오늘 마감', '지남', '검토 대기', '아침'], Component: DigestSettings, order: 30 }],
   },
   {
     id: 'voice', label: '음성·비디오', group: 'app', order: 30, Icon: Mic, keywords: ['음성', '비디오', '마이크', '스피커', '통화', 'voice'],
@@ -77,7 +80,7 @@ export const CORE_CATEGORIES: SettingsCategory[] = [
   {
     id: 'advanced', label: '고급·정보', group: 'app', order: 90, Icon: Info, keywords: ['고급', '정보', '버전', 'about'],
     sections: [
-      { id: 'update', title: '앱 버전', keywords: ['버전', '업데이트', 'update'], Component: UpdateSettings, order: 10 },
+      { id: 'update', title: '앱 버전', keywords: ['버전', '업데이트', 'update', '패치 내역', '새로운 기능'], Component: UpdateSettings, order: 10 },
       { id: 'startup', title: '시작', keywords: ['자동 실행', 'Windows 시작', '트레이', '시작 프로그램'], Component: StartupSettings, order: 20 },
       { id: 'offline', title: '오프라인 미리 받기', keywords: ['오프라인', '캐시', '미리 받기'], Component: OfflinePrefetchCard, order: 30 },
       { id: 'cli', title: 'AI CLI', keywords: ['CLI', 'AI', '명령줄', '터미널'], Component: CliSettings, order: 40 },

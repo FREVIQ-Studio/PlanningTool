@@ -1,5 +1,5 @@
 // 서버 한 개의 공유 상태. 처리기·허브·작업이 이것을 받는다.
-import type { CallEndReason, CallInfo, Role } from '@folio/messenger-protocol';
+import type { CallEndReason, CallInfo, Role, PresenceStatus } from '@folio/messenger-protocol';
 import type { ResolvedConfig } from './config';
 import type { Db } from './db/db';
 import type { Logger } from './util/logger';
@@ -25,6 +25,10 @@ export interface EventSink {
   voiceState?(channelId: number, userIds: string[]): void;
   /** DM 통화 상태가 바뀌었다(0.7.1, 일시 이벤트, 그 DM 구성원에게). call이 null이면 끝났다 */
   callState?(channelId: number, call: CallInfo | null, reason: CallEndReason | null): void;
+  /** 접속해 있지만 입력이 없는 사용자(자동 자리 비움) */
+  idleUserIds?(): string[];
+  /** 상태가 바뀌었다(일시 이벤트, 모두에게) */
+  userStatus?(statuses: PresenceStatus[]): void;
 }
 
 export interface AppContext {
@@ -65,4 +69,6 @@ export interface Actor {
   session: SessionRow;
   /** 사람 admin이고 마지막 재확인 30분 안(설계 5.4) */
   adminWindow: boolean;
+  /** 이 요청을 보낸 앱이 안다고 알린 기능(CLIENT_FEATURES). 알리지 않았으면 빈 집합 */
+  clientFeatures: ReadonlySet<string>;
 }

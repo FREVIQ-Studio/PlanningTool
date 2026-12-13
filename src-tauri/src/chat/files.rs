@@ -12,6 +12,8 @@ use super::http::{encode_component, http_error, net_error, Body, ChatError, Prep
 use super::routes::{self, Method};
 
 pub const FILE_BYTES_MAX: usize = 25 * 1024 * 1024;
+/// 첨부 캐시 상한. 영상이 쌓여 PC 저장 공간을 채우지 않게 오래된 것부터 지운다
+pub const CACHE_BYTES_MAX: u64 = 1024 * 1024 * 1024;
 const NAME_MAX: usize = 255;
 
 /// 확장자로 고른 형식. 서버가 내용으로 다시 판별한다
@@ -157,6 +159,32 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     })
 }
 
+/// 캐시 폴더가 상한을 넘으면 먼저 받은 것부터 지운다. 방금 받은 keep은 남긴다
+pub fn prune_cache(dir: &Path, max: u64, keep: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut all: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            m.is_file().then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = all.iter().map(|x| x.1).sum();
+    all.sort();
+    for (_, len, path) in all {
+        if total <= max {
+            break;
+        }
+        // 다른 받기가 쓰고 있는 임시 파일(.part)은 건드리지 않는다
+        if path == keep || path.extension().is_some_and(|e| e == "part") {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= len;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +207,25 @@ mod tests {
         let a = unique_path(&dir, "a.txt");
         write_atomic(&a, b"1").unwrap();
         assert_eq!(unique_path(&dir, "a.txt").file_name().unwrap(), "a (1).txt");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cache_is_pruned_oldest_first() {
+        let dir = std::env::temp_dir().join(format!("folio-chat-cache-{}", hash::new_request_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |s: u64| std::time::UNIX_EPOCH + Duration::from_secs(1_000_000 + s);
+        for (name, t) in [("old", 1), ("mid", 2), ("new", 3)] {
+            let p = dir.join(name);
+            std::fs::write(&p, [0u8; 10]).unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(at(t)).unwrap();
+        }
+        prune_cache(&dir, 30, &dir.join("new"));
+        assert!(dir.join("old").exists());
+        prune_cache(&dir, 20, &dir.join("new"));
+        assert!(!dir.join("old").exists() && dir.join("mid").exists());
+        prune_cache(&dir, 0, &dir.join("new"));
+        assert!(!dir.join("mid").exists() && dir.join("new").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

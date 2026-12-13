@@ -147,6 +147,11 @@ describe('CLI e2e (PGlite)', () => {
     expect(r.code, r.stdout).toBe(0);
     expect(r.out.data.some((a: any) => a.mime === 'text/html' && /\.html$/.test(a.original_name)), r.stdout).toBe(true);
 
+    r = await pt('ai', ['issue', 'create', '--title', '재현 양식', '--type', 'bug', '--description', '가끔 그럼', '--repro-map', 'L_Arena_01', '--repro-run', 'package', '--repro-net', 'client', '--repro-steps', '방을 만든다\n문을 연다']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('ai', ['issue', 'get', '--target', String(r.out.data.id)]);
+    expect(r.out.data.description).toBe('가끔 그럼\n\n### 재현 정보\n\n- 맵: L_Arena_01\n- 실행 방식: 패키지\n- 네트워크: 클라이언트\n\n**재현 순서**\n\n1. 방을 만든다\n2. 문을 연다');
+
     r = await pt('ai', ['attach', 'upload', '--doc', docId, '--files', html]);
     expect(r.code, r.stdout).toBe(0);
     const exe = file('bad.exe', 'MZ');
@@ -235,6 +240,57 @@ describe('CLI e2e (PGlite)', () => {
     expect(r.out.data.method).toBe('app');
     expect(r.out.data.user_id).toBe(U.ed.id);
   }, 90_000);
+
+  it('플레이테스트: 시작 → 결과·스크린샷 피드백 → 이슈 → 다음 회차는 실패·미확인만', async () => {
+    let r = await pt('adm', ['build', 'create', '--name', '7.1.0', '--title', '플레이테스트']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('ed', ['playtest', 'start', '7.1.0']);
+    expect(r.code).toBe(2);
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--title', '문 열기', '--title', '4인 접속, 30분', '--title', '저장', '--exe-version', '7.1.0-5']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data).toMatchObject({ round: 1, items_total: 3, items_unchecked: 3, exe_version: '7.1.0-5' });
+    r = await pt('vw', ['playtest', 'get', '7.1.0/1']);
+    const [door, join4, save] = r.out.data.items as Array<{ id: number; title: string }>;
+    expect(join4.title).toBe('4인 접속, 30분');
+    r = await pt('vw', ['playtest', 'result', '7.1.0/1', '--pass', String(save.id), '--fail', String(door.id), '--note', '호스트만 열림']);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data.playtest).toMatchObject({ items_pass: 1, items_fail: 1, items_unchecked: 1 });
+    const png = file('shot.png', 'png');
+    r = await pt('vw', ['playtest', 'feedback', 'add', '7.1.0/1', '--text', '왼쪽 문이 닫혀 보임', '--item', String(door.id), '--attach', png]);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('vw', ['playtest', 'feedback', 'add', '7.1.0/1', '--attach', file('x.html', '<p>')]);
+    expect(r.code).toBe(2);
+    r = await pt('ed', ['playtest', 'promote', '--item', String(door.id)]);
+    expect(r.out.data.created).toBe(true);
+    const issue = r.out.data.issue_id;
+    r = await pt('ed', ['playtest', 'promote', '--item', String(door.id)]);
+    expect(r.out.data).toEqual({ issue_id: issue, created: false });
+    r = await pt('ed', ['issue', 'get', String(issue)]);
+    expect(JSON.stringify(r.out.data)).toContain('왼쪽 문이 닫혀 보임');
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--retry']);
+    expect(r.out.error.code).toBe('CONFLICT');
+    r = await pt('ed', ['playtest', 'start', '7.1.0', '--retry', '--close-open']);
+    expect(r.out.data).toMatchObject({ round: 2, items_total: 2, items_unchecked: 2, from_round: 1 });
+    r = await pt('vw', ['playtest', 'result', '7.1.0/1', '--pass', String(door.id)]);
+    expect(r.code, '종료된 회차는 바꾸지 못한다').not.toBe(0);
+    r = await pt('vw', ['playtest', 'list', '7.1.0']);
+    expect(r.out.data.map((x: { round: number; status: string }) => [x.round, x.status])).toEqual([[2, 'open'], [1, 'closed']]);
+    r = await pt('vw', ['attach', 'list', '--playtest', String(r.out.data[1].id)]);
+    expect(r.out.data).toHaveLength(1);
+  }, 120_000);
+  it('구절 댓글: 본문에서 찾아 달고, 앞선 리비전 댓글은 --prior로 본다', async () => {
+    let r = await pt('ed', ['doc', 'create', '--title', '구절', '--discipline', 'dev', '--body-file', file('quote.md', '# 구절\n\n보스 **체력**은 3000이다.\n\n- 공격 10\n- 공격 10\n')]);
+    expect(r.out?.ok, r.stdout + r.stderr).toBe(true);
+    const id = String(r.out.data.id ?? r.out.data.document_id);
+    r = await pt('vw', ['comment', 'add', '--doc', id, '--quote', '체력은 3000', '--body', '근거?']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('vw', ['comment', 'list', '--doc', id]);
+    expect(r.out.data[0].anchor).toMatchObject({ type: 'text', quote: '체력은 3000', suffix: '이다.공격10공격10' });
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '공격 10', '--body', 'x'])).out.error.code).toBe('AMBIGUOUS');
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '공격 10', '--occurrence', '2', '--body', 'x'])).code).toBe(0);
+    expect((await pt('vw', ['comment', 'add', '--doc', id, '--quote', '없는 글', '--body', 'x'])).code).toBe(5);
+    expect((await pt('vw', ['comment', 'list', '--doc', id, '--prior'])).out.data).toEqual([]);
+  }, 60_000);
 
   it('MCP: 위험 등급별 도구 분리, 확인 없는 D는 거절', async () => {
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');

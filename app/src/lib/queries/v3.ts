@@ -50,20 +50,17 @@ export interface MyWorkRow {
   kind: MyWorkKind; id: number; title: string; due: string | null; path: string; sub: string; at: string;
   discipline?: string | null; status?: string; priority?: string;
 }
+export async function fetchMyWork(uid: string): Promise<MyWorkRow[]> {
+  try {
+    return await rpc<MyWorkRow[]>('get_my_work');
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== 'PGRST202' && code !== '42883') throw error;
+    const docs = await select<DocumentRow[]>((s) => s.from('v_documents').select('*').eq('assignee_id', uid).is('deleted_at', null));
+    return docs.map((d): MyWorkRow => ({ kind: 'doc', id: d.id, title: d.title, due: d.due_date ?? null, path: `/docs/${d.id}`,
+      sub: `DOC-${d.id}`, at: d.updated_at }));
+  }
+}
 export function useMyWork(uid: string | null | undefined) {
-  return useQuery({
-    queryKey: ['my-work', uid],
-    enabled: !!uid,
-    queryFn: async () => {
-      try {
-        return await rpc<MyWorkRow[]>('get_my_work');
-      } catch (error) {
-        const code = (error as { code?: string }).code;
-        if (code !== 'PGRST202' && code !== '42883') throw error;
-        const docs = await select<DocumentRow[]>((s) => s.from('v_documents').select('*').eq('assignee_id', uid!).is('deleted_at', null));
-        return docs.map((d): MyWorkRow => ({ kind: 'doc', id: d.id, title: d.title, due: d.due_date ?? null, path: `/docs/${d.id}`,
-          sub: `DOC-${d.id}`, at: d.updated_at }));
-      }
-    },
-  });
+  return useQuery({ queryKey: ['my-work', uid], enabled: !!uid, queryFn: () => fetchMyWork(uid!) });
 }

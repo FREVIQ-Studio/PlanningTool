@@ -1,5 +1,6 @@
 // 서명한 릴리스 빌드: 업데이트 서명 키로 설치 파일·.sig·latest.json을 만든다.
-//   npm run release:build -- [--check] [--notes "변경 요약"]
+//   npm run release:build -- [--check]
+// 변경 내용은 app/src/whatsnew/releaseNotes.json에서 가져온다. 이 버전이 비어 있으면 멈춘다.
 //
 // 서명 개인 키: TAURI_SIGNING_PRIVATE_KEY_PATH 또는 %USERPROFILE%\.tauri\planningtool.key
 // 키 비밀번호: Windows 자격 증명 관리자(planningtool-updater / signing) 또는 TAURI_SIGNING_PRIVATE_KEY_PASSWORD
@@ -9,14 +10,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { releaseNotesFor } from './lib/release-notes.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const checkOnly = args.includes('--check');
-const notesIdx = args.indexOf('--notes');
-const notes = notesIdx >= 0 ? args[notesIdx + 1] ?? '' : '';
+if (args.includes('--notes')) console.warn('--notes는 더 쓰지 않습니다. app/src/whatsnew/releaseNotes.json의 내용을 씁니다.');
 
 function fail(message) { console.error(message); process.exit(1); }
+
+const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+try { releaseNotesFor(root, version); } catch (e) { fail(e.message); }
+console.log(`패치 내역 확인: ${version}`);
 
 const keyPath = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || join(homedir(), '.tauri', 'planningtool.key');
 if (!existsSync(keyPath)) fail(`서명 개인 키 파일이 없습니다: ${keyPath}\nREADME "업데이트 서명 키와 릴리스" 1단계로 만드세요.`);
@@ -39,7 +44,6 @@ const pubPath = `${keyPath}.pub`;
 if (existsSync(pubPath) && readFileSync(pubPath, 'utf8').trim() !== pubkey) {
   fail(`tauri.conf.json의 공개 키가 ${pubPath}와 다릅니다. 다른 키로 서명하면 설치된 앱이 업데이트를 거부합니다.`);
 }
-const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 if (conf.version !== version) fail(`버전이 다릅니다: package.json ${version}, tauri.conf.json ${conf.version}`);
 console.log(`서명 키 확인: 키 파일 있음, 비밀번호 있음, 공개 키 일치. 버전 ${version}`);
 if (checkOnly) process.exit(0);
@@ -47,9 +51,9 @@ if (checkOnly) process.exit(0);
 const env = { ...process.env, TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password };
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const run = (cmd, cmdArgs, withSecrets) => {
-  // npm.cmd만 셸로 실행한다. node 경로(C:\Program Files\…)와 --notes 문장을 셸에 넘기면 공백에서 잘린다.
+  // npm.cmd만 셸로 실행한다. node 경로(C:\Program Files\…)를 셸에 넘기면 공백에서 잘린다.
   const r = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit', env: withSecrets ? env : process.env, shell: process.platform === 'win32' && cmd === npm });
   if (r.status !== 0) fail(`${[cmd, ...cmdArgs].join(' ')} 실패 (코드 ${r.status})`);
 };
 run(npm, ['run', 'build'], true);
-run(process.execPath, [join(root, 'scripts', 'release-latest-json.mjs'), ...(notes ? ['--notes', notes] : [])], false);
+run(process.execPath, [join(root, 'scripts', 'release-latest-json.mjs')], false);

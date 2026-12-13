@@ -1,6 +1,7 @@
 import { renderMarkdown } from '../markdown';
 import { ITEM_STATUS } from '../format';
 import type { Build, BuildItem, Revision } from '../types';
+import { readable } from '../../scenario/model';
 
 export const EXPORT_LIMIT = 50 * 1024 * 1024;
 const ATTACHMENT = /att:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/gi;
@@ -71,7 +72,9 @@ export async function composeBuildExport(snapshot: ExportSnapshot, format: 'md' 
       parts.push(`[${label}](${canvasLink(item)})`);
       continue;
     }
-    const revision = await readers.revision(item.pinned_revision_id);
+    const pinned = await readers.revision(item.pinned_revision_id);
+    // 시나리오 원고는 구조 정보(주석)를 빼고 글만 내보낸다
+    const revision = pinned && { ...pinned, content: readable(pinned.content) };
     if (!revision || revision.version_no !== item.pinned_version_no || revision.document_id !== item.document_id) {
       missingRevisions++;
       element(section, 'p', '고정 기획서를 불러올 수 없습니다.');

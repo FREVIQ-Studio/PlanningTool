@@ -1,0 +1,181 @@
+.ais {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  height: calc(100dvh - 112px);
+  min-height: 390px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+}
+.ais-window {
+  height: 100dvh;
+}
+.ais-row,
+.ais-strip,
+.ais-tabs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ais-row {
+  flex-wrap: wrap;
+}
+.ais-row strong {
+  font-size: 17px;
+}
+.ais-row > span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.ais-board,
+.ais-top {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.ais-board,
+.ais-slot,
+.ais-tabs {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.ais-pane,
+.ais-window > .ais-slot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.ais-strip {
+  padding-inline: 6px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  min-height: 35px;
+  overflow: auto;
+}
+.ais-tabs {
+  overflow: auto;
+  scrollbar-width: thin;
+  min-width: 74px;
+  white-space: nowrap;
+}
+.ais-tabs span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ais-strip button,
+.ais-row button,
+.ais-pad button,
+.ais-consent button {
+  padding: 6px 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ais-tabs button {
+  cursor: grab;
+  background: transparent;
+  border-color: transparent;
+}
+.ais-tabs button[aria-pressed='true'],
+.ais-hit {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+  font-weight: 650;
+}
+.ais-pad button.ais-primary,
+.ais-consent button.ais-primary {
+  background: var(--primary-bg);
+  color: var(--on-primary);
+}
+.ais-pad button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ais-strip select,
+.ais-pad select,
+.ais-pad textarea {
+  font: inherit;
+  padding: 6px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  max-width: 100%;
+}
+.ais-strip select {
+  width: 78px;
+  font-size: 12px;
+  padding: 4px;
+}
+.ais-pad > select,
+.ais-pad textarea {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.ais-content,
+.ais-tool {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+.ais-pad {
+  padding: 18px;
+}
+.ais-pad p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.ais-pad pre,
+.ais-consent pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.8;
+  user-select: text;
+}
+.ais-v,
+.ais-h {
+  cursor: col-resize;
+  touch-action: none;
+}
+.ais-h {
+  cursor: row-resize;
+}
+.ais-v:hover,
+.ais-h:hover {
+  background: var(--accent);
+}
+.ais-consent {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  width: min(610px, 90vw);
+  border-radius: 14px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.ais-consent::backdrop {
+  background: color-mix(in srgb, var(--navy) 48%, transparent);
+}
+.ais-consent pre {
+  padding: 12px;
+  max-height: 42vh;
+  overflow: auto;
+  background: var(--surface-2);
+}
+.ais-consent .ais-row {
+  justify-content: flex-end;
+}

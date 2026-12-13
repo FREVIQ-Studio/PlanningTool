@@ -53,7 +53,7 @@ impl Status {
 
 /// 받은 것을 내보내는 곳(앱: Tauri 이벤트, 시험: 모아 두기)
 pub trait Sink: Send + Sync + 'static {
-    /// kind: "sync"(GET /v1/sync 응답) · "event"(번호 있는 이벤트) · "ephemeral"(typing·presence·notice·voice.state·call.state)
+    /// kind: "sync"(GET /v1/sync 응답) · "event"(번호 있는 이벤트) · "ephemeral"(typing·presence·notice·voice.state·call.state·user.status)
     fn frame(&self, kind: &'static str, data: Value);
     fn status(&self, status: Status);
     /// notification 이벤트의 item. 토스트를 띄울지는 받는 쪽이 정한다
@@ -79,6 +79,9 @@ pub struct Config {
     pub idle_timeout: Duration,
     /// 4001 뒤 다시 붙어 볼 간격(화면에 auth_required를 다시 알린다)
     pub auth_retry: Duration,
+    /// 마지막 입력 뒤 지난 시간(자동 자리 비움). 이어 받은 직후와 이 간격마다 서버에 알린다
+    pub idle_ms: fn() -> Option<u64>,
+    pub idle_every: Duration,
 }
 
 impl Config {
@@ -91,6 +94,8 @@ impl Config {
             backoff_max: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(60),
             auth_retry: Duration::from_secs(60),
+            idle_ms: super::idle::idle_ms,
+            idle_every: Duration::from_secs(30),
         }
     }
 }
@@ -169,7 +174,7 @@ fn hello(cfg: &Config, cursor: &Option<(String, u64)>) -> String {
         "v": PROTOCOL_VERSION,
         "token": cfg.token,
         "resume": resume,
-        "client": {"kind": "app", "version": cfg.client_version, "agent": null},
+        "client": {"kind": "app", "version": cfg.client_version, "agent": null, "features": super::http::CLIENT_FEATURES},
     })
     .to_string()
 }
@@ -274,9 +279,15 @@ async fn session(
     // 다시 맞춘 뒤에도 resumed:false가 이어지면 멈추지 않도록 횟수를 센다
     let mut resyncs = 0;
     let mut focus: Option<u64> = None;
+    let mut live = false;
+    let mut idle_tick = tokio::time::interval(cfg.idle_every);
+    // 우리가 보내는 틱이 무응답 판정을 미루지 않도록 마지막으로 받은 때부터 잰다
+    let mut last_rx = tokio::time::Instant::now();
+    idle_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
-            msg = tokio::time::timeout(cfg.idle_timeout, ws.next()) => {
+            msg = tokio::time::timeout_at(last_rx + cfg.idle_timeout, ws.next()) => {
+                last_rx = tokio::time::Instant::now();
                 let msg = match msg {
                     Err(_) => return Outcome::Failed("60초 동안 받은 것이 없습니다".into()),
                     Ok(None) => return Outcome::Failed("연결이 끊겼습니다".into()),
@@ -302,6 +313,8 @@ async fn session(
                                 let _ = send_text(ws, json!({"t": "focus", "channel_id": c}).to_string()).await;
                             }
                             sink.status(Status::of("live"));
+                            live = true;
+                            idle_tick.reset_immediately();
                             continue;
                         }
                         resyncs += 1;
@@ -328,7 +341,7 @@ async fn session(
                             return Outcome::Failed(e);
                         }
                     }
-                    "typing" | "presence.changed" | "server.notice" | "voice.state" | "call.state" => sink.frame("ephemeral", v),
+                    "typing" | "presence.changed" | "server.notice" | "voice.state" | "call.state" | "user.status" => sink.frame("ephemeral", v),
                     _ => {
                         let Some(id) = v.get("id").and_then(|x| x.as_u64()) else { continue };
                         let Some((_, last)) = cursor.as_mut() else { continue };
@@ -342,6 +355,14 @@ async fn session(
                         }
                         sink.frame("event", v);
                         *last = id;
+                    }
+                }
+            }
+            // 옛 서버는 idle_ms를 버리고 활동 신호로만 받는다
+            _ = idle_tick.tick(), if live => {
+                if let Some(ms) = (cfg.idle_ms)() {
+                    if let Err(e) = send_text(ws, json!({"t": "activity", "idle_ms": ms}).to_string()).await {
+                        return Outcome::Failed(e);
                     }
                 }
             }
@@ -388,7 +409,7 @@ mod tests {
         let t = Arc::new(Transport::new(&ep, "0.6.0").unwrap());
         let cfg = Config::new(t.clone(), "fm_sess_abc".into(), "0.6.0".into());
         let h: Value = serde_json::from_str(&hello(&cfg, &Some(("ep1".into(), 18234)))).unwrap();
-        assert_eq!(h, json!({"t": "hello", "v": 1, "token": "fm_sess_abc", "resume": {"epoch": "ep1", "last_event_id": 18234}, "client": {"kind": "app", "version": "0.6.0", "agent": null}}));
+        assert_eq!(h, json!({"t": "hello", "v": 1, "token": "fm_sess_abc", "resume": {"epoch": "ep1", "last_event_id": 18234}, "client": {"kind": "app", "version": "0.6.0", "agent": null, "features": ["voice_chat"]}}));
         let h: Value = serde_json::from_str(&hello(&cfg, &None)).unwrap();
         assert_eq!(h["resume"], Value::Null);
         assert_eq!(t.ws_targets(), vec![(0, "127.0.0.1:8443".to_string(), "wss://127.0.0.1:8443/v1/ws".to_string())]);

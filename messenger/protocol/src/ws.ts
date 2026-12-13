@@ -13,7 +13,7 @@
 // 닫기 코드: errors.ts WS_CLOSE.
 import { z } from 'zod';
 import { ChannelId, Epoch, EventId, MessageId, ResumeCursor, Seq, Timestamp, UserId } from './ids';
-import { CallEndReason, CallInfo, Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem } from './models';
+import { CallEndReason, CallInfo, Channel, ChannelView, ClientKind, Emoji, Message, NotificationItem, PresenceStatus } from './models';
 import { PROTOCOL_VERSION } from './version';
 
 // ── 클라이언트 → 서버 ────────────────────────────
@@ -22,13 +22,19 @@ export const HelloFrame = z.object({
   v: z.number().int(),
   token: z.string().min(1).max(256),
   resume: ResumeCursor.nullable().optional(),
-  client: z.object({ kind: ClientKind, version: z.string().max(32), agent: z.string().max(64).nullable().optional() }),
+  client: z.object({ kind: ClientKind, version: z.string().max(32), agent: z.string().max(64).nullable().optional(),
+    /** 앱이 아는 기능(CLIENT_FEATURES 값). 없으면 옛 앱 */
+    features: z.array(z.string().max(64)).max(32).optional(),
+  }),
 });
 export const PongFrame = z.object({ t: z.literal('pong') });
 /** 입력 중 신호(2단계 화면). 서버는 채널 구성원에게 typing으로 전한다 */
 export const TypingFrame = z.object({ t: z.literal('typing'), channel_id: ChannelId, thread_root_id: MessageId.nullable().optional() });
-/** 활동 신호(2단계 자리 비움). 앱 연결만 */
-export const ActivityFrame = z.object({ t: z.literal('activity') });
+/**
+ * 활동 신호(자동 자리 비움). 앱 연결만. 붙은 직후와 30초마다 보낸다. 한 번도 보내지 않는 연결(옛 앱)은 늘 활동 중으로 본다.
+ * idle_ms: 이 PC의 마지막 입력 뒤 지난 시간. 없으면 지금 입력이 있다는 뜻이다
+ */
+export const ActivityFrame = z.object({ t: z.literal('activity'), idle_ms: z.number().int().nonnegative().optional() });
 /** 지금 보고 있는 채널(서버 쪽 알림 판단에 쓸 수 있다. 없어도 된다) */
 export const FocusFrame = z.object({ t: z.literal('focus'), channel_id: ChannelId.nullable() });
 
@@ -77,6 +83,17 @@ const ReactionData = z.object({
 });
 export const ReactionAddedEvent = ev('reaction.added', ReactionData);
 export const ReactionRemovedEvent = ev('reaction.removed', ReactionData);
+const PinData = z.object({
+  message_id: MessageId,
+  channel_id: ChannelId,
+  thread_root_id: MessageId.nullable(),
+  /** 고정하거나 푼 사람 */
+  user_id: UserId,
+  pin_count: z.number().int().nonnegative(),
+});
+export const PinAddedEvent = ev('pin.added', PinData.extend({ pinned_at: Timestamp }));
+/** 고정한 메시지를 지워도 온다(message.deleted보다 먼저) */
+export const PinRemovedEvent = ev('pin.removed', PinData);
 export const ChannelUpdatedEvent = ev('channel.updated', z.object({ channel: Channel }));
 export const ChannelArchivedEvent = ev('channel.archived', z.object({ channel_id: ChannelId, archived_at: Timestamp }));
 export const MemberJoinedEvent = ev('member.joined', z.object({ channel_id: ChannelId, user_id: UserId, member_count: z.number().int().nonnegative() }));
@@ -109,6 +126,9 @@ export const ChannelInvitedEvent = ev('channel.invited', z.object({ channel: Cha
 export const ChannelUninvitedEvent = ev('channel.uninvited', z.object({ channel_id: ChannelId }));
 /** 내 채널 순서가 바뀜(서버 0.3.0): 내 다른 기기에서 옮겼다 */
 export const ChannelOrderUpdatedEvent = ev('channel_order.updated', z.object({ channel_ids: z.array(ChannelId) }));
+/** 내 저장함이 바뀜(본인에게만) */
+export const SavedAddedEvent = ev('saved.added', z.object({ message_id: MessageId, saved_at: Timestamp }));
+export const SavedRemovedEvent = ev('saved.removed', z.object({ message_id: MessageId }));
 
 export const ServerEvent = z.discriminatedUnion('t', [
   MessageCreatedEvent,
@@ -127,14 +147,18 @@ export const ServerEvent = z.discriminatedUnion('t', [
   ChannelInvitedEvent,
   ChannelUninvitedEvent,
   ChannelOrderUpdatedEvent,
+  PinAddedEvent,
+  PinRemovedEvent,
+  SavedAddedEvent,
+  SavedRemovedEvent,
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 export type ServerEventType = ServerEvent['t'];
 export const CHANNEL_EVENT_TYPES = [
   'message.created', 'message.updated', 'message.deleted', 'reaction.added', 'reaction.removed',
-  'channel.updated', 'channel.archived', 'member.joined', 'thread.updated',
+  'channel.updated', 'channel.archived', 'member.joined', 'thread.updated', 'pin.added', 'pin.removed',
 ] as const satisfies readonly ServerEventType[];
-export const USER_EVENT_TYPES = ['member.left', 'read.updated', 'notification', 'channel.created', 'channel.invited', 'channel.uninvited', 'channel_order.updated'] as const satisfies readonly ServerEventType[];
+export const USER_EVENT_TYPES = ['member.left', 'read.updated', 'notification', 'channel.created', 'channel.invited', 'channel.uninvited', 'channel_order.updated', 'saved.added', 'saved.removed'] as const satisfies readonly ServerEventType[];
 
 // ── 서버 → 클라이언트: 일시 (번호 없음. 놓치면 버린다) ──
 export const TypingEvent = z.object({
@@ -161,13 +185,21 @@ export const CallStateEvent = z.object({
   ch: ChannelId,
   d: z.object({ channel_id: ChannelId, call: CallInfo.nullable(), reason: CallEndReason.nullable() }),
 });
+/**
+ * 상태(자리 비움·방해 금지·한 줄 상태) 바뀜. 접속 직후에는 full: true로 전체를 보낸다(목록에 없으면 상태 없음).
+ * 옛 앱은 번호 없는 모르는 프레임을 버린다.
+ */
+export const PresenceStatusEvent = z.object({
+  t: z.literal('user.status'),
+  d: z.object({ full: z.boolean(), statuses: z.array(PresenceStatus) }),
+});
 export const ServerNoticeEvent = z.object({
   t: z.literal('server.notice'),
   d: z.object({ level: z.enum(['info', 'warn']), code: z.string().nullable(), text: z.string() }),
 });
 
 export const ServerFrame = z.union([
-  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent, CallStateEvent]),
+  z.discriminatedUnion('t', [ReadyFrame, PingFrame, TypingEvent, PresenceChangedEvent, ServerNoticeEvent, VoiceStateEvent, CallStateEvent, PresenceStatusEvent]),
   ServerEvent,
 ]);
 export type ServerFrame = z.infer<typeof ServerFrame>;

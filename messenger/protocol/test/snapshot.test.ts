@@ -31,6 +31,8 @@ function contract() {
     api_prefix: P.API_PREFIX,
     ws_path: P.WS_PATH,
     headers: P.HEADERS,
+    client_features: P.CLIENT_FEATURES,
+    server_features: P.SERVER_FEATURES,
     session_token_prefix: P.SESSION_TOKEN_PREFIX,
     error_codes: P.ERROR_CODES,
     error_reasons: P.ERROR_REASONS,

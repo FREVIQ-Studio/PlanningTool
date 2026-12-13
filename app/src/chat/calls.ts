@@ -5,6 +5,7 @@
 import type { CallEndReason, CallInfo } from './protocol';
 import type { VoiceState } from './voice';
 import { errorReason, errorText, isChatError } from './transport';
+import { DEFAULT_SHARE_QUALITY, isShareQuality, type ShareQuality } from '../voice/shareQuality';
 
 export type CallRoute = 'callStart' | 'callAnswer' | 'callDecline' | 'callEnd';
 
@@ -16,9 +17,9 @@ export interface VoiceLike {
   leave(): Promise<void>;
   toggleMute(): Promise<void>;
   toggleDeafen(): Promise<void>;
-  startScreenShare?: () => Promise<void>;
+  startScreenShare?: (quality?: ShareQuality) => Promise<void>;
   stopScreenShare?: () => Promise<void>;
-  toggleScreenShare?: () => Promise<void>;
+  toggleScreenShare?: (quality?: ShareQuality) => Promise<void>;
 }
 
 export interface CallDeps {
@@ -89,6 +90,9 @@ export class CallManager {
   setNotify(fn: CallDeps['notify']): () => void {
     this.deps.notify = fn;
     return () => { if (this.deps.notify === fn) this.deps.notify = undefined; };
+  }
+  note(text: string): void {
+    this.deps.notify?.(text);
   }
   dispose(): void {
     this.stopVoice();
@@ -219,6 +223,11 @@ export interface CallPerson {
   volume?: number;
   /** 내 PC에서 이 사람을 음소거함(0.7.2) */
   userMuted?: boolean;
+  /** 스스로 마이크·헤드셋을 끔(나 포함) */
+  micOff?: boolean;
+  deafened?: boolean;
+  /** 공유 소리(목소리와 따로). 소리와 함께 공유하는 중일 때만 있다 */
+  stream?: { volume: number; muted: boolean };
   /** 화면을 공유하는 중(0.7.2) */
   sharing?: boolean;
 }
@@ -228,6 +237,8 @@ export interface CallScreen {
   id: string;
   name: string;
   local: boolean;
+  /** 보기 중지한 화면 */
+  stopped?: boolean;
 }
 
 /** 통화 창 빠른 설정(0.7.2): voice/prefs의 일부와 장치 목록 */
@@ -256,8 +267,8 @@ export interface CallWindowView {
   people: CallPerson[];
   muted: boolean;
   deafened: boolean;
-  /** 화면 공유 버튼: (A)의 함수가 있고 서버가 허락할 때만 */
-  screen: { available: boolean; on: boolean };
+  /** 화면 공유 버튼: (A)의 함수가 있고 서버가 허락할 때만. quality는 지난번에 고른 화질 */
+  screen: { available: boolean; on: boolean; quality: ShareQuality };
   busy: boolean;
   collapsed: boolean;
   hideWhenFocused: boolean;
@@ -285,10 +296,14 @@ export interface ViewInput {
   prefs: FloatPrefs;
   /** 본 창이 앞에 있는가 */
   mainFocused: boolean;
+  /** 화면 공유를 전체화면으로 보는 중(항상 위인 플로팅 막대가 영상을 가리지 않게 숨긴다) */
+  watchingFull?: boolean;
   /** 0.7.2: 음량·장치(없으면 기본값), 사람별 음량, 연결 지연 */
   audio?: CallAudio;
   userVolume?(userId: string): { volume: number; muted: boolean };
+  streamVolume?(userId: string): { volume: number; muted: boolean };
   latencyMs?: number | null;
+  shareQuality?: ShareQuality;
 }
 
 export interface FloatPrefs {
@@ -302,7 +317,7 @@ const PHASE: Record<VoiceState['phase'], string> = {
 
 export const hiddenView = (prefs: FloatPrefs): CallWindowView => ({
   mode: 'none', kind: 'room', channelId: null, title: '', status: '', since: null, people: [], muted: false, deafened: false,
-  screen: { available: false, on: false }, busy: false, collapsed: prefs.collapsed, hideWhenFocused: prefs.hideWhenFocused, groupSize: 0, openPath: null,
+  screen: { available: false, on: false, quality: DEFAULT_SHARE_QUALITY }, busy: false, collapsed: prefs.collapsed, hideWhenFocused: prefs.hideWhenFocused, groupSize: 0, openPath: null,
   screens: [], audio: NO_AUDIO, latencyMs: null,
 });
 
@@ -330,7 +345,7 @@ export function callWindowView(i: ViewInput): CallWindowView {
   const call = i.calls.calls[ch] ?? null;
   const outgoing = i.calls.outgoing === ch && call?.state !== 'active';
   // 본 창이 앞에 있으면 숨김(설정). 수신 창은 늘 보인다
-  if (i.prefs.hideWhenFocused && i.mainFocused) return base;
+  if (i.watchingFull || (i.prefs.hideWhenFocused && i.mainFocused)) return base;
   const here = i.voiceUsers(ch);
   const ids = [...here];
   if (i.me && v.channelId === ch && v.phase === 'connected' && !ids.includes(i.me)) ids.unshift(i.me);
@@ -351,18 +366,22 @@ export function callWindowView(i: ViewInput): CallWindowView {
     since,
     people: ordered.map((u) => {
       const uv = u === i.me ? undefined : i.userVolume?.(u);
+      const off = v.channelId !== ch || v.phase !== 'connected' ? undefined : u === i.me ? v : v.peers[u];
+      const st = u !== i.me && v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u && x.hasAudio) ? i.streamVolume?.(u) : undefined;
       return {
         id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u),
         ...(uv ? { volume: uv.volume, userMuted: uv.muted } : {}),
+        ...(off?.muted || off?.deafened ? { micOff: true, deafened: off.deafened } : {}),
+        ...(st ? { stream: { volume: st.volume, muted: st.muted } } : {}),
         sharing: v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u),
       };
     }),
-    screens: v.channelId === ch ? (v.screens ?? []).map((x) => ({ id: x.id, name: name(x.identity), local: x.local })) : [],
+    screens: v.channelId === ch ? (v.screens ?? []).map((x) => ({ id: x.id, name: name(x.identity), local: x.local, ...(x.stopped ? { stopped: true } : {}) })) : [],
     audio: i.audio ?? NO_AUDIO,
     latencyMs: v.phase === 'connected' ? i.latencyMs ?? null : null,
     muted: v.muted,
     deafened: v.deafened,
-    screen: { available: i.screenFn && !!anyScreen.canScreenShare, on: !!anyScreen.screenSharing },
+    screen: { available: i.screenFn && !!anyScreen.canScreenShare, on: !!anyScreen.screenSharing, quality: i.shareQuality ?? DEFAULT_SHARE_QUALITY },
     busy: i.calls.busy,
     openPath: `/chat/c/${ch}`,
   };
@@ -396,12 +415,16 @@ export type AudioPatch = Partial<Pick<CallAudio, 'inputVolume' | 'outputVolume' 
 export type CallAction =
   | { type: 'hello' }
   | { type: 'answer' | 'decline'; channelId: number }
-  | { type: 'hangup' | 'mute' | 'deafen' | 'screen' | 'open' | 'collapse' | 'hideWhenFocused' | 'settings' }
+  /** 화면 공유 켜고 끄기. 켤 때 고른 화질을 함께 보낸다 */
+  | { type: 'screen'; quality?: ShareQuality }
+  | { type: 'hangup' | 'mute' | 'deafen' | 'open' | 'collapse' | 'hideWhenFocused' | 'settings' }
   /** 크게 볼 화면(null이면 크게 보기를 끔). 본 창이 그 화면만 자주·크게 그린다 */
   | { type: 'watch'; id: string | null }
-  | { type: 'popout'; id: string }
+  /** 팝업창으로 빼기, 전체화면으로 보기, 보기 중지한 화면 다시 보기 */
+  | { type: 'popout' | 'fullscreen' | 'resume'; id: string }
   | { type: 'audio'; patch: AudioPatch }
-  | { type: 'userVolume'; userId: string; volume?: number; muted?: boolean };
+  /** 사람별 목소리, 공유 소리 */
+  | { type: 'userVolume' | 'streamVolume'; userId: string; volume?: number; muted?: boolean };
 
 const vol = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 200;
 const dev = (s: unknown) => typeof s === 'string' && s.length <= 256;
@@ -412,16 +435,17 @@ export function isCallAction(x: unknown): x is CallAction {
   const o = x as Record<string, unknown>;
   const t = o.type;
   if (t === 'answer' || t === 'decline') return Number.isSafeInteger(o.channelId);
+  if (t === 'screen') return o.quality === undefined || isShareQuality(o.quality);
   if (t === 'watch') return o.id === null || shortId(o.id);
-  if (t === 'popout') return shortId(o.id);
-  if (t === 'userVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
+  if (t === 'popout' || t === 'fullscreen' || t === 'resume') return shortId(o.id);
+  if (t === 'userVolume' || t === 'streamVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
   if (t === 'audio') {
     const p = o.patch as Record<string, unknown> | null;
     if (!p || typeof p !== 'object') return false;
     const keys = Object.keys(p);
     return keys.length > 0 && keys.every((k) => (k === 'inputVolume' || k === 'outputVolume' ? vol(p[k]) : (k === 'inputDeviceId' || k === 'outputDeviceId') && dev(p[k])));
   }
-  return ['hello', 'hangup', 'mute', 'deafen', 'screen', 'open', 'collapse', 'hideWhenFocused', 'settings'].includes(t as string);
+  return ['hello', 'hangup', 'mute', 'deafen', 'open', 'collapse', 'hideWhenFocused', 'settings'].includes(t as string);
 }
 
 /** 지연 시간 표시(통화 창·음성 막대의 신호 아이콘 풍선) */

@@ -17,11 +17,17 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // 메신저 전송 계층(설계 4.6, 9.3). 여기에는 등록만 둔다
 mod chat;
+mod studio;
+mod studio_search;
+mod knowledge;
+mod story;
 // 알림 창과 소리 (0.6.3)
 mod popup;
 mod sound;
 // DM 통화 수신 창·항상 위 통화 막대 (0.7.1)
 mod callwin;
+// 화면 공유 팝업창: window.open을 Tauri 창으로 연다
+mod screenwin;
 
 // 검증용 별도 설치본만 빌드 시 다른 이름을 준다(설치본끼리 로그인 세션을 섞지 않음). 기본은 PlanningTool.
 // 0.5.2에 앱 이름을 Folio로 바꿨지만 로그인 세션이 이어지도록 저장 이름은 바꾸지 않는다.
@@ -398,6 +404,8 @@ pub(crate) fn show_main(app: &AppHandle) {
 /// 본 창을 트레이로 숨긴다. WebView도 숨겨 화면이 "안 보임"(document.hidden)을 알게 한다.
 /// 창만 숨기면 WebView2는 계속 보이는 것으로 여겨, 트레이에 있는 동안 열린 채널을 읽음 처리했다(0.6.2까지)
 fn hide_main(w: &tauri::WebviewWindow) {
+    // 화면 공유를 전체화면으로 보던 중이면 먼저 끝낸다. 숨긴 뒤에 끝내면 창이 다시 나타난다
+    let _ = w.set_fullscreen(false);
     let _ = w.hide();
     let _ = AsRef::<tauri::Webview>::as_ref(w).hide();
 }
@@ -428,14 +436,14 @@ fn toast_app_id(app: &AppHandle) -> String {
 
 /// 알림 하나를 Folio 알림 창으로 띄운다(0.6.3부터 Windows 토스트를 쓰지 않는다).
 /// 경로가 없으면 안내(소리 없음), 있으면 Folio 알림(보통 소리)
-pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
+pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>, mention: bool) -> Result<(), String> {
     let kind = if path.is_some() { "folio" } else { "info" };
-    popup::show(app, popup::Notice { kind: kind.into(), title: title.into(), body: body.into(), path, ..Default::default() });
+    popup::show(app, popup::Notice { kind: kind.into(), title: title.into(), body: body.into(), path, mention, ..Default::default() });
     Ok(())
 }
 
 #[tauri::command]
-fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> Result<(), String> {
+fn desktop_notify(app: AppHandle, title: String, body: String, path: String, mention: Option<bool>) -> Result<(), String> {
     // 빈 경로는 창만 앞으로 가져온다(업데이트 알림 등)
     if !path.is_empty() && !app_path_ok(&path) {
         return Err("잘못된 이동 경로".into());
@@ -444,7 +452,7 @@ fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> 
     if title.is_empty() {
         return Err("제목이 비었습니다".into());
     }
-    show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) })
+    show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) }, mention.unwrap_or(false))
 }
 
 /// 이 PC의 Windows 알림 상태(설정 화면 진단용, v0.3.4).
@@ -711,6 +719,57 @@ fn set_ptt_shortcut(app: AppHandle, state: tauri::State<'_, PttShortcut>, combo:
     Ok(())
 }
 
+/// 마이크·헤드셋 끄기 전역 단축키. 음성에 들어가 있는 동안만 본 창이 건다. 키 규칙은 푸시투톡과 같다.
+#[derive(Default)]
+struct VoiceToggleShortcuts(std::sync::Mutex<VoiceToggleKeys>);
+
+#[derive(Default)]
+struct VoiceToggleKeys {
+    mute: Option<Shortcut>,
+    deafen: Option<Shortcut>,
+}
+
+impl VoiceToggleKeys {
+    fn slot(&mut self, which: &str) -> Option<&mut Option<Shortcut>> {
+        match which {
+            "mute" => Some(&mut self.mute),
+            "deafen" => Some(&mut self.deafen),
+            _ => None,
+        }
+    }
+    fn which(&self, s: &Shortcut) -> Option<&'static str> {
+        if self.mute.as_ref() == Some(s) {
+            Some("mute")
+        } else if self.deafen.as_ref() == Some(s) {
+            Some("deafen")
+        } else {
+            None
+        }
+    }
+}
+
+#[tauri::command]
+fn set_voice_toggle_shortcut(app: AppHandle, state: tauri::State<'_, VoiceToggleShortcuts>, which: String, combo: Option<String>) -> Result<(), String> {
+    let next = match combo.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(parse_ptt(c)?),
+        None => None,
+    };
+    let mut keys = state.0.lock().map_err(|_| "단축키 상태를 읽지 못했습니다".to_string())?;
+    let cur = keys.slot(&which).ok_or("잘못된 단축키 종류")?;
+    if *cur == next {
+        return Ok(());
+    }
+    let gs = app.global_shortcut();
+    if let Some(old) = cur.take() {
+        let _ = gs.unregister(old);
+    }
+    if let Some(s) = next {
+        gs.register(s).map_err(|_| "다른 프로그램이나 다른 기능이 이미 쓰는 키입니다. 다른 키를 고르세요".to_string())?;
+        *cur = Some(s);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
     state.0
@@ -760,6 +819,44 @@ async fn cli_info(app: AppHandle, register: bool) -> Result<serde_json::Value, S
     }))
 }
 
+/// 본 창을 만든다. 크기·인자는 tauri.conf.json 그대로이고, 화면 공유 팝업창을 여는 새 창 처리만 더한다(설정으로는 달 수 없다)
+fn create_main(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let conf = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("본 창 설정이 없습니다")?;
+    let opener = app.clone();
+    let loader = app.clone();
+    tauri::WebviewWindowBuilder::from_config(app, &conf)?
+        .on_new_window(move |url, features| screenwin::on_new_window(&opener, url, features))
+        // 본 창 화면이 새로 열리면 앞 화면이 그리던 팝업창은 주인이 없다
+        .on_page_load(move |_, p| {
+            if p.event() == tauri::webview::PageLoadEvent::Started {
+                screenwin::reset(&loader);
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
+#[cfg(feature="studio-trial")]
+pub fn run() {
+    let context = tauri::generate_context!();
+    assert_eq!(context.config().identifier, "com.planningtool.studiotrial1213");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
+        .on_window_event(|w,e| if matches!(e, WindowEvent::Destroyed) {
+            studio::cancel_window(w.label());
+            if w.label()=="main" { w.app_handle().exit(0); }
+        })
+        .invoke_handler(tauri::generate_handler![
+            studio::studio_window, studio::studio_cancel,
+            studio::local::local_ai, studio::local::local_catalog,
+            studio_search::studio_search_model, studio_search::studio_search_cancel,
+            studio_search::studio_search_release, studio_search::studio_search_embed,
+            knowledge::knowledge_changed_lines
+        ])
+        .run(context).expect("체험판 시작 실패");
+}
+
+#[cfg(not(feature="studio-trial"))]
 pub fn run() {
     tauri::Builder::default()
         // 단일 인스턴스는 가장 먼저 등록한다. 두 번째 실행의 딥링크는 deep-link 플러그인으로 전달된다.
@@ -788,6 +885,15 @@ pub fn run() {
                     let _ = app.emit_to("main", "voice-ptt", event.state == ShortcutState::Pressed);
                     return;
                 }
+                // 마이크·헤드셋 끄기: 누를 때 한 번 알린다. 창을 앞으로 가져오지 않는다
+                let toggle = app.try_state::<VoiceToggleShortcuts>()
+                    .and_then(|s| s.0.lock().ok().and_then(|k| k.which(shortcut)));
+                if let Some(which) = toggle {
+                    if event.state == ShortcutState::Pressed {
+                        let _ = app.emit_to("main", "voice-toggle", which);
+                    }
+                    return;
+                }
                 if event.state == ShortcutState::Pressed {
                     show_main(app);
                     let _ = app.emit_to("main", "quick-bug", ());
@@ -800,6 +906,9 @@ pub fn run() {
         ))
         // X를 누르면 종료하지 않고 트레이로 숨긴다. 완전 종료는 트레이 메뉴의 "종료".
         .on_window_event(|w, e| {
+            if matches!(e, WindowEvent::Destroyed) {
+                studio::cancel_window(w.label());
+            }
             if let WindowEvent::CloseRequested { api, .. } = e {
                 if w.label() == "main" {
                     api.prevent_close();
@@ -808,12 +917,13 @@ pub fn run() {
                     }
                     if !TRAY_HINT_SHOWN.swap(true, Ordering::SeqCst) {
                         let _ = show_toast(w.app_handle(), "Folio가 트레이에서 실행 중입니다",
-                            "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None);
+                            "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None, false);
                     }
                 }
             }
         })
         .setup(|_app| {
+            create_main(_app.handle())?;
             build_tray(_app.handle())?;
             // 알림 창은 숨겨 만들어 둔다(트레이에서도 바로 뜨게)
             if let Err(e) = popup::create(_app.handle()) {
@@ -836,6 +946,7 @@ pub fn run() {
             _app.manage(UpdaterEnabled(enabled));
             _app.manage(QuickBugShortcut(std::sync::Mutex::new(None)));
             _app.manage(PttShortcut(std::sync::Mutex::new(None)));
+            _app.manage(VoiceToggleShortcuts::default());
             chat::init(_app.handle());
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
@@ -846,19 +957,24 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            studio::studio_window, studio::studio_check, studio::studio_generate, studio::local::local_ai, studio::local::local_catalog, studio::studio_cancel,
+            studio_search::studio_search_model, studio_search::studio_search_cancel,
+            studio_search::studio_search_release, studio_search::studio_search_embed,
+            knowledge::knowledge_changed_lines, story::story_media, story::story_cancel,
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
-            set_unread_badge, set_quick_bug_shortcut, set_ptt_shortcut,
+            set_unread_badge, set_quick_bug_shortcut, set_ptt_shortcut, set_voice_toggle_shortcut,
             preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info,
             chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_set_lan, chat::chat_get_lan, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
             chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
             chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
             chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image, chat::chat_relay,
             popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
-            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
+            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::notify_set_gate, popup::popup_style, popup::popup_preview, popup::popup_focus,
             chat::popup_reply, chat::popup_mark_read,
-            callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring
+            callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring,
+            screenwin::screen_window_show, screenwin::screen_main_fullscreen, screenwin::screen_window_fullscreen, screenwin::screen_window_on_top, screenwin::screen_window_close
         ])
         .run(tauri::generate_context!())
         .expect("Folio를 시작하지 못했습니다");
@@ -900,6 +1016,20 @@ mod tests {
         assert!(parse_ptt("F25").is_err());
         assert!(parse_ptt("Hyper+V").is_err());
         assert!(parse_ptt("").is_err());
+    }
+
+    #[test]
+    fn voice_toggle_keys_are_told_apart() {
+        let mut k = VoiceToggleKeys::default();
+        let (f9, f10) = (parse_ptt("F9").unwrap(), parse_ptt("Ctrl+F10").unwrap());
+        assert!(k.slot("volume").is_none());
+        *k.slot("mute").unwrap() = Some(f9);
+        *k.slot("deafen").unwrap() = Some(f10);
+        assert_eq!(k.which(&f9), Some("mute"));
+        assert_eq!(k.which(&f10), Some("deafen"));
+        assert_eq!(k.which(&parse_ptt("F10").unwrap()), None);
+        *k.slot("mute").unwrap() = None;
+        assert_eq!(k.which(&f9), None);
     }
 
     #[test]

@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { MessagesSquare } from 'lucide-react';
 import { useUnreadBadge } from '../lib/notificationReads';
 import { showDesktopToast } from '../v3/desktopNotify';
-import { useChatBadge, useChatData } from '../chat/ChatProvider';
+import { useChatBadge, useChatController, useChatData } from '../chat/ChatProvider';
+import { MyStatusRow } from '../chat/StatusView';
 import { useChatNotify } from '../chat/notifyPrefs';
 import { useAuth } from '../auth/AuthProvider';
 import { startupSummary } from '../chat/store';
@@ -15,6 +16,12 @@ export function ChatTabBadge() {
   const n = useChatBadge();
   if (!n) return null;
   return <span className="chat-ch-badge chat-tab-badge" aria-label={`메신저 안 읽은 멘션·DM ${n}개`}>{n > 99 ? '99+' : n}</span>;
+}
+
+/** 프로필 메뉴의 내 상태(자리 비움·방해 금지·한 줄 상태). 메신저가 꺼졌거나 서버가 모르면 없다 */
+export function ChatStatusItem() {
+  const ctl = useChatController();
+  return ctl && <MyStatusRow ctl={ctl} className="ui-button" />;
 }
 
 let summarized = false;

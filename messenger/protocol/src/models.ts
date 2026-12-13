@@ -13,6 +13,10 @@ export const LIMITS = {
   /** 내 채널 순서에 둘 수 있는 채널 수(서버 0.3.0) */
   channelOrderMax: 2000,
   reactionsPerMessageMax: 50,
+  /** 한 채널에 고정할 수 있는 메시지 */
+  pinsPerChannelMax: 50,
+  /** 한 사람의 저장함 */
+  savedPerUserMax: 1000,
   emojiMax: 64,
   fileBytesMax: 25 * 1024 * 1024,
   fileNameMax: 255,
@@ -21,6 +25,8 @@ export const LIMITS = {
   pageLimitDefault: 50,
   pageLimitMax: 200,
   searchQueryMax: 200,
+  /** 한 줄 상태 글자 수 */
+  statusTextMax: 80,
   notificationPreviewMax: 200,
   unauthBodyBytesMax: 16 * 1024,
   wsFrameBytesMax: 64 * 1024,
@@ -87,6 +93,8 @@ export const Channel = z.object({
   mode: ChannelMode.default('chat'),
   /** 음성 채널에 지금 들어와 있는 사람(정렬). 그 밖에는 빈 배열 */
   voice_user_ids: z.array(UserId).default([]),
+  /** 고정한 메시지 수. 'pins' 기능이 있는 서버만 준다 */
+  pin_count: z.number().int().nonnegative().optional(),
 });
 export type Channel = z.infer<typeof Channel>;
 
@@ -122,6 +130,23 @@ export const ChannelMember = z.object({
 });
 export type ChannelMember = z.infer<typeof ChannelMember>;
 
+// ── 상태: 자리 비움·방해 금지·한 줄 상태 ──────────────
+// 접속 여부(presence.changed)와 따로 둔다. 옛 앱은 이것을 모르고 접속 여부만 본다.
+/** auto: 접속 상태 그대로(입력이 없으면 idle), away: 자리 비움으로 고정, dnd: 방해 금지 */
+export const PresenceMode = z.enum(['auto', 'away', 'dnd']);
+export type PresenceMode = z.infer<typeof PresenceMode>;
+export const PresenceStatus = z.object({
+  user_id: UserId,
+  mode: PresenceMode,
+  /** 한 줄 상태. 없으면 빈 글 */
+  text: z.string(),
+  /** 이 시각에 mode와 text를 함께 지운다. null이면 지우지 않는다 */
+  expires_at: Timestamp.nullable(),
+  /** 접속해 있지만 PC 입력이 한동안 없다(자동 자리 비움) */
+  idle: z.boolean(),
+});
+export type PresenceStatus = z.infer<typeof PresenceStatus>;
+
 // ── DM 통화 (0.7.1) ─────────────────────────────────
 // 1:1 DM과 그룹 DM에서 거는 음성 통화. 서버 메모리에만 있다(다시 뜨면 사라진다). 음성은 음성 채널과 같은 LiveKit 방(ch-<채널 ID>)을 쓴다.
 export const CallPhase = z.enum(['ringing', 'active']);
@@ -137,6 +162,8 @@ export const CallInfo = z.object({
   declined_ids: z.array(UserId),
   started_at: Timestamp,
   answered_at: Timestamp.nullable(),
+  /** 걸 때 방해 금지 중이던 사람. 그 사람의 앱은 벨을 울리지 않는다 */
+  dnd_ids: z.array(UserId).optional(),
 });
 export type CallInfo = z.infer<typeof CallInfo>;
 /** 통화가 끝난 까닭. ended: 통화한 뒤 끝남, declined: 거절, missed: 아무도 받지 않음(시간 초과), canceled: 건 사람이 받기 전에 끊음 */
@@ -211,6 +238,8 @@ export const Message = z.object({
   reactions: z.array(ReactionSummary),
   /** 포스트형 채널의 글(최상위 메시지) 제목. 그 밖에는 null. 0.7.0에 더함 */
   title: z.string().nullable().default(null),
+  /** 채널에 고정한 시각(고정하지 않았으면 null). 'pins' 기능이 있는 서버만 준다 */
+  pinned_at: Timestamp.nullable().optional(),
 });
 export type Message = z.infer<typeof Message>;
 

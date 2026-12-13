@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useUnsavedGuard } from '../lib/unsaved';
 import { DiffView } from '../diff/MarkdownDiff';
@@ -7,12 +7,14 @@ import { useDocument, useRefresh, useRevision } from '../lib/queries';
 import { ApiError, rpc } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { ATTACH_ACCEPT, prepareUpload } from '../lib/image';
+import { setAsideDraft } from '../lib/drafts';
 import { fmtDateTime } from '../lib/format';
 import { editorGate } from '../lib/docView';
 import { emitAppEvent } from '../lib/events';
 import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
 import { ErrorBox, Loading, Modal, useReason, useToast } from '../components/ui';
 import { useDocEditLease } from '../lib/editLease';
+import { OtherDrafts } from '../docs/OtherDrafts';
 import { MarkdownView } from '../components/MarkdownView';
 import { DocEditor } from '../components/DocEditor';
 import { AiRevisionNotice } from '../components/DocExtras';
@@ -21,6 +23,8 @@ import { editorSaveKey } from '../lib/editorKeys';
 import { Button } from '../components/ui/index';
 import type { BlockEditorApi } from '../editor/BlockEditor';
 import { useBlockModule } from '../editor/lazy';
+import { useTextareaDocLink } from '../editor/docLinkSuggest';
+import { useLinkDocs } from '../docs/useLinkDocs';
 
 type EditorMode = 'block' | 'markdown';
 const MODE_KEY = 'pt:editor-mode';
@@ -30,9 +34,36 @@ function preferredMode(): EditorMode {
 
 type Conflict = { headRevNo: number; savedBy: string; savedAt: string };
 
+import { scenarioMarker, decodeBook } from '../scenario/model';
+import { BrokenManuscript, maybeFormer } from '../scenario/Broken';
+const Writer = lazy(() => import('../scenario/Writer'));
 export function DocEditPage() {
   const { id } = useParams();
-  return <DocumentEdit key={id} />;
+  const { session } = useAuth();
+  return <EditRoute key={session?.user.id + ':' + id} docId={Number(id)} />;
+}
+
+// Keep the active editor mounted across head invalidations. A newer revision must
+// be handled as a conflict, never by replacing the working copy under the cursor.
+function EditRoute({ docId }: { docId: number }) {
+  const doc = useDocument(docId);
+  const head = useRevision(doc.data?.head_rev_id);
+  const { canEdit, session } = useAuth();
+  const [first, setFirst] = useState<typeof head.data>();
+  const revision = head.data?.document_id === docId ? head.data : undefined;
+  useEffect(() => { if (!first && revision) setFirst(revision); }, [first, revision]);
+  if (!first && (doc.isLoading || head.isLoading)) return <Loading />;
+  if (!doc.data || doc.data.deleted_at || doc.data.kind === 'canvas') return <DocumentEdit />;
+  const opened = first ?? revision;
+  if (!opened) return <ErrorBox error={head.error ?? '리비전을 열 수 없습니다.'} />;
+  if (!opened.content.startsWith(scenarioMarker)) return maybeFormer(opened.content)
+    ? <><BrokenManuscript former docId={docId} head={revision ?? opened} canEdit={canEdit} /><DocumentEdit /></> : <DocumentEdit />;
+  if (!canEdit || !session) return <ErrorBox error="편집 권한이 없습니다." />;
+  const book = decodeBook(opened.content);
+  // 열 때부터 깨져 있었으면 최신 리비전을 따라간다(되돌린 뒤 바로 집필 화면이 열리게)
+  const now = revision && !book ? decodeBook(revision.content) : null;
+  if (!book && !now) return <BrokenManuscript docId={docId} head={revision ?? opened} canEdit={canEdit} />;
+  return <Suspense fallback={<Loading />}><Writer uid={session.user.id} doc={doc.data} head={revision ?? opened} initial={(book ?? now)!} /></Suspense>;
 }
 
 function DocumentEdit() {
@@ -68,6 +99,8 @@ function DocumentEdit() {
   const plainPaste = useRef(false);
   const draftKey = base !== null ? `draft:${uid}:${docId}:${base}` : null;
   const reason = useReason();
+  const linkDocs = useLinkDocs(docId);
+  const docLink = useTextareaDocLink(ta, linkDocs, setContent);
   // 편집 잠금 (v0.4.0): 다른 사람이 편집 중이면 읽기 전용. 잠금을 확인할 수 없으면(이전 서버·오류) 그대로 편집한다
   const editLease = useDocEditLease(docId, canEdit && !!doc.data && doc.data.kind !== 'canvas' && !doc.data.deleted_at);
   const writable = editLease.held || editLease.lease.status === 'error';
@@ -97,26 +130,37 @@ function DocumentEdit() {
     }
   }, [head.data, doc.data, base, uid, docId, toast, blockMod, block]);
 
+  // 전에 남은 초안을 불러오지 않고 새로 고치면, 덮지 않고 복구함에 따로 남긴다
+  const claimDraft = useCallback(() => {
+    if (!restoreOffer || !draftKey) return true;
+    if (!setAsideDraft(draftKey)) return false;
+    setRestoreOffer(null);
+    toast('전에 저장하지 않은 초안은 복구함에 따로 남겼습니다.');
+    return true;
+  }, [restoreOffer, draftKey, toast]);
+
   // 자동 임시 저장 (계정·문서·기준 리비전별)
   useEffect(() => {
     if (!draftKey || !dirty) return;
     const t = setTimeout(() => {
+      if (!claimDraft()) { setStatus('임시 저장 실패 — 저장하세요'); return; }
       try { localStorage.setItem(draftKey, JSON.stringify({ title, content, at: Date.now() })); setStatus('이 PC에 임시 저장됨'); } catch { /* 무시 */ }
     }, 800);
     return () => clearTimeout(t);
-  }, [title, content, draftKey, dirty]);
+  }, [title, content, draftKey, dirty, claimDraft]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saving && currentLocation.pathname !== nextLocation.pathname);
   useUnsavedGuard(dirty, `기획서 '${title || '제목 없음'}'`);
 
   const save = useCallback(async (baseRev: number, opts?: { afterConflict?: boolean }) => {
     setSaving(true);
+    const mine = claimDraft();
     try {
       const r = await rpc<{ rev_no: number; unchanged: boolean }>('save_document', {
         p_id: docId, p_base_rev_no: baseRev, p_title: title, p_content: content,
         p_change_note: (opts?.afterConflict ? `[충돌 후 저장] ${note}` : note).trim() || null,
       });
-      if (draftKey) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
+      if (draftKey && mine) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
       setBase(r.rev_no);
       setOrig({ title, content });
       setNote('');
@@ -138,7 +182,7 @@ function DocumentEdit() {
     } finally {
       setSaving(false);
     }
-  }, [docId, title, content, note, draftKey, toast, refresh]);
+  }, [docId, title, content, note, draftKey, claimDraft, toast, refresh]);
 
   const saveAndPublish = async () => {
     if (base === null || !doc.data) return;
@@ -239,6 +283,7 @@ function DocumentEdit() {
         try { await editLease.takeOver(why); toast('편집 권한을 인수했습니다.'); } catch (e) { toast((e as Error).message, 'err'); }
       }} />
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
+      <OtherDrafts docId={docId} offeredBase={base} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
           <button className="small-btn" onClick={() => { setTitle(restoreOffer.title); setContent(restoreOffer.content); setRestoreOffer(null); setBlockKey((k) => k + 1); }}>불러오기</button>
@@ -254,11 +299,12 @@ function DocumentEdit() {
       <DocEditor doc={doc.data} markdown={!writable ? (
         <div className="editor a-markdown-editor"><div className="preview v040-readonly" aria-label="읽기 전용 미리보기"><MarkdownView source={content} tableTools={false} /></div></div>
       ) : mode === 'block' && block ? (
-        <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi}
+        <block.BlockEditor key={blockKey} initial={content} uid={uid} apiRef={blockApi} linkDocs={linkDocs}
           onChange={setContent} onUpload={upload} onPickImage={() => filePick.current?.click()}
           onSheetPaste={(truncated) => toast(truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', truncated ? 'err' : 'ok')} />
       ) : <div className={`editor a-markdown-editor${preview ? ' split' : ''}`}>
-        <textarea ref={ta} value={content} onChange={(e) => setContent(e.target.value)} spellCheck={false}
+        <textarea ref={ta} value={content} onChange={(e) => { setContent(e.target.value); docLink.sync(); }} spellCheck={false}
+          onClick={docLink.sync} onBlur={docLink.close}
           onPaste={(e) => {
             const pasteAsText = plainPaste.current;
             plainPaste.current = false;
@@ -273,9 +319,10 @@ function DocumentEdit() {
               toast(t.truncated ? '표의 행·열 또는 500자를 넘는 셀을 잘라 넣었습니다.' : '시트 내용을 표로 넣었습니다. 글자 그대로 넣으려면 Ctrl+Shift+V.', t.truncated ? 'err' : 'ok');
             }
           }}
-          onKeyDown={(e) => { plainPaste.current = e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v'; }}
+          onKeyDown={(e) => { docLink.onKeyDown(e); plainPaste.current = e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v'; }}
           onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); upload(f); } }}
-          placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다." />
+          placeholder="마크다운으로 작성하세요. 이미지는 붙여 넣거나 끌어다 놓으면 자동으로 줄여서 첨부됩니다. [[ 를 치면 기획서를 찾아 링크합니다." />
+        {docLink.node}
         {preview && <div className="preview"><MarkdownView source={content} tableTools={false} /></div>}
       </div>} />
 

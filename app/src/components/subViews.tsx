@@ -14,6 +14,10 @@ export const SUB_VIEWS: SubViewGroup[] = [
     { to: '/builds', label: '빌드 목록', match: (p) => p === '/builds' },
     { to: '/unassigned', label: '미배정', match: (p) => p === '/unassigned' },
   ] },
+  { tab: '/docs', label: '기획서 보기', views: [
+    { to: '/docs', label: '라이브러리', match: (p) => p === '/docs' },
+    { to: '/drafts', label: '저장 안 된 초안', match: (p) => p === '/drafts' },
+  ] },
   { tab: '/issues', label: '보드 보기', views: [
     { to: '/issues', label: '전체 이슈', match: (p, s) => p === '/issues' && s.get('assignee') !== 'me' },
     { to: '/issues?assignee=me', label: '내 이슈', match: (p, s) => p === '/issues' && s.get('assignee') === 'me' },

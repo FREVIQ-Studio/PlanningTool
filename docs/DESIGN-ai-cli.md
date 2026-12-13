@@ -527,6 +527,12 @@ pt doc patch DOC-42 --input ops.json --reason …
 | `issue dep add/rm/list` | `add/remove_issue_dependency`(editor 또는 blocked 이슈 담당·보고자), `v_issue_dependencies` | W/R | 관계별 | `issue.write` |
 | `issue spec list/link/unlink/repin` | `v_issue_spec_links`, `link/unlink/repin_issue_spec` | R/W | editor | `issue.write` |
 | `issue from-revision` | `create_issues_from_revision` | W | editor | `issue.write` |
+| `playtest list/get` | `v_playtests`, `v_playtest_items`, `v_playtest_feedback` | R | 회원 | — |
+| `playtest start/update`, `playtest items add` | `create_playtest`, `update_playtest`, `add_playtest_items` | W | editor | `build.write` |
+| `playtest items remove` | `remove_playtest_item` | D | editor | `build.write` |
+| `playtest delete` | `delete_playtest` | D | 만든 사람·admin | `build.close` |
+| `playtest result`, `playtest promote` | `set_playtest_results`, `promote_playtest` | W | viewer | `issue.write` |
+| `playtest feedback add/delete` | `add_playtest_feedback`, `delete_playtest_feedback`(첨부는 `register_playtest_attachment`) | W/D | viewer / 쓴 사람·admin | `comment`(+`attachment`) |
 | `issue attach` | Storage + `register_issue_attachment` | W | viewer | `attachment` |
 | `issue delete` | `delete_issue_v2` | D | 관계별 | `issue.delete` |
 
@@ -534,8 +540,8 @@ pt doc patch DOC-42 --input ops.json --reason …
 
 | 명령 | 서버 | 등급 | 사람 | AI |
 | --- | --- | --- | --- | --- |
-| `comment list --doc [--rev N/head/published] / --item / --issue` | `comments` | R | 멤버 | 읽기 |
-| `comment add` | `add_comment` (`target_type`: revision·item·issue. `--doc`은 기본 head 리비전) | W | viewer | `comment` |
+| `comment list --doc [--rev N/head/published] [--prior] / --item / --issue` | `comments`, `--prior`는 `v_doc_comments` | R | 멤버 | 읽기 |
+| `comment add` | `add_comment` (`target_type`: revision·item·issue. `--doc`은 기본 head 리비전), `--quote`는 `add_comment_v2` | W | viewer | `comment` |
 | `comment edit/delete` | `edit_comment`, `delete_comment` | W | 작성자 | `comment` |
 | `comment resolve/reopen` | `set_comment_resolved` | W | 관계별 | `comment` |
 
@@ -596,6 +602,7 @@ pt doc patch DOC-42 --input ops.json --reason …
 | `admin signup-code set` | `set_signup_code` | A | admin | `admin.settings` |
 | `admin meta get/set` | `app_meta`, `update_app_meta_v2` | R/A | admin | `admin.settings` |
 | `admin usage/egress` | `get_usage_admin`, `get_egress_estimate_admin` | R | admin | `admin.ops` |
+| `admin restore-drill` | `get_restore_drills_admin` | R | admin | `admin.ops` |
 | `admin orphans list/clean` | `get_orphans_admin`, `claim/finish_orphans_admin` + Storage 삭제 | A | admin | `admin.ops` |
 
 - [제외] `record_backup*`, `verify_restored_attachment`(백업·복구 스크립트 전용), `app.bootstrap_admin`.

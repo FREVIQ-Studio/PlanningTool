@@ -29,6 +29,9 @@ export const ERROR_REASONS = [
   'body_too_large', // 요청 본문 크기 초과(인증 전 16KB 등)
   'name_invalid',
   'too_many_reactions', // 메시지당 이모지 50종
+  'pin_limit', // 채널당 고정 50개
+  'saved_limit', // 저장함 1,000개
+  'not_pinnable', // 시스템 메시지는 고정할 수 없다
   'channel_limit', // 채널 500개
   'file_type_blocked', // 실행 파일 확장자·이중 확장자
   'file_type_mismatch', // 앞부분 바이트가 선언한 형식과 다름
@@ -39,7 +42,7 @@ export const ERROR_REASONS = [
   'file_not_attachable', // 남의 파일·이미 붙은 파일·ready 아님(설계 6.2 조건 3)
   'channel_archived',
   'dm_target_invalid',
-  'channel_is_voice', // 음성 채널에는 메시지를 쓸 수 없다(0.7.0)
+  'channel_is_voice', // 음성 채널에는 메시지를 쓸 수 없다(0.7.0 ~ 서버 0.4.0). 그 뒤 서버는 쓰지 않는다
   'post_title_required', // 포스트형 채널의 새 글에는 제목이 필요하다
   'post_title_too_long', // 제목 100자 초과
   'title_not_allowed', // 포스트형 채널의 글이 아닌데 제목을 줬다
@@ -47,6 +50,7 @@ export const ERROR_REASONS = [
   'not_dm_channel', // 통화는 DM·그룹 DM에서만(0.7.1)
   'no_call', // DM 음성 입장은 진행 중인 통화가 있을 때만(0.7.1)
   'call_not_found', // 받을 통화가 없다(이미 끝났다)
+  'callee_dnd', // 받을 사람이 모두 방해 금지 중이다. force로 다시 걸면 벨 없이 남긴다. details.user_ids·until
   'no_one_to_call', // 통화를 걸 상대가 없다
   // 401 인증
   'session_missing',
@@ -68,6 +72,7 @@ export const ERROR_REASONS = [
   'ai_broadcast_forbidden', // AI는 @채널·@여기를 쓸 수 없다(설계 10.4)
   'capability_missing', // AI 능력(chat.*) 없음. details.capability
   'not_author',
+  'unpin_forbidden', // 고정을 푸는 것은 고정한 사람·글쓴이·채널 소유자·관리자만
   'role_required', // editor 이상 등. details.role
   'origin_forbidden', // Origin 헤더가 있는 요청(설계 7.2)
   'proxy_secret', // 프록시 비밀 없음·틀림(설계 4.5)

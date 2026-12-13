@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { isScenario } from '../scenario/model';
 import { useMarkSeen } from '../lib/seenMarks';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
@@ -7,6 +8,7 @@ import { useDocItems, useChangeLog, useDocument, useDocuments, useRefresh, useRe
 import { rpc, select } from '../lib/api';
 import { DISCIPLINE, ITEM_STATUS, fmtBytes, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
+import { ShareToChatButton } from '../chat/ShareToChat';
 import { publishTarget } from '../lib/docView';
 import { ancestors } from '../lib/docTree';
 import { BuildStatusBadge, DisciplineBadge, ErrorBox, Loading, PublishBadge, VersionBadge, useAsk, useReason, useRun, useToast } from '../components/ui';
@@ -15,11 +17,14 @@ import { AiRevisionNotice, DocExtras } from '../components/DocExtras';
 import { usePublishConfirm } from '../components/PublishConfirm';
 import { Badge, Button, PillTabs } from '../components/ui/index';
 import { ChangeList } from './HistoryPage';
+import { FavoriteButton } from '../docs/favorites';
 import { DocPlanBadges, useEditDocPlan } from '../v3/DocPlan';
 import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
 import { useRecordRecent } from '../v040/useRecent';
 import { DocCheckButton, descendantIds } from '../v053/docChecks';
+import { DocToc } from '../docs/DocToc';
+import { TextCommentLayer, TextComments } from '../docs/textComments';
 import { ChangeHighlight } from '../v054/changeHighlight';
 
 export function DocPage() {
@@ -77,6 +82,10 @@ function DocumentDetail() {
   if (doc.isLoading) return <Loading />;
   if (doc.error || !d) return <ErrorBox error={doc.error ?? '기획서를 찾을 수 없습니다.'} />;
 
+  if (!version && !search.size && canEdit && !offline && !d.deleted_at && d.kind !== 'canvas' &&
+    head.data?.document_id === docId && isScenario(head.data.content)) {
+    return <Navigate replace to={`/docs/${docId}/edit`} />;
+  }
   const effectiveTab = offline && selectedTab === 'draft' ? 'published' : selectedTab === 'published' && !d.latest_published_rev_id && !version && !offline ? 'draft' : selectedTab;
   const draft = specificDraftId ? specificDraft.data?.document_id === d.id ? specificDraft.data : undefined : head.data;
   const rev = version ? byVer.data : effectiveTab === 'draft' ? draft : published.data;
@@ -109,9 +118,9 @@ function DocumentDetail() {
     await run(() => rpc('restore_document', { p_id: d.id, p_reason: r }), '복원했습니다.');
     refresh(['document', 'revision', 'item']);
   };
+  const shareTarget = { kind: 'doc' as const, id: d.id, version: version ?? (effectiveTab === 'published' ? d.latest_version_no ?? undefined : undefined) };
   const copyCode = () => {
-    const v = version ?? (effectiveTab === 'published' ? d.latest_version_no ?? undefined : undefined);
-    navigator.clipboard.writeText(shareText(d.title, { kind: 'doc', id: d.id, version: v }));
+    navigator.clipboard.writeText(shareText(d.title, shareTarget));
     toast('공유 코드를 복사했습니다.');
   };
   const canDelete = canEdit && (isAdmin || d.created_by === profile?.id);
@@ -128,7 +137,10 @@ function DocumentDetail() {
         </div>
         <div className="actions">
           {!d.deleted_at && <DocCheckButton docId={d.id} tree={descendantIds(docs.data, d.id)} />}
+          <FavoriteButton docId={d.id} title={d.title} text />
+          {!d.deleted_at && <Link className="btn" to={`/docs/side?a=${d.id}${version ? `@v${version}` : effectiveTab === 'draft' ? '@draft' : ''}`} title="다른 기획서나 버전을 옆에 놓고 보기">나란히 보기</Link>}
           <button onClick={copyCode}>코드 복사</button>
+          {!d.deleted_at && <ShareToChatButton plain title={d.title} target={shareTarget} />}
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}
           {canEdit && hasDraft && !target && !version && !d.deleted_at && <button onClick={() => pickTab('draft')} title="확정은 초안을 본 뒤에 할 수 있습니다">초안 보고 확정…</button>}
@@ -160,15 +172,17 @@ function DocumentDetail() {
             {d.latest_published_rev_id && d.latest_published_rev_id !== rev.id &&
               <Link to={`/docs/${d.id}/diff?a=${d.latest_published_rev_id}&b=${rev.id}`}>확정본 v{d.latest_version_no}과 비교</Link>}</div>}
           {rev && !version && effectiveTab === 'published' && <p className="muted small">v{rev.version_no} · {fmtDateTime(rev.published_at)} 확정{rev.publish_note && ` · ${rev.publish_note}`}</p>}
-          {rev ? <div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
+          {rev ? <TextComments doc={d} revision={rev}><div className={d.kind === 'canvas' || offline ? '' : 'a-doc-layout'}>
             <div className={`a-doc-reading${d.title === rev.title ? ' a-reading-same-title' : ''}`}>
               <AiRevisionNotice doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
-              <ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
-                <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
-              </ChangeHighlight>
+              <TextCommentLayer doc={d} revision={rev}><ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
+                <DocToc title={rev.title} contentKey={rev.id} canvas={d.kind === 'canvas'}>
+                  <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+                </DocToc>
+              </ChangeHighlight></TextCommentLayer>
             </div>
             <DocExtras doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
-          </div> : (version ? byVer.error : effectiveTab === 'draft' ? specificDraftId ? !specificDraft.isPending : head.error : published.error) || offline
+          </div></TextComments> : (version ? byVer.error : effectiveTab === 'draft' ? specificDraftId ? !specificDraft.isPending : head.error : published.error) || offline
             ? <ErrorBox error="표시할 리비전이 없습니다." /> : <Loading />}
         </>
       )}

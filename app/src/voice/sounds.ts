@@ -1,7 +1,7 @@
 // 음성 효과음: 들어옴·나감·마이크 끔·켬. 파일 없이 짧은 음을 만든다. 고른 스피커로 낸다.
 import { getVoicePrefs } from './prefs';
 
-export type VoiceSound = 'join' | 'leave' | 'mute' | 'unmute' | 'selfJoin' | 'selfLeave';
+export type VoiceSound = 'join' | 'leave' | 'mute' | 'unmute' | 'deafen' | 'undeafen' | 'selfJoin' | 'selfLeave';
 
 /** 음 높이(Hz)와 길이(초) 차례 */
 const NOTES: Record<VoiceSound, [number, number][]> = {
@@ -11,6 +11,9 @@ const NOTES: Record<VoiceSound, [number, number][]> = {
   selfLeave: [[784, 0.07], [659, 0.07], [523, 0.12]],
   mute: [[440, 0.07]],
   unmute: [[660, 0.07]],
+  // 헤드셋은 두 음이라 화면을 보지 않아도 마이크와 구별된다
+  deafen: [[440, 0.07], [294, 0.1]],
+  undeafen: [[440, 0.07], [660, 0.1]],
 };
 
 let ctx: AudioContext | null = null;

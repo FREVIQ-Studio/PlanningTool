@@ -167,6 +167,8 @@
 - 마이크 처리(`voice/micPipeline.ts`): getUserMedia → 입력 음량 → 감도 문·푸시투톡 → 보내는 트랙. 보내는 트랙은 바뀌지 않고 장치를 바꾸면 안쪽만 다시 연다. 마이크 시험은 같은 처리를 거친 내 목소리를 고른 스피커로 들려준다.
 - 받는 소리는 LiveKit `webAudioMix`로 섞는다. 사람별 음량(0~200%)·사람별 음소거는 참여자를 오른쪽 클릭해 바꾸고 이 PC에만 저장한다. 실제 값 = 사람별 × 출력 음량, 헤드셋 끄기면 0.
 - 푸시투톡: Windows 전역 단축키(`set_ptt_shortcut`, 이벤트 `voice-ptt` 누름·뗌). 글자 키는 Ctrl/Alt와 함께만, 혼자 쓰는 키는 F1~F24·`·CapsLock 등.
+- 마이크·헤드셋 끄기 단축키(`voice/toggleKeys.ts`, `set_voice_toggle_shortcut`, 이벤트 `voice-toggle`): 기본값 없음. 음성에 들어가 있는 동안만 Windows 전역 단축키를 잡는다. 키 규칙은 푸시투톡과 같고, 세 키는 서로 겹칠 수 없다.
+- 다른 참여자의 마이크·헤드셋 꺼짐: 같은 방에 들어가 있는 사람에게만 보인다. 마이크는 LiveKit 트랙 음소거로 알아 옛 앱·옛 서버에서도 된다. 헤드셋은 참여자 속성 `deaf=1`로 알리며 입장 토큰의 `canUpdateOwnMetadata`가 필요하다(메신저 서버 0.4.0 다음 판). 권한이 없으면 앱이 속성을 보내지 않고, 다른 사람에게는 마이크 끔으로만 보인다.
 - 효과음: 내가 들어감·나감, 다른 사람 들어옴·나감, 마이크·헤드셋 끄고 켬.
 - 화면 공유: `getDisplayMedia`로 창이나 화면 전체를 고르고(화면 전체면 Windows 소리 포함, Folio 자신의 소리는 뺀다) `screen_share`·`screen_share_audio`로 발행한다. 시청자는 칸을 눌러 크게 보기, 두 번 눌러 전체화면, 팝업창(아래). 입장 토큰의 `canPublishSources`에 `screen_share`가 있을 때만 단추가 켜진다(옛 서버는 마이크만 주므로 단추가 꺼져 있다). LiveKit 설정(`livekit.yaml`)은 바꾸지 않는다.
 - 화면 공유 보기(`app/src/voice/ScreenPlayer.tsx`, `ScreenShareView.tsx`, `screenPopout.ts`, `src-tauri/src/screenwin.rs`):

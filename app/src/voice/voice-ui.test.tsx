@@ -1,8 +1,9 @@
 // 음성 설정 패널과 사람별 음량 메뉴(0.7.x)
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VoiceSettingsPanel } from './VoiceSettingsPanel';
 import { UserVolumeMenu } from './UserVolumeMenu';
+import { VoiceStateMark } from './VoiceStateMark';
 import { getStreamVolume, getUserVolume, getVoicePrefs, resetVoicePrefsCache, setStreamVolume } from './prefs';
 
 beforeEach(() => { localStorage.clear(); resetVoicePrefsCache(); });
@@ -23,14 +24,47 @@ describe('voice settings panel', () => {
 
     fireEvent.click(screen.getByLabelText('푸시투톡'));
     expect(getVoicePrefs().talkMode).toBe('ptt');
-    fireEvent.click(screen.getByText('키 정하기'));
+    fireEvent.click(within(screen.getByRole('group', { name: '푸시투톡 키' })).getByText('키 정하기'));
     fireEvent.keyDown(window, { code: 'KeyV', key: 'v' });
     expect(screen.getByRole('alert').textContent).toContain('Ctrl');
     expect(getVoicePrefs().pttKey).toBeNull();
-    fireEvent.click(screen.getByText('키 정하기'));
+    fireEvent.click(within(screen.getByRole('group', { name: '푸시투톡 키' })).getByText('키 정하기'));
     fireEvent.keyDown(window, { code: 'F8', key: 'F8' });
     expect(getVoicePrefs().pttKey).toBe('F8');
     expect(screen.getByText('F8')).toBeTruthy();
+  });
+});
+
+describe('mic and headset shortcuts', () => {
+  const row = (name: string) => within(screen.getByRole('group', { name }));
+  const record = (name: string, key: object) => { fireEvent.click(row(name).getByText('키 정하기')); fireEvent.keyDown(window, key); };
+
+  it('starts empty, records a key, and refuses one another voice feature uses', () => {
+    render(<VoiceSettingsPanel />);
+    expect(getVoicePrefs()).toMatchObject({ muteKey: null, deafenKey: null });
+    record('마이크 끄기·켜기', { code: 'F9' });
+    expect(getVoicePrefs().muteKey).toBe('F9');
+    record('헤드셋 끄기·켜기', { code: 'F9' });
+    expect(row('헤드셋 끄기·켜기').getByRole('alert').textContent).toContain('마이크 끄기·켜기');
+    expect(getVoicePrefs().deafenKey).toBeNull();
+    record('헤드셋 끄기·켜기', { code: 'KeyD', ctrlKey: true, altKey: true });
+    expect(getVoicePrefs().deafenKey).toBe('Ctrl+Alt+D');
+    // '기본값으로'는 키를 지우지 않는다
+    fireEvent.click(screen.getByText('기본값으로'));
+    expect(getVoicePrefs()).toMatchObject({ muteKey: 'F9', deafenKey: 'Ctrl+Alt+D' });
+    fireEvent.click(row('마이크 끄기·켜기').getByText('지우기'));
+    expect(getVoicePrefs().muteKey).toBeNull();
+  });
+});
+
+describe('peer state mark', () => {
+  it('names what is off and shows nothing otherwise', () => {
+    const r = render(<VoiceStateMark muted deafened={false} />);
+    expect(screen.getByRole('img', { name: '마이크 끔' }).title).toBe('마이크 끔');
+    r.rerender(<VoiceStateMark muted deafened />);
+    expect(screen.getByRole('img', { name: '헤드셋 끔' })).toBeTruthy();
+    r.rerender(<VoiceStateMark />);
+    expect(screen.queryByRole('img')).toBeNull();
   });
 });
 

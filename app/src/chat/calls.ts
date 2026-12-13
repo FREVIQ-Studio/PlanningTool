@@ -220,6 +220,9 @@ export interface CallPerson {
   volume?: number;
   /** 내 PC에서 이 사람을 음소거함(0.7.2) */
   userMuted?: boolean;
+  /** 스스로 마이크·헤드셋을 끔(나 포함) */
+  micOff?: boolean;
+  deafened?: boolean;
   /** 공유 소리(목소리와 따로). 소리와 함께 공유하는 중일 때만 있다 */
   stream?: { volume: number; muted: boolean };
   /** 화면을 공유하는 중(0.7.2) */
@@ -360,10 +363,12 @@ export function callWindowView(i: ViewInput): CallWindowView {
     since,
     people: ordered.map((u) => {
       const uv = u === i.me ? undefined : i.userVolume?.(u);
+      const off = v.channelId !== ch || v.phase !== 'connected' ? undefined : u === i.me ? v : v.peers[u];
       const st = u !== i.me && v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u && x.hasAudio) ? i.streamVolume?.(u) : undefined;
       return {
         id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u),
         ...(uv ? { volume: uv.volume, userMuted: uv.muted } : {}),
+        ...(off?.muted || off?.deafened ? { micOff: true, deafened: off.deafened } : {}),
         ...(st ? { stream: { volume: st.volume, muted: st.muted } } : {}),
         sharing: v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u),
       };

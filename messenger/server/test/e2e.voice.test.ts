@@ -66,7 +66,7 @@ describe('voice join', () => {
     const j = P.VoiceJoinResponse.parse(r.body);
     expect(j.room).toBe(`ch-${id}`);
     const claims = verifyJwt(j.token, SECRET, Math.floor(s.ctx.clock.now() / 1000))!;
-    expect(claims).toMatchObject({ iss: KEY, sub: U.viewer, video: { room: `ch-${id}`, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false, canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'] } });
+    expect(claims).toMatchObject({ iss: KEY, sub: U.viewer, video: { room: `ch-${id}`, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false, canPublishSources: ['microphone', 'screen_share', 'screen_share_audio'], canUpdateOwnMetadata: true } });
     expect((claims.exp as number) - (claims.nbf as number)).toBeLessThanOrEqual(610);
   });
 

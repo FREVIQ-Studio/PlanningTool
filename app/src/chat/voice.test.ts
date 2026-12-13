@@ -195,6 +195,41 @@ describe('voice client 0.7.x', () => {
     expect(sounds).toEqual(['selfJoin', 'join', 'leave', 'mute', 'selfLeave']);
   });
 
+  it('toggles mic and headset from the shortcut keys only while in a room, with different sounds', async () => {
+    const r = richRoom();
+    const sounds: string[] = [];
+    let press: ((w: 'mute' | 'deafen') => void) | null = null;
+    let fail: ((m: string | null) => void) | null = null;
+    const v = new VoiceClient({
+      relay: async () => ({ ws_base: 'ws://x' }), join: async () => ({ token: jwt({}) }), createRoom: async () => r.room, sound: (k) => sounds.push(k),
+      toggleKeys: (on, err) => { press = on; fail = err; return () => { press = null; }; },
+    });
+    expect(press).toBeNull();
+    await v.join(1);
+    press!('mute');
+    expect(v.get()).toMatchObject({ muted: true, deafened: false });
+    press!('mute');
+    press!('deafen');
+    expect(v.get()).toMatchObject({ muted: false, deafened: true });
+    press!('deafen');
+    expect(sounds).toEqual(['selfJoin', 'mute', 'unmute', 'deafen', 'undeafen']);
+    fail!('이미 쓰는 키');
+    expect(v.get().error).toBe('이미 쓰는 키');
+    fail!(null);
+    expect(v.get().error).toBeNull();
+    await v.leave();
+    expect(press).toBeNull();
+  });
+
+  it('keeps who turned off their mic or headset and forgets it on leave', async () => {
+    const { v, r } = rich(jwt({}));
+    await v.join(1);
+    r.fire().peers?.({ u2: { muted: true, deafened: false }, u3: { muted: true, deafened: true } });
+    expect(v.get().peers.u3).toEqual({ muted: true, deafened: true });
+    await v.leave();
+    expect(v.get().peers).toEqual({});
+  });
+
   it('screen share follows the token and the room', async () => {
     const old = rich(jwt({ canPublishSources: ['microphone'] }));
     await old.v.join(1);

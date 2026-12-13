@@ -715,6 +715,57 @@ fn set_ptt_shortcut(app: AppHandle, state: tauri::State<'_, PttShortcut>, combo:
     Ok(())
 }
 
+/// 마이크·헤드셋 끄기 전역 단축키. 음성에 들어가 있는 동안만 본 창이 건다. 키 규칙은 푸시투톡과 같다.
+#[derive(Default)]
+struct VoiceToggleShortcuts(std::sync::Mutex<VoiceToggleKeys>);
+
+#[derive(Default)]
+struct VoiceToggleKeys {
+    mute: Option<Shortcut>,
+    deafen: Option<Shortcut>,
+}
+
+impl VoiceToggleKeys {
+    fn slot(&mut self, which: &str) -> Option<&mut Option<Shortcut>> {
+        match which {
+            "mute" => Some(&mut self.mute),
+            "deafen" => Some(&mut self.deafen),
+            _ => None,
+        }
+    }
+    fn which(&self, s: &Shortcut) -> Option<&'static str> {
+        if self.mute.as_ref() == Some(s) {
+            Some("mute")
+        } else if self.deafen.as_ref() == Some(s) {
+            Some("deafen")
+        } else {
+            None
+        }
+    }
+}
+
+#[tauri::command]
+fn set_voice_toggle_shortcut(app: AppHandle, state: tauri::State<'_, VoiceToggleShortcuts>, which: String, combo: Option<String>) -> Result<(), String> {
+    let next = match combo.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(parse_ptt(c)?),
+        None => None,
+    };
+    let mut keys = state.0.lock().map_err(|_| "단축키 상태를 읽지 못했습니다".to_string())?;
+    let cur = keys.slot(&which).ok_or("잘못된 단축키 종류")?;
+    if *cur == next {
+        return Ok(());
+    }
+    let gs = app.global_shortcut();
+    if let Some(old) = cur.take() {
+        let _ = gs.unregister(old);
+    }
+    if let Some(s) = next {
+        gs.register(s).map_err(|_| "다른 프로그램이나 다른 기능이 이미 쓰는 키입니다. 다른 키를 고르세요".to_string())?;
+        *cur = Some(s);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn updater_enabled(state: tauri::State<'_, UpdaterEnabled>) -> bool {
     state.0
@@ -809,6 +860,15 @@ pub fn run() {
                     let _ = app.emit_to("main", "voice-ptt", event.state == ShortcutState::Pressed);
                     return;
                 }
+                // 마이크·헤드셋 끄기: 누를 때 한 번 알린다. 창을 앞으로 가져오지 않는다
+                let toggle = app.try_state::<VoiceToggleShortcuts>()
+                    .and_then(|s| s.0.lock().ok().and_then(|k| k.which(shortcut)));
+                if let Some(which) = toggle {
+                    if event.state == ShortcutState::Pressed {
+                        let _ = app.emit_to("main", "voice-toggle", which);
+                    }
+                    return;
+                }
                 if event.state == ShortcutState::Pressed {
                     show_main(app);
                     let _ = app.emit_to("main", "quick-bug", ());
@@ -858,6 +918,7 @@ pub fn run() {
             _app.manage(UpdaterEnabled(enabled));
             _app.manage(QuickBugShortcut(std::sync::Mutex::new(None)));
             _app.manage(PttShortcut(std::sync::Mutex::new(None)));
+            _app.manage(VoiceToggleShortcuts::default());
             chat::init(_app.handle());
             // 개발 실행(tauri dev)에서는 설치 없이 스킴을 등록한다. 설치본은 NSIS가 등록한다.
             #[cfg(all(debug_assertions, windows))]
@@ -871,7 +932,7 @@ pub fn run() {
             secure_get, secure_set, secure_delete, cache_get, cache_put, cache_clear,
             offline_get, offline_put, offline_remove, offline_clear, save_export, updater_enabled,
             desktop_notify, autostart_get, autostart_set, notification_status, open_notification_settings,
-            set_unread_badge, set_quick_bug_shortcut, set_ptt_shortcut,
+            set_unread_badge, set_quick_bug_shortcut, set_ptt_shortcut, set_voice_toggle_shortcut,
             preview_put, preview_drop, open_html_external, cli_login_deliver, cli_info,
             chat::chat_set_endpoint, chat::chat_get_endpoint, chat::chat_set_lan, chat::chat_get_lan, chat::chat_test_endpoint, chat::chat_session, chat::chat_login,
             chat::chat_request, chat::chat_logout, chat::chat_connect, chat::chat_disconnect, chat::chat_poke,
@@ -923,6 +984,20 @@ mod tests {
         assert!(parse_ptt("F25").is_err());
         assert!(parse_ptt("Hyper+V").is_err());
         assert!(parse_ptt("").is_err());
+    }
+
+    #[test]
+    fn voice_toggle_keys_are_told_apart() {
+        let mut k = VoiceToggleKeys::default();
+        let (f9, f10) = (parse_ptt("F9").unwrap(), parse_ptt("Ctrl+F10").unwrap());
+        assert!(k.slot("volume").is_none());
+        *k.slot("mute").unwrap() = Some(f9);
+        *k.slot("deafen").unwrap() = Some(f10);
+        assert_eq!(k.which(&f9), Some("mute"));
+        assert_eq!(k.which(&f10), Some("deafen"));
+        assert_eq!(k.which(&parse_ptt("F10").unwrap()), None);
+        *k.slot("mute").unwrap() = None;
+        assert_eq!(k.which(&f9), None);
     }
 
     #[test]

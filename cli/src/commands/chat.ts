@@ -51,7 +51,7 @@ export function parseTarget(ref: string): TargetRef {
 /** 공유 코드 → 언급된 대화 조건. ITEM의 @DOC-…는 어느 문서 기준인지라 조건에 넣지 않는다 */
 export function refQuery(code: string): { code: string; query: { kind: 'doc' | 'item' | 'issue' | 'build'; target: string; version?: number } } {
   const t = parseShareCode(code.trim());
-  if (!t || t.kind === 'chat') throw usage(`공유 코드 형식이 올바르지 않습니다: ${code} (예: DOC-12, DOC-12@v3, ISSUE-5, ITEM-45, BUILD-0.0.3)`);
+  if (!t || t.kind === 'chat' || t.kind === 'msg') throw usage(`공유 코드 형식이 올바르지 않습니다: ${code} (예: DOC-12, DOC-12@v3, ISSUE-5, ITEM-45, BUILD-0.0.3)`);
   if (t.kind === 'build') return { code: shareCode(t), query: { kind: 'build', target: t.name } };
   return { code: shareCode(t), query: { kind: t.kind, target: String(t.id), ...('version' in t && t.version ? { version: t.version } : {}) } };
 }

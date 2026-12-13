@@ -12,5 +12,6 @@ export const chatRoutes: RouteObject[] = [
   { path: 'chat/m/:id', element: <MessageLinkPage /> },
   { path: 'chat/threads', element: <ChatPage mode="threads" /> },
   { path: 'chat/saved', element: <ChatPage mode="saved" /> },
+  { path: 'chat/mentions', element: <ChatPage mode="mentions" /> },
   { path: 'chat/search', element: <ChatPage mode="search" /> },
 ];

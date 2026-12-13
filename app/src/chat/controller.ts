@@ -394,8 +394,13 @@ export class ChatController {
   }
 
   // ── 그 밖 ───────────────────────────────────────
-  search(q: string, channelId?: number, cursor?: string) {
-    return this.t.request('search', { query: { q, channel_id: channelId, cursor, limit: 30 } as never });
+  /** includeDm: 전체 검색에 DM도 넣는다. DM 하나를 범위로 고를 때도 true여야 나온다 */
+  search(q: string, channelId?: number, cursor?: string, includeDm = false) {
+    return this.t.request('search', { query: { q, channel_id: channelId, include_dm: includeDm, cursor, limit: 30 } as never });
+  }
+  /** 나를 부른 메시지(멘션·구독 스레드, includeDm이면 DM도). AI가 부른 것도 넣는다 */
+  inbox(cursor?: string, includeDm = false) {
+    return this.t.request('inbox', { query: { cursor, limit: 50, include_dm: includeDm, include_ai: true } as never });
   }
   threads(cursor?: string) {
     return this.t.request('threadList', { query: { cursor, limit: 30 } as never });

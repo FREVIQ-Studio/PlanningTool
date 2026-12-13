@@ -3,7 +3,7 @@
 // 0.7.1: 참여 전 초대된 채널은 흐리게 보이고 '참여'·'거절' 단추가 있다. 채널·DM 순서는 끌어 옮기거나 메뉴의 위로·아래로로 바꾼다(서버에 사용자마다 저장).
 import { useState, type DragEvent, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Bell, BellOff, Bookmark, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2, X } from 'lucide-react';
+import { AtSign, Bell, BellOff, Bookmark, Hash, LayoutList, Lock, MessageSquareText, Music, Plus, Search, Star, Volume2, X } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { useToast } from '../components/ui';
 import { SERVER_FEATURES, type ChannelView } from './protocol';
@@ -116,6 +116,7 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   const me = data.me?.id;
   const title = (c: ChannelView) => channelTitle(c, data.users, me);
   const joined = Object.values(data.channels).filter((c) => c.me && (!c.archived_at || c.me.unread_count));
+  const mentions = joined.reduce((n, c) => (c.kind === 'dm' || c.kind === 'group_dm' || c.me?.muted ? n : n + (c.me?.mention_count ?? 0)), 0);
   const invited = Object.values(data.channels).filter((c) => isInvited(c) && !c.archived_at).sort((a, b) => title(a).localeCompare(title(b), 'ko'));
   const byTitle = (a: ChannelView, b: ChannelView) => title(a).localeCompare(title(b), 'ko');
   const byRecent = (a: ChannelView, b: ChannelView) => b.last_seq - a.last_seq || a.id - b.id;
@@ -163,6 +164,8 @@ export function ChannelPanel({ ctl, data, canCreate, uid: appUid }: { ctl: ChatC
   return <nav className="chat-panel" aria-label="메신저 채널">
     <div className="chat-panel-top">
       <NavLink to="/chat/threads" className="chat-ch"><span className="chat-ch-icon"><MessageSquareText size={14} /></span><span className="chat-ch-name">스레드</span></NavLink>
+      <NavLink to="/chat/mentions" className="chat-ch"><span className="chat-ch-icon"><AtSign size={14} /></span><span className="chat-ch-name">멘션함</span>
+        {mentions > 0 && <span className="chat-ch-badge" aria-label={`안 읽은 멘션 ${mentions}개`}>{mentions > 99 ? '99+' : mentions}</span>}</NavLink>
       {hasFeature(data, SERVER_FEATURES.saved) && <NavLink to="/chat/saved" className="chat-ch"><span className="chat-ch-icon"><Bookmark size={14} /></span><span className="chat-ch-name">저장함</span></NavLink>}
       <NavLink to="/chat/search" className="chat-ch"><span className="chat-ch-icon"><Search size={14} /></span><span className="chat-ch-name">검색</span></NavLink>
       <div className="chat-notify-row">

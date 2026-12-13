@@ -27,6 +27,7 @@ import { DesktopNotifier } from '../v3/DesktopNotifier';
 import { useDisciplineSync } from '../v3/disciplines';
 import { useRealtimeSync } from '../lib/notificationReads';
 import { markPrefetch, prefetchCurrentBuilds, prefetchDue } from '../lib/prefetch';
+import { listDrafts } from '../lib/drafts';
 import { QuickBugListener } from '../v040/QuickBug';
 import { CliLoginApproval } from '../v050/CliLoginApproval';
 import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
@@ -127,12 +128,8 @@ export function Layout() {
   }, [nav, toast]);
 
   const confirmSignOut = async () => {
-    const uid = profile?.id;
-    let drafts = 0;
-    try {
-      for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i)?.startsWith(`draft:${uid}:`)) drafts++;
-    } catch { /* 저장소가 없으면 건너뛴다 */ }
-    if (drafts && !await ask({ title: '로그아웃', message: `저장하지 않은 편집 임시 내용이 ${drafts}건 있습니다. 다시 로그인하면 편집 화면에서 불러올 수 있습니다.`, confirm: '로그아웃' })) return;
+    const drafts = listDrafts(profile?.id).length;
+    if (drafts && !await ask({ title: '로그아웃', message: `저장하지 않은 편집 임시 내용이 ${drafts}건 있습니다. 다시 로그인하면 기획서 탭의 "저장 안 된 초안"에서 볼 수 있습니다.`, confirm: '로그아웃' })) return;
     await signOut();
   };
 

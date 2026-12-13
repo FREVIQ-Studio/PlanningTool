@@ -21,6 +21,8 @@ import { editorSaveKey } from '../lib/editorKeys';
 import { Button } from '../components/ui/index';
 import type { BlockEditorApi } from '../editor/BlockEditor';
 import { useBlockModule } from '../editor/lazy';
+import { OtherDrafts } from '../docs/OtherDrafts';
+import { setAsideDraft } from '../lib/drafts';
 
 type EditorMode = 'block' | 'markdown';
 const MODE_KEY = 'pt:editor-mode';
@@ -97,26 +99,37 @@ function DocumentEdit() {
     }
   }, [head.data, doc.data, base, uid, docId, toast, blockMod, block]);
 
+  // 전에 남은 초안을 불러오지 않고 새로 고치면, 덮지 않고 복구함에 따로 남긴다
+  const claimDraft = useCallback(() => {
+    if (!restoreOffer || !draftKey) return true;
+    if (!setAsideDraft(draftKey)) return false;
+    setRestoreOffer(null);
+    toast('전에 저장하지 않은 초안은 복구함에 따로 남겼습니다.');
+    return true;
+  }, [restoreOffer, draftKey, toast]);
+
   // 자동 임시 저장 (계정·문서·기준 리비전별)
   useEffect(() => {
     if (!draftKey || !dirty) return;
     const t = setTimeout(() => {
+      if (!claimDraft()) { setStatus('임시 저장 실패 — 저장하세요'); return; }
       try { localStorage.setItem(draftKey, JSON.stringify({ title, content, at: Date.now() })); setStatus('이 PC에 임시 저장됨'); } catch { /* 무시 */ }
     }, 800);
     return () => clearTimeout(t);
-  }, [title, content, draftKey, dirty]);
+  }, [title, content, draftKey, dirty, claimDraft]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saving && currentLocation.pathname !== nextLocation.pathname);
   useUnsavedGuard(dirty, `기획서 '${title || '제목 없음'}'`);
 
   const save = useCallback(async (baseRev: number, opts?: { afterConflict?: boolean }) => {
     setSaving(true);
+    const mine = claimDraft();
     try {
       const r = await rpc<{ rev_no: number; unchanged: boolean }>('save_document', {
         p_id: docId, p_base_rev_no: baseRev, p_title: title, p_content: content,
         p_change_note: (opts?.afterConflict ? `[충돌 후 저장] ${note}` : note).trim() || null,
       });
-      if (draftKey) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
+      if (draftKey && mine) try { localStorage.removeItem(draftKey); } catch { /* 무시 */ }
       setBase(r.rev_no);
       setOrig({ title, content });
       setNote('');
@@ -138,7 +151,7 @@ function DocumentEdit() {
     } finally {
       setSaving(false);
     }
-  }, [docId, title, content, note, draftKey, toast, refresh]);
+  }, [docId, title, content, note, draftKey, claimDraft, toast, refresh]);
 
   const saveAndPublish = async () => {
     if (base === null || !doc.data) return;
@@ -239,6 +252,7 @@ function DocumentEdit() {
         try { await editLease.takeOver(why); toast('편집 권한을 인수했습니다.'); } catch (e) { toast((e as Error).message, 'err'); }
       }} />
       <input className="note-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="저장 메모 (선택) — 무엇을 바꿨나" maxLength={500} />
+      <OtherDrafts docId={docId} offeredBase={base} />
       {restoreOffer && (
         <div className="banner info">저장하지 않은 임시 내용이 이 PC에 있습니다.
           <button className="small-btn" onClick={() => { setTitle(restoreOffer.title); setContent(restoreOffer.content); setRestoreOffer(null); setBlockKey((k) => k + 1); }}>불러오기</button>

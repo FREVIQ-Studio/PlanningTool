@@ -19,7 +19,7 @@ function parseElements(json: string): Array<{ id: string; type: string; text?: s
   }
 }
 
-export default function CanvasDiffView({ from, to }: DiffSlotProps) {
+export default function CanvasDiffView({ from, to, toLabel }: DiffSlotProps & { toLabel?: string }) {
   const diff = useMemo(() => {
     const aEls = parseElements(from.content);
     const bEls = parseElements(to.content);
@@ -62,7 +62,7 @@ export default function CanvasDiffView({ from, to }: DiffSlotProps) {
   return (
     <Card>
       <div className="page-head">
-        <h3>캔버스 요소 비교 (r{from.rev_no} → r{to.rev_no})</h3>
+        <h3>캔버스 요소 비교 (r{from.rev_no} → {toLabel ?? `r${to.rev_no}`})</h3>
         <div className="row gap">
           <Badge tone="ok">추가 +{diff.added}</Badge>
           <Badge tone="warn">변경 ~{diff.changed}</Badge>

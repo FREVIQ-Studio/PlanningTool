@@ -1,6 +1,6 @@
 // 음성 채널 화면 (selfhost-voice-design 4.3, 0.7.x 음성 고도화): 채널 화면, 사이드바 참여자 목록, 패널 아래 음성 막대.
 // 참여자를 오른쪽 클릭하면 사람별 음량(이 PC)을 바꾼다. 화면 공유를 보고 크게 보기·팝아웃 한다.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Headphones, HeadphoneOff, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Settings, Signal, Volume2 } from 'lucide-react';
 import { Button, Dialog, IconButton } from '../components/ui/index';
 import type { ChannelView } from './protocol';
@@ -55,7 +55,7 @@ function PttHint({ v }: { v: VoiceState }) {
 }
 
 /** tools: 머리 오른쪽에 둘 단추(채팅 열기) */
-export function VoiceRoom({ ctl, data, channel, tools }: { ctl: ChatController; data: ChatData; channel: ChannelView; tools?: ReactNode }) {
+export function VoiceRoom({ ctl, data, channel, tools }: { ctl: ChatController; data: ChatData; channel: ChannelView; tools?: React.ReactNode }) {
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
   const [onMenu, menu] = useUserVolumeMenu();

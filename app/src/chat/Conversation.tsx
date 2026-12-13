@@ -2,7 +2,8 @@
 // - 목록은 가상 스크롤. 위로 올리면 과거를 더 읽고, ?m=<메시지>면 그 자리로 이동한다.
 // - 맨 아래를 보고 있고 창이 앞에 있으면 읽음 처리한다(설계 6.3). 처음 열 때 안 읽은 위치에 "새 메시지" 줄을 보인다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, BellOff, Bell, Hash, Lock, LogOut, Star, Users, X } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { Archive, BellOff, Bell, Hash, Lock, LogOut, Search, Star, Users, X } from 'lucide-react';
 import { useAsk, useToast } from '../components/ui';
 import { IconButton } from '../components/ui/index';
 import type { Mentionable } from '../v3/Mention';
@@ -15,6 +16,7 @@ import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
 import { CallBanner, CallButton, CallRecord, isCallRecord } from './CallParts';
 import { errorText } from './transport';
+import { searchPath } from './SearchView';
 
 export function useMembers(data: ChatData): Mentionable[] {
   return useMemo(() => Object.values(data.users).filter((u) => !u.deleted && u.status === 'active' && u.id !== data.me?.id)
@@ -64,6 +66,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
 }) {
   const toast = useToast();
   const ask = useAsk();
+  const nav = useNavigate();
   const list = data.messages[channel.id];
   const members = useMembers(data);
   const [atBottom, setAtBottom] = useState(true);
@@ -138,6 +141,7 @@ export function Conversation({ ctl, data, channel, focusId, threadId, onOpenThre
         <CallButton ctl={ctl} channel={channel} />
         {archived && <span className="chat-pill"><Archive size={13} /> 보관됨</span>}
         <span className="chat-pill" title="구성원 수"><Users size={13} /> {channel.member_count}</span>
+        <IconButton label={isDm ? '이 대화에서 검색' : '이 채널에서 검색'} onClick={() => nav(searchPath(channel.id))}><Search size={16} /></IconButton>
         {channel.me && <IconButton label={channel.me.starred ? '즐겨찾기 빼기' : '즐겨찾기'} aria-pressed={channel.me.starred} onClick={() => void toggle('starred')}>
           <Star size={16} fill={channel.me.starred ? 'currentColor' : 'none'} /></IconButton>}
         {channel.me && <IconButton label={channel.me.muted ? '알림 켜기' : '음소거'} aria-pressed={channel.me.muted} onClick={() => void toggle('muted')}>

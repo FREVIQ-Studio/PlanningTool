@@ -3,7 +3,8 @@
 // - 카드는 최근 활동순(마지막 댓글 시각, 없으면 쓴 시각).
 // - 입력 규칙은 메신저와 같다(Enter=보내기, Shift+Enter=줄바꿈). 제목 칸의 Enter는 본문으로 넘어간다.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutList, MessageSquare, Plus, X } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { LayoutList, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { useToast } from '../components/ui';
 import { Button, IconButton } from '../components/ui/index';
 import type { ChannelView, FileMeta, Message } from './protocol';
@@ -15,6 +16,7 @@ import { isInlineImage } from './MessageParts';
 import { useMembers } from './Conversation';
 import { chat, errorText } from './transport';
 import { fmtDateTime } from '../lib/format';
+import { searchPath } from './SearchView';
 
 /** 본문 첫 줄(멘션 저장 형식 @[이름](id)은 @이름으로) */
 export function excerpt(body: string, max = 120): string {
@@ -72,6 +74,7 @@ export function ForumView({ ctl, data, channel, threadId, onOpenThread, readOnly
   readOnly: boolean;
 }) {
   const toast = useToast();
+  const nav = useNavigate();
   const list = data.messages[channel.id];
   const members = useMembers(data);
   const [writing, setWriting] = useState(false);
@@ -109,6 +112,7 @@ export function ForumView({ ctl, data, channel, threadId, onOpenThread, readOnly
       <h2><LayoutList size={16} /><span>{name}</span></h2>
       {channel.topic && <span className="chat-topic" title={channel.topic}>{channel.topic}</span>}
       <div className="chat-conv-tools">
+        <IconButton label="이 채널에서 검색" onClick={() => nav(searchPath(channel.id))}><Search size={16} /></IconButton>
         {!disabled && !writing && <Button variant="primary" onClick={() => setWriting(true)}><Plus size={14} /> 새 글</Button>}
       </div>
     </header>

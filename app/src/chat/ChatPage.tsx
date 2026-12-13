@@ -1,26 +1,26 @@
 // 메신저 화면 (설계 9.1): 왼쪽 채널 패널, 가운데 대화·스레드 목록·검색, 오른쪽 스레드.
-// 경로: /chat, /chat/c/<채널>(?m=<메시지>&t=<스레드>), /chat/threads, /chat/search?q=
-import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
+// 경로: /chat, /chat/c/<채널>(?m=<메시지>&t=<스레드>), /chat/threads, /chat/mentions, /chat/search?q=&in=
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { isTauri } from '../lib/native';
 import { getAutostart, setAutostart } from '../v3/desktopNotify';
 import { useToast } from '../components/ui';
 import { Button } from '../components/ui/index';
-import { fmtDateTime } from '../lib/format';
 import { useChatController, useChatData, useMessengerEnabled } from './ChatProvider';
 import { ChannelPanel } from './ChannelPanel';
 import { Conversation, ThreadPanel } from './Conversation';
 import { ForumView } from './ForumView';
 import { VoiceRoom } from './VoiceRoom';
-import { ChatText } from './ChatText';
-import { authorName } from './MessageRow';
+import { HitRow, nameOf } from './HitRow';
+import { MentionsView } from './MentionsView';
+import { SearchView } from './SearchView';
 import type { ChatController } from './controller';
 import type { ChannelView, Message } from './protocol';
 import { channelTitle, type ChatData } from './store';
 import { errorText } from './transport';
 
-type Mode = 'home' | 'channel' | 'threads' | 'search';
+type Mode = 'home' | 'channel' | 'threads' | 'mentions' | 'search';
 
 const lastKey = (uid: string) => `folio.chat.last.${uid}`;
 const AUTOSTART_ASKED = 'folio.chat.autostart-asked';
@@ -113,6 +113,7 @@ export function ChatPage({ mode }: { mode: Mode }) {
 
   let center;
   if (mode === 'threads') center = <ThreadsView ctl={ctl} data={data} />;
+  else if (mode === 'mentions') center = <MentionsView ctl={ctl} data={data} />;
   else if (mode === 'search') center = <SearchView ctl={ctl} data={data} />;
   else if (!channel) {
     center = <div className="chat-empty">{data.synced ? <>이 채널을 볼 수 없습니다. 들어가지 않은 채널이거나 없어진 채널입니다.
@@ -177,22 +178,6 @@ function ChatShell({ ctl, data, uid, canCreate, side, children }: { ctl: ChatCon
   </div>;
 }
 
-/** 검색 결과·스레드 목록 한 줄. 누르면 그 메시지(답글이면 스레드)로 간다 */
-function HitRow({ m, data, channelName, extra }: { m: Message; data: ChatData; channelName: string; extra?: React.ReactNode }) {
-  const to = m.thread_root_id ? `/chat/c/${m.channel_id}?m=${m.thread_root_id}&t=${m.thread_root_id}` : `/chat/c/${m.channel_id}?m=${m.id}`;
-  return <NavLink to={to} className="chat-hit">
-    <div className="chat-hit-head"><strong>{authorName(m, data.users)}</strong><span className="muted">{channelName}</span>
-      <span className="muted small">{fmtDateTime(m.created_at)}</span>{extra}</div>
-    <div className="chat-hit-body"><ChatText body={m.body} /></div>
-  </NavLink>;
-}
-
-function nameOf(data: ChatData, channelId: number, fallback: string | null): string {
-  const c = data.channels[channelId];
-  if (c) return c.kind === 'dm' || c.kind === 'group_dm' ? channelTitle(c, data.users, data.me?.id) : `#${channelTitle(c, data.users, data.me?.id)}`;
-  return fallback ? `#${fallback}` : 'DM';
-}
-
 type ThreadRow = { root: Message; unread_reply_count: number };
 
 function ThreadsView({ ctl, data }: { ctl: ChatController; data: ChatData }) {
@@ -212,44 +197,6 @@ function ThreadsView({ ctl, data }: { ctl: ChatController; data: ChatData }) {
         : rows.map((t) => <HitRow key={t.root.id} m={{ ...t.root, thread_root_id: t.root.id }} data={data} channelName={nameOf(data, t.root.channel_id, null)}
           extra={<span className={t.unread_reply_count ? 'chat-ch-badge' : 'muted small'}>{t.unread_reply_count ? `새 답글 ${t.unread_reply_count}` : `답글 ${t.root.reply_count}`}</span>} />)}
       {cursor && <Button onClick={() => void load(cursor)}>더 보기</Button>}
-    </div>
-  </section>;
-}
-
-function SearchView({ ctl, data }: { ctl: ChatController; data: ChatData }) {
-  const [sp, setSp] = useSearchParams();
-  const q = sp.get('q') ?? '';
-  const [text, setText] = useState(q);
-  const [hits, setHits] = useState<{ message: Message; channel_name: string | null }[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const run = (c?: string) => {
-    setErr(null);
-    return ctl.search(q, undefined, c).then((r) => {
-      setHits((prev) => [...(c ? prev ?? [] : []), ...r.hits]);
-      setCursor(r.next_cursor);
-    }).catch((e) => setErr(errorText(e)));
-  };
-  useEffect(() => { setText(q); if (q.trim()) { setHits(null); void run(); } else setHits(null); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const v = text.trim().slice(0, 200);
-    if (v) setSp({ q: v });
-  };
-  return <section className="chat-list-view" aria-label="메시지 검색">
-    <header className="chat-head"><h2>검색</h2>
-      <form className="chat-search-form" onSubmit={submit} role="search">
-        <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="메시지 검색" aria-label="검색어" maxLength={200} autoFocus />
-        <Button type="submit" variant="primary">찾기</Button>
-      </form>
-    </header>
-    <div className="chat-list-body">
-      {err && <div className="banner err">{err}</div>}
-      {!q ? <div className="chat-empty">들어간 채널의 메시지를 찾습니다.</div>
-        : !hits ? <div className="chat-loading">찾는 중…</div>
-        : !hits.length ? <div className="chat-empty">"{q}"에 맞는 메시지가 없습니다.</div>
-        : hits.map((h) => <HitRow key={h.message.id} m={h.message} data={data} channelName={nameOf(data, h.message.channel_id, h.channel_name)} />)}
-      {cursor && <Button onClick={() => void run(cursor)}>더 보기</Button>}
     </div>
   </section>;
 }

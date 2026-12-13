@@ -29,6 +29,7 @@ import { ISSUE_ACCEPT, stripImageRefs, useIssueImageDrop } from '../lib/issueAtt
 import { AttachmentThumbs } from '../v040/AttachmentThumbs';
 import { IssueDependencies } from '../v040/IssueDependencies';
 import { useRecordRecent } from '../v040/useRecent';
+import { IssueDocSide } from '../docs/IssueDocSide';
 
 const VALID_NEXT: Record<IssueStatus, IssueStatus[]> = {
   todo: ['todo', 'in_progress', 'done', 'canceled'],
@@ -168,6 +169,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         <Button variant="primary" onClick={onClose}>닫기</Button>
       </>}
     >
+      <IssueDocSide issue={issue} specs={specsQ.data ?? []}>
       {frozen && <div className="banner warn">완료·보관된 빌드의 이슈는 수정할 수 없습니다.</div>}
       {issue.assignee_status && issue.assignee_status !== 'active' && (
         <div className="banner err"><AlertTriangle size={14} /> 담당자({issue.assignee_name})가 비활성 상태입니다. 담당자를 교체하세요.</div>
@@ -380,6 +382,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
           </div>
         )}
       </div>
+      </IssueDocSide>
     </Drawer>
   );
 }

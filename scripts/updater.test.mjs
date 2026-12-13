@@ -14,6 +14,7 @@ describe('updater 빌드 설정', () => {
     const j = latestJson({ version: '0.3.0', pubDate: '2026-12-09T00:00:00Z', installerName: 'PlanningTool_0.3.0_x64-setup.exe', signature: 'c2ln\n' });
     expect(j.platforms['windows-x86_64'].url).toBe('https://github.com/FREVIQ-Studio/PlanningTool/releases/download/v0.3.0/PlanningTool_0.3.0_x64-setup.exe');
     expect(j.platforms['windows-x86_64'].signature).toBe('c2ln');
+    expect(j.folio_notes).toEqual([]);
     expect(() => latestJson({ version: 'v1', pubDate: '', installerName: 'x', signature: 's' })).toThrow();
     expect(() => latestJson({ version: '0.3.0', pubDate: '', installerName: 'x', signature: 'untrusted comment: rsign encrypted secret key' })).toThrow();
   });

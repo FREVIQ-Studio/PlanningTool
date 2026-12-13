@@ -31,6 +31,7 @@ import { QuickBugListener } from '../v040/QuickBug';
 import { CliLoginApproval } from '../v050/CliLoginApproval';
 import { ChatProvider, useMessengerEnabled } from '../chat/ChatProvider';
 import { chatTab, ChatShellEffects, ChatTabBadge } from '../nav/chat';
+import { WhatsNewHost } from '../whatsnew/WhatsNewHost';
 import logo from '../assets/logo.svg';
 
 const areas: { to: string; label: string; Icon: typeof House; short: string; disabled?: boolean }[] = [
@@ -223,6 +224,7 @@ export function Layout() {
     <NavGestureListener go={navHistory.go} />
     <MouseGestureListener back={() => navHistory.go('back')} forward={() => navHistory.go('forward')}
       refresh={() => void refresh()} palette={() => setPalette(true)} home={() => nav('/')} />
+    <WhatsNewHost version={version} />
     <ChatShellEffects unread={sync?.unread_notifications} />
   </div></ChatProvider>;
 }

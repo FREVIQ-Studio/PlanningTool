@@ -16,13 +16,15 @@ export function updaterBuildConfig(conf, env) {
 }
 
 // GitHub Releases에 올릴 latest.json. 설치 파일과 같은 릴리스(v<버전>)에 함께 올린다.
-export function latestJson({ version, notes, pubDate, installerName, signature, repo = RELEASE_REPO }) {
+// folio_notes: 설치 전 알림의 "바뀌는 점 보기"가 읽는 패치 내역. updater 플러그인은 모르는 칸을 무시한다.
+export function latestJson({ version, notes, releases = [], pubDate, installerName, signature, repo = RELEASE_REPO }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`버전 형식이 올바르지 않습니다: ${version}`);
   if (!signature || /PRIVATE|SECRET/i.test(signature)) throw new Error('서명(.sig) 내용이 올바르지 않습니다.');
   return {
     version,
     notes: notes ?? '',
     pub_date: pubDate,
+    folio_notes: releases,
     platforms: {
       'windows-x86_64': {
         signature: signature.trim(),

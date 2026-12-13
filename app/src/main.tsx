@@ -10,7 +10,10 @@ import './styles.css';
 import { initTheme } from './components/ui/index';
 import { startAppZoom } from './v054/zoom';
 import { backend, ensureRelay } from './lib/backend';
+import { initWhatsNew } from './whatsnew/seen';
 
+// 처음 설치인지 업데이트인지는 다른 코드가 저장소에 쓰기 전에 본다(새로운 기능 창)
+initWhatsNew();
 initTheme();
 // 화면 배율(Ctrl+휠, Ctrl+=/-/0)은 로그인 전부터 (v0.5.4)
 startAppZoom();

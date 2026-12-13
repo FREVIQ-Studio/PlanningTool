@@ -155,18 +155,20 @@ export function useSourceText(source: Source) {
   const query = useRevision(selected);
   const rev = query.data;
   if (!selected || rev?.id !== selected || rev.document_id !== id || query.isError || docs.isError) return;
-  return (
-    'DOC-' +
-    id +
-    ' · ' +
-    rev.title +
-    ' · r' +
-    rev.rev_no +
-    '\n' +
-    (doc?.kind === 'canvas'
-      ? passages(rev.content, true)
-          .map((p) => p.text)
-          .join('\n')
-      : readable(rev.content))
-  );
+  return {
+    target: { id, base: rev.rev_no, title: rev.title },
+    text:
+      'DOC-' +
+      id +
+      ' · ' +
+      rev.title +
+      ' · r' +
+      rev.rev_no +
+      '\n' +
+      (doc?.kind === 'canvas'
+        ? passages(rev.content, true)
+            .map((p) => p.text)
+            .join('\n')
+        : readable(rev.content)),
+  };
 }

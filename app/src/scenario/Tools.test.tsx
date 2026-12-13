@@ -1,3 +1,4 @@
+import { Conversations } from '../ai-studio/core/conversations';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { it, vi, expect, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -6,7 +7,7 @@ import { newBook } from './model';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('../lib/project', () => ({ projectUrl: undefined }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
+vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke, isTauri: () => true }));
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'fixture', status: 'active', role: 'viewer' }, session: {} }),
 }));
@@ -26,9 +27,19 @@ it('uses the shared default only after showing the question and manuscript excer
   scene.body = '가게 앞에 우산이 남았다.';
   HTMLDialogElement.prototype.showModal = vi.fn();
   HTMLDialogElement.prototype.close = vi.fn();
-  invoke.mockResolvedValue(JSON.stringify({ answer: '우산입니다.', quote: '우산이 남았다' }));
+  invoke
+    .mockImplementationOnce((_, args) => {
+      args.events.onmessage({
+        kind: 'propose',
+        request: 'p',
+        text: JSON.stringify({ answer: '우산입니다.', quote: '우산이 남았다' }),
+      });
+      return new Promise(() => {});
+    })
+    .mockResolvedValue(undefined);
   render(
     <MemoryRouter>
+      <Conversations />
       <Tools
         book={book}
         chapter={chapter}
@@ -47,10 +58,11 @@ it('uses the shared default only after showing the question and manuscript excer
   fireEvent.click(button);
   expect(screen.getByText(/가게 앞에 우산이 남았다.*무엇이 남았나요/)).toBeTruthy();
   expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('이 대화에서 팀 기획서를 찾아 읽게 하기'));
   fireEvent.click(screen.getByText('이번만 동의하고 전송'));
   await screen.findByText('우산입니다.');
   expect(invoke).toHaveBeenCalledWith(
     'studio_generate',
-    expect.objectContaining({ provider: 'gemini', consent: true }),
+    expect.objectContaining({ provider: 'gemini', consent: true, readTeam: true }),
   );
 });

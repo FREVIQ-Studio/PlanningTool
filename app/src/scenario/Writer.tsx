@@ -1,3 +1,4 @@
+import { useDraftReceiver } from '../ai-studio/core/conversations';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
 import {
@@ -187,6 +188,28 @@ export default function Writer({ doc, head, uid, initial }: Props) {
   const pending = useRef<Evidence | null>({ scene: scene.id, text: '', offset: 0 });
   const composing = useRef(false);
   const [tick, force] = useState(0);
+  useDraftReceiver(doc.id, (target, text) => {
+    if (locked || composing.current || orig.base !== target.base || doc.deleted_at) return false;
+    const id = target.scene ?? scene.id;
+    if (!book.chapters.some((c) => c.scenes.some((s) => s.id === id))) return false;
+    const next = {
+      ...book,
+      chapters: book.chapters.map((c) => ({
+        ...c,
+        scenes: c.scenes.map((s) =>
+          s.id === id ? { ...s, body: [s.body, text].filter(Boolean).join('\n\n') } : s,
+        ),
+      })),
+    };
+    try {
+      validated(next);
+    } catch {
+      return false;
+    }
+    update(next);
+    jump(id);
+    return true;
+  });
   function jump(id: string, ref?: Evidence) {
     pending.current = ref || { scene: id, text: '', offset: 0 };
     select(id);
@@ -539,7 +562,11 @@ export default function Writer({ doc, head, uid, initial }: Props) {
           </div>
         </div>
         {!focus && right && (
-          <Tools {...{ book, chapter, scene, update, locked, dirty }} jump={(ref) => jump(ref.scene, ref)} />
+          <Tools
+            target={{ id: doc.id, base: orig.base, title, scene: scene.id }}
+            {...{ book, chapter, scene, update, locked, dirty }}
+            jump={(ref) => jump(ref.scene, ref)}
+          />
         )}
       </div>
     </section>

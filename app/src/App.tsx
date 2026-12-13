@@ -1,3 +1,4 @@
+import { Conversations } from './ai-studio/core/conversations';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { useAuth } from './auth/AuthProvider';
 import { configMissing } from './lib/supabase';
@@ -26,7 +27,7 @@ import { chatRoutes } from './routes/chat';
 import { Studio } from './ai-studio/core';
 
 export function App() {
-  const { ready, session, profile, profileError, signOut } = useAuth();
+  const { ready, session, profile, offline, profileError, signOut } = useAuth();
   const loc = useLocation();
 
   if (configMissing) {
@@ -54,6 +55,8 @@ export function App() {
 
   const from = (loc.state as { from?: string } | null)?.from;
   return (
+    <>
+    {session && !offline && <Conversations key={profile.id + profile.role} />}
     <Routes>
       <Route path="studio-window/:panel" element={<Studio key={profile.id} detached />} />
       <Route path="/login" element={<Navigate to={from && from !== '/login' ? from : '/'} replace />} />
@@ -82,7 +85,7 @@ export function App() {
         {[...laneARoutes, ...laneBRoutes, ...v3Routes, ...chatRoutes].map(({ path, element }) => <Route key={path} path={path} element={element} />)}
         <Route path="*" element={<div className="page"><h2>페이지를 찾을 수 없습니다</h2></div>} />
       </Route>
-    </Routes>
+    </Routes></>
   );
 }
 

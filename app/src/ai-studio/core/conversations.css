@@ -1,0 +1,60 @@
+.ais-chat {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 80;
+  max-width: min(380px, calc(100vw - 32px));
+  max-height: min(60vh, 580px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 6px 28px #0002;
+}
+.ais-chat header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ais-chat strong {
+  margin-right: auto;
+}
+.ais-chat button {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: inherit;
+  border-radius: 6px;
+  padding: 4px 9px;
+  margin: 2px;
+  cursor: pointer;
+}
+.ais-chat button:hover {
+  background: var(--accent-weak);
+}
+.ais-chat details {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.ais-chat summary {
+  cursor: pointer;
+  color: var(--link);
+}
+.ais-chat pre {
+  white-space: pre-wrap;
+  font: inherit;
+  background: var(--surface-2);
+  padding: 8px;
+}
+.ais-chat [role='alert'] {
+  color: var(--warn);
+}
+.ais-chat small {
+  color: var(--muted);
+}

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import type { DraftTarget } from '../ai-studio/core/model';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ArrowUpRight,
@@ -15,6 +16,7 @@ import '../ai-studio/story/story.css';
 import { useProvider } from '../ai-studio/core/provider';
 import { type Book, type Chapter, type Scene, type Evidence, type Entry, inspectBook, kinds } from './model';
 type Props = {
+  target?: DraftTarget;
   book: Book;
   chapter: Chapter;
   scene: Scene;
@@ -32,14 +34,14 @@ const tabs = [
   ['대사', MessagesSquare],
   ['검색 · AI', Search],
 ] as const;
-function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
+function Find({ refs, jump, target }: { target?: DraftTarget; refs: Evidence[]; jump: Props['jump'] }) {
   const [term, search] = useState('');
   const [answer, set] = useState<{ text: string; source?: Evidence }>();
   const [busy, wait] = useState(false);
   const { generate, dialog, label, provider } = useProvider();
   const navigate = useNavigate();
   const job = useRef<AbortController | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     set(undefined);
     wait(false);
     return () => {
@@ -70,6 +72,7 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
         term;
       const raw = await generate({
         task: '시나리오 원고 질문',
+        target,
         prompt,
         signal: id.signal,
       });
@@ -121,7 +124,7 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
             wait(false);
           }}
         >
-          질문 취소
+          {provider === 'local' ? '질문 취소' : '미리보기 중지'}
         </button>
       ) : (
         <button className="sw-save" disabled={!label || !term.trim() || !refs.length} onClick={ask}>
@@ -153,7 +156,7 @@ function Find({ refs, jump }: { refs: Evidence[]; jump: Props['jump'] }) {
   );
 }
 const empty: Index = { refs: [], edges: [], suggestions: [] };
-export default function Tools({ book, chapter, scene, update, jump, dirty, locked }: Props) {
+export default function Tools({ book, chapter, scene, update, jump, dirty, locked, target }: Props) {
   const [tab, show] = useState(0);
   const [name, type] = useState('');
   const [kind, pick] = useState<Entry['kind']>('인물');
@@ -433,7 +436,7 @@ export default function Tools({ book, chapter, scene, update, jump, dirty, locke
             </label>
           </>
         )}
-        {tab === 5 && <Find refs={refs} jump={jump} />}
+        {tab === 5 && <Find target={target} refs={refs} jump={jump} />}
       </div>
     </aside>
   );

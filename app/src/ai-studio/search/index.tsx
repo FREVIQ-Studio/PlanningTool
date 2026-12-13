@@ -21,7 +21,7 @@ import {
 import './search.css';
 
 export interface StudioContext {
-  generate(request: { task: string; prompt: string; signal?: AbortSignal }): Promise<string>;
+  generate(request: import('../core/model').Request): Promise<string>;
   openSource(ref: Ref): void;
   notify(message: string): void;
   /** Exact provider/model label. The core must also confirm the actual destination at dispatch. */
@@ -240,8 +240,8 @@ function Search({ ctx }: { ctx: StudioContext }) {
     const q = sample || query.trim();
     if (sample) setQuery(sample);
     if (!q) return;
-    if (direct && !ctx.aiTarget?.startsWith('로컬 AI')) {
-      setNotice('AI 연결에서 로컬 AI를 선택하세요.');
+    if (direct && !ctx.aiTarget) {
+      setNotice('설정에서 기본 AI를 선택하세요.');
       return;
     }
     setPreview(undefined);
@@ -303,6 +303,10 @@ function Search({ ctx }: { ctx: StudioContext }) {
       setResults(found);
       if ((sample || direct) && found[0].hits.length && ctx.aiTarget?.startsWith('로컬 AI'))
         ask(found[0], ctx.aiTarget);
+      else if (direct && found[0].hits.length) {
+        setRecipient(ctx.aiTarget?.trim() ?? '');
+        setPreview(found[0]);
+      }
       setHistory((h) => ({ ...h, [key]: [q, ...(h[key] ?? []).filter((x) => x !== q)].slice(0, 10) }));
     });
   }
@@ -314,10 +318,6 @@ function Search({ ctx }: { ctx: StudioContext }) {
         setNotice('AI 제공자와 모델을 선택하고 전송 대상을 다시 확인하세요.');
         return;
       }
-      if (selection.id && !destination.startsWith('로컬 AI')) {
-        setNotice('선택한 기획서 질문은 로컬 AI에서만 사용할 수 있습니다.');
-        return;
-      }
       const hits = r.hits.slice(0, 5);
       const prompt = [
         (selection.current ? '현재 리비전은 확정 전 초안일 수 있습니다. ' : '') +
@@ -327,7 +327,12 @@ function Search({ ctx }: { ctx: StudioContext }) {
       ].join('\n');
       let raw: string;
       try {
-        raw = await ctx.generate({ task: '기획서 출처 질문', prompt, signal: s });
+        const hit = hits[0];
+        const target =
+          hit?.base && hits.every((h) => h.revisionId === hit.revisionId)
+            ? { id: Number(hit.docId), title: hit.title, base: hit.base }
+            : undefined;
+        raw = await ctx.generate({ task: '기획서 출처 질문', target, prompt, signal: s });
       } catch (e) {
         if (!s.aborted)
           setNotice(
@@ -462,7 +467,7 @@ function Search({ ctx }: { ctx: StudioContext }) {
           <p>
             {!selection.current && !selected.latest_published_rev_id
               ? '아직 확정된 리비전이 없습니다. 초안을 사용하려면 현재 리비전을 직접 선택하세요.'
-              : '이 기획서의 선택한 버전만 이 PC에서 사용합니다.'}
+              : '선택한 버전에서 관련 문단을 찾습니다. 외부 AI로 보낼 내용은 먼저 확인할 수 있습니다.'}
           </p>
         </aside>
       ) : (
@@ -495,7 +500,7 @@ function Search({ ctx }: { ctx: StudioContext }) {
           }}
         />
         <button className="fs-primary" disabled={!!busy || !query.trim()}>
-          {selected ? '이 기획서에 로컬 질문' : '로컬 검색'}
+          {selected ? '이 기획서에 질문' : '로컬 검색'}
         </button>
       </form>
       <div>
@@ -556,7 +561,7 @@ function Search({ ctx }: { ctx: StudioContext }) {
               <button
                 disabled={!!busy}
                 onClick={() => {
-                  if (selection.id) {
+                  if (selection.id && ctx.aiTarget?.startsWith('로컬 AI')) {
                     ask(r, ctx.aiTarget?.trim() ?? '');
                     return;
                   }

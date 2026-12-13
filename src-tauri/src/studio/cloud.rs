@@ -9,7 +9,6 @@ mod console;
 const INSTALL: &str = "AI 연결 설정에서 공식 프로그램을 설치하세요.";
 const LOGIN: &str = "AI 연결 설정에서 구독 계정으로 로그인하세요.";
 const CANCEL: &str = "취소했습니다.";
-const TIMEOUT: &str = "120초가 지났습니다. 다시 시도하세요.";
 const TEAM: &str =
     "현재 팀 계정과 연결할 수 없습니다. Folio에 다시 로그인하고 같은 버전의 pt를 확인하세요.";
 
@@ -183,7 +182,8 @@ pub(super) async fn generate(
     origin: String,
     prompt: String,
     flag: Arc<AtomicBool>,
-) -> Result<String, String> {
+    bridge: Bridge,
+) -> Result<(), String> {
     let pt = crate::cli_exe(window.app_handle()).ok_or(TEAM)?;
     tauri::async_runtime::spawn_blocking(move || {
         let exe = p.program().ok_or(INSTALL)?;
@@ -201,7 +201,7 @@ pub(super) async fn generate(
             return Err(TEAM.into());
         }
         tauri::async_runtime::block_on(console::run(
-            exe, pt, p, profile, storage, origin, prompt, flag,
+            exe, pt, p, profile, storage, origin, prompt, flag, bridge,
         ))
     })
     .await
@@ -223,7 +223,8 @@ pub(super) async fn generate(
     _: String,
     _: String,
     _: Arc<AtomicBool>,
-) -> Result<String, String> {
+    _: Bridge,
+) -> Result<(), String> {
     Err(INSTALL.into())
 }
 

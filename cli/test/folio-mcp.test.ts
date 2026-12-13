@@ -9,9 +9,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ensureBuilt, makeHome, repo } from './helpers';
 
-it.skipIf(process.platform !== 'win32')(
-  'ignores the old pt profile and exposes only the approved context and one proposal',
-  async () => {
+it.skipIf(process.platform !== 'win32').each([false, true])(
+  'ignores stale profiles, accepts multiple proposals and scopes team access to %s',
+  async (readTeam) => {
     ensureBuilt();
     const home = makeHome();
     const session = randomUUID();
@@ -39,18 +39,26 @@ it.skipIf(process.platform !== 'win32')(
         }),
       );
       socket = (await connected)[0] as Socket;
-      socket.write(JSON.stringify({ origin, prompt: '승인된 원고' }) + '\n');
+      socket.write(JSON.stringify({ origin, readTeam, prompt: '승인된 원고' }) + '\n');
       await ready;
-      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['pt_context', 'pt_propose']);
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
+        'pt_context',
+        'pt_propose',
+        ...(readTeam ? ['pt_search', 'pt_read'] : []),
+      ]);
       expect((await client.callTool({ name: 'pt_context' })).content).toEqual([
         { type: 'text', text: '승인된 원고' },
       ]);
       expect((await client.callTool({ name: 'pt_danger' })).isError).toBe(true);
-      const data = once(socket, 'data');
-      const submit = () => client.callTool({ name: 'pt_propose', arguments: { text: '초안' } });
-      expect((await submit()).isError).toBe(false);
-      expect(JSON.parse((await data)[0].toString())).toEqual({ text: '초안' });
-      expect((await submit()).isError).toBe(true);
+      for (const kind of ['propose', 'propose', 'read', 'search']) {
+        const data = once(socket, 'data');
+        const call = client.callTool({ name: 'pt_' + kind, arguments: { text: '12' } });
+        if (kind === 'propose' || readTeam) {
+          expect(JSON.parse((await data)[0].toString())).toEqual({ kind, text: '12' });
+          socket.write(JSON.stringify({ text: '결과', error: false }) + '\n');
+          expect((await call).isError).toBe(false);
+        } else expect((await call).isError).toBe(true);
+      }
     } finally {
       socket?.destroy();
       await client.close();

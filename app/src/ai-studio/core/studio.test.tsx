@@ -1,3 +1,4 @@
+import { Conversations } from './conversations';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -16,7 +17,7 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseReq
 const { invoke, toast, rpc } = vi.hoisted(() => ({ invoke: vi.fn(), toast: vi.fn(), rpc: vi.fn() }));
 const team = vi.hoisted(() => ({ projectUrl: undefined as string | undefined }));
 vi.mock('../../lib/project', () => team);
-vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
+vi.mock('@tauri-apps/api/core', () => ({ Channel: class {}, invoke, isTauri: () => true }));
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
     profile: { id: 'fixture', status: 'active', role: 'viewer' },
@@ -25,7 +26,7 @@ vi.mock('../../auth/AuthProvider', () => ({
   }),
 }));
 vi.mock('../../components/ui', () => ({ useToast: () => toast, useAsk: () => async () => ({}) }));
-vi.mock('../../lib/api', () => ({ rpc }));
+vi.mock('../../lib/api', () => ({ rpc, select: async () => ({ id: 1, head_rev_no: 1 }) }));
 vi.mock('../../lib/queries', () => ({
   useDocuments: () => ({ data: [{ id: 1, title: '테스트', head_rev_id: 11 }] }),
   useRevisionList: () => ({
@@ -107,7 +108,21 @@ it('restores valid panels once and moves across tabs and zones', () => {
 function show(connected = true) {
   if (connected) localStorage.setItem('folio.studio.1.fixture.provider', 'codex');
   localStorage.setItem('folio.studio.1.fixture.layout', JSON.stringify({ active: { right: 'assistant' } }));
-  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Studio /> }])} />);
+  render(
+    <RouterProvider
+      router={createMemoryRouter([
+        {
+          path: '/',
+          element: (
+            <>
+              <Studio />
+              <Conversations />
+            </>
+          ),
+        },
+      ])}
+    />,
+  );
   fireEvent.click(screen.getAllByRole('button', { name: 'AI 연결' })[0]);
 }
 it('blocks generation until a provider is selected', () => {
@@ -181,10 +196,11 @@ it('requires fresh consent before every invoke and cancels a live request', asyn
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith(
       'studio_generate',
-      expect.objectContaining({ provider: 'codex', prompt: '가상 질문', consent: true }),
+      expect.objectContaining({ provider: 'codex', prompt: '가상 질문', consent: true, readTeam: false }),
     ),
   );
-  fireEvent.click(screen.getByText('취소'));
+  expect(screen.queryByText('이번만 동의하고 전송')).toBeNull();
+  fireEvent.click(screen.getByText('끝내기'));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith('studio_cancel', { id: invoke.mock.calls[0][1].id }),
   );
@@ -202,7 +218,13 @@ it('rejects a provider change after opening consent', async () => {
 
 it('warns about stale pt before sharing the chosen revision with this team only', async () => {
   team.projectUrl = 'https://team.invalid';
-  invoke.mockResolvedValueOnce(true).mockResolvedValueOnce('제안서');
+  invoke
+    .mockResolvedValueOnce(true)
+    .mockImplementationOnce((_, args) => {
+      args.events.onmessage({ kind: 'propose', text: '제안서', request: 'p' });
+      return new Promise(() => {});
+    })
+    .mockResolvedValue(undefined);
   show();
   fireEvent.change(screen.getByLabelText('기획서'), { target: { value: '1' } });
   fireEvent.change(screen.getByLabelText('리비전'), { target: { value: 'id:10' } });
@@ -212,7 +234,7 @@ it('warns about stale pt before sharing the chosen revision with this team only'
   expect(invoke.mock.calls).toEqual([['studio_team', { profile: 'fixture', origin: team.projectUrl }]]);
   expect(screen.getByText(/가상 질문.*과거 원문/)).toBeTruthy();
   fireEvent.click(send);
-  await screen.findByText('제안서');
+  await screen.findAllByText('제안서');
   expect(invoke).toHaveBeenCalledWith(
     'studio_generate',
     expect.objectContaining({

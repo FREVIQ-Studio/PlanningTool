@@ -24,7 +24,7 @@ import './knowledge.css';
 import { useUnsavedGuard } from '../../lib/unsaved';
 
 export interface StudioContext {
-  generate(request: { task: string; prompt: string; signal?: AbortSignal }): Promise<string>;
+  generate(request: import('../core/model').Request): Promise<string>;
   openSource(ref: { docId: string; revision?: string; blockId?: string }): void;
   notify(message: string): void;
   providerLabel?: string;
@@ -243,7 +243,7 @@ function Knowledge({ ctx }: { ctx: StudioContext }) {
       execute: async (signal) => {
         if (ctx.providerLabel !== destination)
           throw Error('AI 대상이 바뀌었습니다. 전송 범위를 다시 확인하세요.');
-        const response = await ctx.generate({ task: 'knowledge.extract', prompt, signal });
+        const response = await ctx.generate({ task: 'knowledge.extract', target: { id: d.id, title: d.title, base: d.rev }, prompt, signal });
         if (signal.aborted) return;
         const found = aiSuggestions(response, d);
         setAI((prev) => [...found, ...prev].slice(0, 500));

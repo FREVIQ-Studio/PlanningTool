@@ -156,12 +156,25 @@ it('한 기획서의 확정본만 골라 로컬 질문하고 원문을 연다', 
   fireEvent.click(ui.getByText('취소'));
   fireEvent.change(ui.getByLabelText('질문할 팀 기획서'), { target: { value: '1' } });
   fireEvent.change(input, { target: { value: '포션' } });
-  await act(async () => fireEvent.click(ui.getByText('이 기획서에 로컬 질문')));
+  await act(async () => fireEvent.click(ui.getByText('이 기획서에 질문')));
   expect(ctx.generate).not.toHaveBeenCalled();
   ctx.aiTarget = '로컬 AI (Hugging Face)';
-  await act(async () => fireEvent.click(ui.getByText('이 기획서에 로컬 질문')));
+  await act(async () => fireEvent.click(ui.getByText('이 기획서에 질문')));
   expect(ctx.generate).toHaveBeenCalledOnce();
   expect(ui.getByText('50골드입니다.')).toBeTruthy();
   await act(async () => fireEvent.click(ui.getAllByText(/DOC-1 v1/)[0]));
   expect(ctx.openSource).toHaveBeenCalledWith({ docId: '1', revision: '1', blockId: 'p1' });
+});
+
+it('선택 문서의 외부 질문은 동의 뒤에도 원본 리비전을 유지한다', async () => {
+  const { ui, input, ctx } = await setup();
+  fireEvent.click(ui.getByText('취소'));
+  fireEvent.change(ui.getByLabelText('질문할 팀 기획서'), { target: { value: '1' } });
+  fireEvent.change(input, { target: { value: '포션' } });
+  await act(async () => fireEvent.click(ui.getByText('이 기획서에 질문')));
+  expect(ctx.generate).not.toHaveBeenCalled();
+  await act(async () => fireEvent.click(ui.getByText('동의하고 질문')));
+  expect(ctx.generate).toHaveBeenCalledWith(
+    expect.objectContaining({ target: { id: 1, title: '상점', base: 3 } }),
+  );
 });

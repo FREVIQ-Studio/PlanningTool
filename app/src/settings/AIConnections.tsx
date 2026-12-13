@@ -30,7 +30,7 @@ function Connection({ provider }: { provider: Remote }) {
     const id = crypto.randomUUID();
     active.current = id;
     work(action);
-    notify(action === 'login' ? '새 창에서 구독 계정으로 로그인하세요. 최대 2분 기다립니다.' : '확인 중…');
+    notify(action === 'login' ? '새 창에서 구독 계정으로 로그인하세요.' : '확인 중…');
     try {
       const next = await invoke<State>('studio_check', { id, provider, action });
       if (active.current !== id) return;

@@ -116,6 +116,65 @@ pub fn studio_cancel(window: WebviewWindow, id: String) -> Result<(), String> {
     Ok(())
 }
 
+type Response = tokio::sync::oneshot::Sender<Value>;
+static REPLIES: LazyLock<Mutex<HashMap<(String, Uuid), Response>>> =
+    LazyLock::new(Default::default);
+struct PendingReply(String, Uuid);
+impl Drop for PendingReply {
+    fn drop(&mut self) {
+        if let Ok(mut map) = REPLIES.lock() {
+            map.remove(&(self.0.clone(), self.1));
+        }
+    }
+}
+type RetryMap = HashMap<(String, Uuid), Arc<tokio::sync::Notify>>;
+static RETRIES: LazyLock<Mutex<RetryMap>> = LazyLock::new(Default::default);
+#[tauri::command]
+pub fn studio_retry(window: WebviewWindow, id: String) -> Result<(), String> {
+    allowed(&window)?;
+    let key = (
+        window.label().to_owned(),
+        Uuid::parse_str(&id).map_err(|_| FAILED)?,
+    );
+    RETRIES
+        .lock()
+        .map_err(|_| FAILED)?
+        .get(&key)
+        .ok_or(FAILED)?
+        .notify_one();
+    Ok(())
+}
+
+pub(super) struct Bridge {
+    retry: Arc<tokio::sync::Notify>,
+    label: String,
+    read_team: bool,
+    events: tauri::ipc::Channel<Value>,
+}
+#[tauri::command]
+pub fn studio_reply(
+    window: WebviewWindow,
+    request: String,
+    text: String,
+    error: bool,
+) -> Result<(), String> {
+    allowed(&window)?;
+    let key = (
+        window.label().to_owned(),
+        Uuid::parse_str(&request).map_err(|_| FAILED)?,
+    );
+    let tx = REPLIES
+        .lock()
+        .map_err(|_| FAILED)?
+        .remove(&key)
+        .ok_or(FAILED)?;
+    if text.len() > 262144 {
+        return Err(OUTPUT.into());
+    }
+    tx.send(serde_json::json!({"text":text,"error":error}))
+        .map_err(|_| FAILED.into())
+}
+
 #[tauri::command]
 pub async fn studio_generate(
     window: WebviewWindow,
@@ -125,7 +184,9 @@ pub async fn studio_generate(
     profile: String,
     prompt: String,
     consent: bool,
-) -> Result<String, String> {
+    read_team: bool,
+    events: tauri::ipc::Channel<Value>,
+) -> Result<(), String> {
     allowed(&window)?;
     if window.app_handle().config().identifier == "com.planningtool.localai1213" {
         return Err("이 빌드에서는 로컬 AI만 사용할 수 있습니다.".into());
@@ -146,7 +207,27 @@ pub async fn studio_generate(
         }
         jobs.insert(key.clone(), cancel.clone());
     }
-    let result = cloud::generate(&window, provider, profile, origin, prompt, cancel).await;
+    let retry = Arc::new(tokio::sync::Notify::new());
+    RETRIES
+        .lock()
+        .map_err(|_| FAILED)?
+        .insert(key.clone(), retry.clone());
+    let result = cloud::generate(
+        &window,
+        provider,
+        profile,
+        origin,
+        prompt,
+        cancel,
+        Bridge {
+            retry,
+            label: key.0.clone(),
+            read_team,
+            events,
+        },
+    )
+    .await;
+    RETRIES.lock().map_err(|_| FAILED)?.remove(&key);
     JOBS.lock().map_err(|_| FAILED)?.remove(&key);
     result
 }
@@ -250,6 +331,27 @@ fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closing_window_cancels_its_jobs_and_drops_waiting_replies() {
+        let key = ("studio-fixture".to_owned(), Uuid::new_v4());
+        let cancel = Arc::new(AtomicBool::new(false));
+        JOBS.lock().unwrap().insert(key.clone(), cancel.clone());
+        cancel_window("other");
+        assert!(!cancel.load(Ordering::Acquire));
+        let pending = PendingReply(key.0.clone(), key.1);
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        REPLIES.lock().unwrap().insert(key.clone(), tx);
+        cancel_window(&key.0);
+        assert!(cancel.load(Ordering::Acquire));
+        drop(pending);
+        assert!(matches!(
+            rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        assert!(!REPLIES.lock().unwrap().contains_key(&key));
+        JOBS.lock().unwrap().remove(&key);
+    }
+
     #[test]
     fn child_fixture() {
         if env::var("FOLIO_SYNTHETIC_CHILD").is_ok() {

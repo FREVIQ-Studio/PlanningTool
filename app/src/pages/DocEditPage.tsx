@@ -1,3 +1,4 @@
+import { useDraftReceiver } from '../ai-studio/core/conversations';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useUnsavedGuard } from '../lib/unsaved';
@@ -251,6 +252,13 @@ function DocumentEdit() {
 
   if (!canEdit) return <div className="page"><ErrorBox error="편집 권한이 없습니다." /></div>;
   // 오류·삭제를 로딩보다 먼저 본다 (조회 실패 시 무한 로딩 방지, DESIGN-v2 B9)
+  useDraftReceiver(docId, (target, text) => {
+    if (target.scene || target.base !== base || !canEdit || !editLease.held || saving || conflict || restoreOffer ||
+        doc.data?.kind !== 'markdown' || doc.data.deleted_at || doc.data.head_rev_no !== base) return false;
+    setMode('markdown');
+    setContent((previous) => [previous, text].filter(Boolean).join('\n\n'));
+    return true;
+  });
   const gate = editorGate({ docLoading: doc.isLoading, docError: doc.error ?? head.error, doc: doc.data, headLoading: head.isLoading, base });
   if (gate === 'error') return <div className="page"><ErrorBox error={doc.error ?? head.error ?? '기획서를 찾을 수 없습니다.'} /><Link to="/docs">기획서 목록으로</Link></div>;
   if (gate === 'deleted') return <div className="page"><ErrorBox error="삭제된 기획서는 편집할 수 없습니다. 관리자가 복원한 뒤 편집하세요." /><Link to={`/docs/${docId}`}>문서로 돌아가기</Link></div>;

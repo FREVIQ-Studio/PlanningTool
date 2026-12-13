@@ -147,6 +147,11 @@ describe('CLI e2e (PGlite)', () => {
     expect(r.code, r.stdout).toBe(0);
     expect(r.out.data.some((a: any) => a.mime === 'text/html' && /\.html$/.test(a.original_name)), r.stdout).toBe(true);
 
+    r = await pt('ai', ['issue', 'create', '--title', '재현 양식', '--type', 'bug', '--description', '가끔 그럼', '--repro-map', 'L_Arena_01', '--repro-run', 'package', '--repro-net', 'client', '--repro-steps', '방을 만든다\n문을 연다']);
+    expect(r.code, r.stdout).toBe(0);
+    r = await pt('ai', ['issue', 'get', '--target', String(r.out.data.id)]);
+    expect(r.out.data.description).toBe('가끔 그럼\n\n### 재현 정보\n\n- 맵: L_Arena_01\n- 실행 방식: 패키지\n- 네트워크: 클라이언트\n\n**재현 순서**\n\n1. 방을 만든다\n2. 문을 연다');
+
     r = await pt('ai', ['attach', 'upload', '--doc', docId, '--files', html]);
     expect(r.code, r.stdout).toBe(0);
     const exe = file('bad.exe', 'MZ');

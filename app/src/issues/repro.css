@@ -1,0 +1,7 @@
+.repro { margin: var(--sp-3) 0 var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.repro-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: var(--sp-2) var(--sp-3); border: 0; background: none; color: var(--text); font-weight: 600; text-align: left; cursor: pointer; }
+.repro-toggle:focus-visible { outline: var(--focus); border-radius: var(--r-md); }
+.repro-toggle .muted { font-weight: 400; }
+.repro-body { padding: 0 var(--sp-3) var(--sp-3); }
+.repro-grid { margin-bottom: var(--sp-3); }
+.repro-body > :last-child { margin-bottom: 0; }

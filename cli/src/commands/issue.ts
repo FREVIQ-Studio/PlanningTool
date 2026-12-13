@@ -1,6 +1,7 @@
 // 8.11 이슈
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { EMPTY_REPRO, reproFilled, withRepro, type ReproForm } from '../../../app/src/lib/reproForm';
 import type { Ctx } from '../core/context';
 import { PtError, nextStep, usage } from '../core/errors';
 import { decodeCursor, encodeCursor } from '../core/ids';
@@ -69,6 +70,22 @@ async function buildPatch(ctx: Ctx, a: Record<string, unknown>): Promise<Record<
   return p;
 }
 
+// 앱의 언리얼 재현 양식과 같은 글을 설명 끝에 붙인다(모두 선택)
+const reproFields = {
+  repro_map: z.string().max(200).optional().describe('재현 양식: 맵'),
+  repro_run: z.enum(['pie', 'standalone', 'package']).optional().describe('재현 양식: 실행 방식'),
+  repro_net: z.enum(['single', 'host', 'client', 'server']).optional().describe('재현 양식: 네트워크'),
+  repro_version: z.string().max(200).optional().describe('재현 양식: 실행 파일 버전'),
+  repro_steps: z.string().optional().describe('재현 양식: 재현 순서(줄마다 한 단계, 번호는 자동)'),
+  repro_expected: z.string().optional().describe('재현 양식: 기대 결과'),
+  repro_actual: z.string().optional().describe('재현 양식: 실제 결과'),
+};
+function reproOf(a: Record<string, unknown>): ReproForm {
+  const f: Record<string, unknown> = { ...EMPTY_REPRO };
+  for (const k of Object.keys(EMPTY_REPRO)) if (a[`repro_${k}`] !== undefined) f[k] = a[`repro_${k}`];
+  return f as unknown as ReproForm;
+}
+
 function parseSetsSafe(sets: string[] | undefined) {
   try { return parseSets(sets); } catch (e) { throw usage((e as Error).message); }
 }
@@ -127,11 +144,14 @@ export const issueCommands = [
   }),
   cmd({
     name: 'issue.create', summary: '이슈 만들기(--attach로 스크린샷·HTML 첨부)', risk: 'W', cap: 'issue.write', human: 'viewer', positional: ['title'],
-    examples: ['pt issue create "로그인 버튼이 안 눌림" --type bug --priority p1 --build 0.0.4 --attach shot.png'],
-    args: z.object({ ...patchFields, title: z.string().trim().min(1).max(200), build: A.optRef('빌드'), item: A.optRef('ITEM-45'), attach: A.list('첨부 파일(여러 개)'), set: A.sets }),
+    examples: ['pt issue create "로그인 버튼이 안 눌림" --type bug --priority p1 --build 0.0.4 --attach shot.png',
+      'pt issue create "문이 안 열림" --type bug --repro-map L_Arena_01 --repro-run package --repro-net client --repro-version 0.4.2-1834 --repro-actual "호스트에서만 열린다"'],
+    args: z.object({ ...patchFields, ...reproFields, title: z.string().trim().min(1).max(200), build: A.optRef('빌드'), item: A.optRef('ITEM-45'), attach: A.list('첨부 파일(여러 개)'), set: A.sets }),
     async run(ctx, a) {
       const p = await buildPatch(ctx, a);
       p.title = a.title;
+      const repro = reproOf(a);
+      if (reproFilled(repro)) p.description = withRepro(String(p.description ?? ''), repro);
       if (a.build) p.build_id = (await buildRef(ctx, a.build)).id;
       if (a.item) p.item_id = itemId(a.item);
       const id = await ctx.write<number>('create_issue', { p });

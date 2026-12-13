@@ -5,7 +5,11 @@ import { ISSUE_PRIORITY_LABEL, ISSUE_TYPE_LABEL, useInvalidateLaneB, useMembers 
 import { rpc } from '../lib/api';
 import { DISCIPLINE } from '../lib/format';
 import { useRun, useToast } from '../components/ui';
-import { appendImagesToNewIssue, useIssueImageDrop } from '../lib/issueAttachments';
+import { appendRefsToIssue, uploadIssueImage, useIssueImageDrop } from '../lib/issueAttachments';
+import { withRepro } from '../lib/reproForm';
+import { ShotTray } from '../shots/ShotTray';
+import { addShots, uploadShots, type Shot } from '../shots/shots';
+import { ReproFields, useReproForm } from './ReproFields';
 import { Button, Dialog } from '../components/ui/index';
 
 export function IssueCreateDialog({
@@ -42,9 +46,10 @@ export function IssueCreateDialog({
   const [dueDate, setDueDate] = useState<string>('');
   const [labelsRaw, setLabelsRaw] = useState<string>('');
   const [saving, setSaving] = useState(false);
-  const [shots, setShots] = useState<File[]>([]);
+  const [shots, setShots] = useState<Shot[]>([]);
+  const repro = useReproForm();
   const toast = useToast();
-  const drop = useIssueImageDrop({ issueId: null, onFiles: (f) => setShots((s) => [...s, ...f].slice(0, 5)), onError: (m) => toast(m, 'err') });
+  const drop = useIssueImageDrop({ issueId: null, onFiles: (f) => setShots((s) => addShots(s, f)), onError: (m) => toast(m, 'err') });
 
   const buildItems = (items.data ?? []).filter((i) => buildId && i.build_id === Number(buildId));
   const activeHumans = (members.data ?? []).filter((m) => m.status === 'active' && !m.is_ai);
@@ -55,11 +60,12 @@ export function IssueCreateDialog({
   const submit = async () => {
     if (!title.trim() || saving || viewerNeedsItem) return;
     setSaving(true);
+    const fullDescription = withRepro(description, repro.value);
     const labels = labelsRaw.split(',').map((s) => s.trim()).filter(Boolean);
     const id = await run(() => rpc<number>('create_issue', {
       p: {
         title: title.trim(),
-        description,
+        description: fullDescription,
         type,
         priority,
         build_id: buildId ? Number(buildId) : null,
@@ -72,10 +78,11 @@ export function IssueCreateDialog({
     }), '이슈를 만들었습니다.');
     if (id && shots.length) {
       // 이슈를 먼저 만든 뒤 스크린샷을 올리고 설명 끝에 붙인다. 실패해도 이슈는 남는다.
-      await run(() => appendImagesToNewIssue(id, shots, description), `첨부 ${shots.length}개를 붙였습니다.`);
+      await run(() => uploadShots(shots, (f) => uploadIssueImage(id, f)).then((refs) => appendRefsToIssue(id, refs, fullDescription)), `첨부 ${shots.length}개를 붙였습니다.`);
     }
     setSaving(false);
     if (id) {
+      repro.remember();
       invalidate(id);
       onCreated?.(id, buildId ? Number(buildId) : null);
       onClose();
@@ -146,10 +153,8 @@ export function IssueCreateDialog({
         <label className={`field v040-dropzone${drop.over ? ' v040-drop-over' : ''}`} {...drop.bind}><span>설명 (마크다운, 16KiB 이하)</span>
           <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="재현 방법, 요구사항, 참고 링크 등 · 스크린샷은 Ctrl+V 또는 끌어 놓기, HTML 파일은 끌어 놓기" />
         </label>
-        {shots.length > 0 && <div className="row gap wrap small">
-          <span className="muted">만들면 붙일 첨부:</span>
-          {shots.map((f, k) => <span key={k} className="badge">{f.name || `스크린샷 ${k + 1}`} <button type="button" className="link" aria-label="빼기" onClick={() => setShots((s) => s.filter((_, j) => j !== k))}>×</button></span>)}
-        </div>}
+        <ShotTray shots={shots} onChange={setShots} busy={saving} label="만들면 붙일 첨부" />
+        <ReproFields repro={repro} />
         <button type="submit" hidden />
       </form>
     </Dialog>

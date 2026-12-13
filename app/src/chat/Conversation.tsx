@@ -12,6 +12,8 @@ import { channelTitle, typingUsers, type ChatData, type Pending } from './store'
 import { DayDivider, MessageRow, needsDayDivider } from './MessageRow';
 import { PinsButton } from './PinSave';
 import { ChatComposer } from './ChatComposer';
+import { canThreadNotify } from './threadNotify';
+import { ThreadNotifyButton } from './ThreadNotifyButton';
 import { ChatText } from './ChatText';
 import { VirtualList } from './VirtualList';
 import { CallBanner, CallButton, CallRecord, CallScreens, isCallRecord } from './CallParts';
@@ -204,6 +206,7 @@ export function ThreadPanel({ ctl, data, rootId, channel, onClose, readOnly }: {
   const disabled = channel?.archived_at ? '보관된 채널입니다.' : readOnly ? '앱 버전이 낮아 읽기만 할 수 있습니다.' : t?.root?.deleted_at ? '삭제된 메시지에는 답글을 달 수 없습니다.' : null;
   return <aside className="chat-thread" aria-label="스레드">
     <header className="chat-thread-head"><strong className="chat-thread-title">{t?.root?.title ?? '스레드'}</strong>{channel && <span className="muted">#{channelTitle(channel, data.users, data.me?.id)}</span>}
+      {canThreadNotify(ctl, t?.root ?? undefined) && <ThreadNotifyButton ctl={ctl} root={t!.root!} />}
       <IconButton label="스레드 닫기" onClick={onClose}><X size={16} /></IconButton></header>
     <div className="chat-thread-body">
       {!t?.root ? <div className="chat-loading">불러오는 중…</div> : <>

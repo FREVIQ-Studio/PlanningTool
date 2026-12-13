@@ -290,6 +290,8 @@ export async function startMockMessenger(o: MockOptions) {
       const sel = all.slice(0, query.limit as number);
       return { root: msgView(root), replies: sel.map(msgView), has_more: all.length > sel.length };
     },
+    'threads.subscribe': ({ uid, params }) => threadSub(params.message_id as number, uid, true),
+    'threads.unsubscribe': ({ uid, params }) => threadSub(params.message_id as number, uid, false),
     'reactions.add': ({ uid, params, body }) => {
       const x = messageFor(params.message_id as number, uid);
       if (!x.reactions.has(String(body.emoji)) && x.reactions.size >= LIMITS.reactionsPerMessageMax) fail('PT422', 'too_many_reactions', '반응 종류가 너무 많습니다.');
@@ -420,6 +422,11 @@ export async function startMockMessenger(o: MockOptions) {
       fail('PT404', 'not_found', '파일을 찾을 수 없습니다.');
     }
     return f!;
+  }
+
+  function threadSub(id: number, uid: string, on: boolean) {
+    if (messageFor(id, uid).thread_root_id !== null) fail('PT422', 'thread_root_invalid', '스레드 뿌리 메시지가 아닙니다.');
+    return { root_id: id, subscribed: on, duplicate: false };
   }
 
   // ── 경로 표 → 처리 ──

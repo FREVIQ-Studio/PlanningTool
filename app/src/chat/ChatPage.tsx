@@ -208,7 +208,7 @@ function ThreadsView({ ctl, data }: { ctl: ChatController; data: ChatData }) {
   }).catch((e) => setErr(errorText(e)));
   useEffect(() => { void load(); }, [ctl]); // eslint-disable-line react-hooks/exhaustive-deps
   return <section className="chat-list-view" aria-label="스레드">
-    <header className="chat-head"><h2>스레드</h2><span className="muted small">내가 쓰거나 답글을 단 스레드</span></header>
+    <header className="chat-head"><h2>스레드</h2><span className="muted small">내가 쓰거나 답글을 달았거나 알림을 켠 스레드</span></header>
     <div className="chat-list-body">
       {err && <div className="banner err">{err}</div>}
       {!rows ? <div className="chat-loading">불러오는 중…</div> : !rows.length ? <div className="chat-empty">참여한 스레드가 없습니다.</div>

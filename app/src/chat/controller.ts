@@ -400,6 +400,10 @@ export class ChatController {
   threads(cursor?: string) {
     return this.t.request('threadList', { query: { cursor, limit: 30 } as never });
   }
+  /** 스레드 답글 알림 받기·끄기(답글을 쓰지 않아도). 서버가 정한 값을 돌려준다 */
+  async setThreadNotify(rootId: number, on: boolean): Promise<boolean> {
+    return (await this.t.request(on ? 'threadSubscribe' : 'threadUnsubscribe', { params: { message_id: rootId } })).subscribed;
+  }
   typing(channelId: number, threadRootId: number | null): void {
     void this.t.typing(channelId, threadRootId).catch(() => {});
   }

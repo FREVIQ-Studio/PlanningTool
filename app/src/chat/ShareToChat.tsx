@@ -17,13 +17,14 @@ export function shareBody(title: string, target: ShareTarget, comment: string): 
   return comment.trim() ? `${comment.trim()}\n${line}` : line;
 }
 
-/** 메신저에 붙어 있을 때만 보인다 */
-export function ShareToChatButton({ title, target }: { title: string; target: ShareTarget }) {
+/** 메신저에 붙어 있을 때만 보인다. plain: 옆 단추가 기본 모양인 화면(기획서) */
+export function ShareToChatButton({ title, target, plain = false }: { title: string; target: ShareTarget; plain?: boolean }) {
   const ctl = useChatController();
   const [open, setOpen] = useState(false);
   if (!ctl) return null;
   return <>
-    <Button title="메신저 채널이나 DM으로 보내기" onClick={() => setOpen(true)}><Send size={14} /> 메신저로 공유</Button>
+    {plain ? <button type="button" title="메신저 채널이나 DM으로 보내기" onClick={() => setOpen(true)}>메신저로 공유</button>
+      : <Button title="메신저 채널이나 DM으로 보내기" onClick={() => setOpen(true)}><Send size={14} /> 메신저로 공유</Button>}
     {open && <ShareDialog ctl={ctl} title={title} target={target} onClose={() => setOpen(false)} />}
   </>;
 }

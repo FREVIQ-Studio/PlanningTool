@@ -130,7 +130,7 @@ function DocumentDetail() {
         <div className="actions">
           {!d.deleted_at && <DocCheckButton docId={d.id} tree={descendantIds(docs.data, d.id)} />}
           <button onClick={copyCode}>코드 복사</button>
-          {!d.deleted_at && <ShareToChatButton title={d.title} target={shareTarget} />}
+          {!d.deleted_at && <ShareToChatButton plain title={d.title} target={shareTarget} />}
           {canEdit && !d.deleted_at && <Link className="btn primary" to={`/docs/${d.id}/edit`}>편집</Link>}
           {canEdit && target && <button className="primary" onClick={publish}>r{target.revNo} 확정 (v{target.nextVersion})</button>}
           {canEdit && hasDraft && !target && !version && !d.deleted_at && <button onClick={() => pickTab('draft')} title="확정은 초안을 본 뒤에 할 수 있습니다">초안 보고 확정…</button>}

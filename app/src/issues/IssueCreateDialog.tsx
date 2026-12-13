@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useAllItems, useBuilds } from '../lib/queries';
 import { ISSUE_PRIORITY_LABEL, ISSUE_TYPE_LABEL, useInvalidateLaneB, useMembers } from '../lib/queries/laneB';
@@ -8,11 +8,24 @@ import { useRun, useToast } from '../components/ui';
 import { appendImagesToNewIssue, useIssueImageDrop } from '../lib/issueAttachments';
 import { Button, Dialog } from '../components/ui/index';
 
+/** 창 위쪽 '가져온 곳' 칸(메신저 메시지 등)이 제목·설명·첨부를 채울 때 쓴다. hold면 만들기를 잠시 막는다 */
+export interface IssueDraftApi {
+  title: string;
+  description: string;
+  setTitle: Dispatch<SetStateAction<string>>;
+  setDescription: Dispatch<SetStateAction<string>>;
+  setShots: Dispatch<SetStateAction<File[]>>;
+  setHold: (hold: boolean) => void;
+}
+
 export function IssueCreateDialog({
   defaultBuildId,
   defaultItemId,
   defaultType = 'task',
   title: dialogTitle = '새 이슈',
+  initialTitle = '',
+  initialDescription = '',
+  source,
   onClose,
   onCreated,
 }: {
@@ -20,6 +33,9 @@ export function IssueCreateDialog({
   defaultItemId?: number | null;
   defaultType?: 'task' | 'bug' | 'request';
   title?: string;
+  initialTitle?: string;
+  initialDescription?: string;
+  source?: (api: IssueDraftApi) => ReactNode;
   onClose: () => void;
   onCreated?: (id: number, buildId: number | null) => void;
 }) {
@@ -31,8 +47,8 @@ export function IssueCreateDialog({
   const invalidate = useInvalidateLaneB();
 
   const writableBuilds = (builds.data ?? []).filter((b) => b.status === 'planned' || b.status === 'active');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(initialTitle);
+  const [description, setDescription] = useState(initialDescription);
   const [type, setType] = useState<'task' | 'bug' | 'request'>(defaultType);
   const [priority, setPriority] = useState<'p0' | 'p1' | 'p2' | 'p3'>('p2');
   const [buildId, setBuildId] = useState<string>(defaultBuildId ? String(defaultBuildId) : '');
@@ -42,6 +58,7 @@ export function IssueCreateDialog({
   const [dueDate, setDueDate] = useState<string>('');
   const [labelsRaw, setLabelsRaw] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [hold, setHold] = useState(false);
   const [shots, setShots] = useState<File[]>([]);
   const toast = useToast();
   const drop = useIssueImageDrop({ issueId: null, onFiles: (f) => setShots((s) => [...s, ...f].slice(0, 5)), onError: (m) => toast(m, 'err') });
@@ -53,7 +70,7 @@ export function IssueCreateDialog({
   const viewerNeedsItem = !canEdit && !!buildId && !itemId;
 
   const submit = async () => {
-    if (!title.trim() || saving || viewerNeedsItem) return;
+    if (!title.trim() || saving || hold || viewerNeedsItem) return;
     setSaving(true);
     const labels = labelsRaw.split(',').map((s) => s.trim()).filter(Boolean);
     const id = await run(() => rpc<number>('create_issue', {
@@ -89,10 +106,11 @@ export function IssueCreateDialog({
       onClose={onClose}
       footer={<>
         <Button onClick={onClose}>취소</Button>
-        <Button variant="primary" disabled={!title.trim() || saving || viewerNeedsItem} onClick={submit}>만들기</Button>
+        <Button variant="primary" disabled={!title.trim() || saving || hold || viewerNeedsItem} onClick={submit}>만들기</Button>
       </>}
     >
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        {source?.({ title, description, setTitle, setDescription, setShots, setHold })}
         <label className="field"><span>제목<em className="req">*</em></span>
           <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="무엇을 해야 하나요?" />
         </label>

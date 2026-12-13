@@ -9,9 +9,9 @@ function esc(s: string): string {
 }
 
 // 본문의 공유 코드(DOC-12, DOC-12@v3, ITEM-45, BUILD-0.0.3)는 앱 안 링크로 만든다 (DESIGN 21.4 문서 간 링크)
-export const REF_SOURCE = String.raw`(?:ITEM-[1-9]\d{0,17}(?:(?:@DOC-[1-9]\d{0,17})?@v[1-9]\d{0,8})?|DOC-[1-9]\d{0,17}(?:@v[1-9]\d{0,8})?|ISSUE-[1-9]\d{0,17}|BUILD-(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})(?:-[a-z0-9]{1,20})?)`;
+export const REF_SOURCE = String.raw`(?:ITEM-[1-9]\d{0,17}(?:(?:@DOC-[1-9]\d{0,17})?@v[1-9]\d{0,8})?|DOC-[1-9]\d{0,17}(?:@v[1-9]\d{0,8})?|ISSUE-[1-9]\d{0,17}|MSG-[1-9]\d{0,14}|BUILD-(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})(?:-[a-z0-9]{1,20})?)`;
 const REF_AT = new RegExp(String.raw`^${REF_SOURCE}(?![\w@-])`);
-const REF_START = new RegExp(String.raw`(?<![\w@-])(?:DOC|ITEM|BUILD|ISSUE)-`);
+const REF_START = new RegExp(String.raw`(?<![\w@-])(?:DOC|ITEM|BUILD|ISSUE|MSG)-`);
 
 const marked = new Marked({
   gfm: true,

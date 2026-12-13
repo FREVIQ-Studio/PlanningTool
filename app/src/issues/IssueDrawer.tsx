@@ -16,6 +16,7 @@ import {
 import { rpc } from '../lib/api';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
 import { shareText } from '../lib/shareCode';
+import { ShareToChatButton } from '../chat/ShareToChat';
 import type { IssueStatus } from '../lib/types';
 import { ErrorBox, Loading, useRun, useToast } from '../components/ui';
 import { Badge, Button, Drawer, Segmented } from '../components/ui/index';
@@ -159,6 +160,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: number; onClose: ()
         <Button onClick={() => { navigator.clipboard.writeText(shareText(issue.title, { kind: 'issue', id: issue.id })); toast('공유 코드를 복사했습니다.'); }}>
           <Copy size={14} /> 코드 복사
         </Button>
+        <ShareToChatButton title={issue.title} target={{ kind: 'issue', id: issue.id }} />
         {canParticipate && (
           <Button onClick={toggleWatch}>
             {issue.is_watching ? <><BellOff size={14} /> 감시 해제 ({issue.watcher_count})</> : <><Bell size={14} /> 감시 ({issue.watcher_count})</>}

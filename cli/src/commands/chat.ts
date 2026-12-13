@@ -347,6 +347,17 @@ export const chatCommands = [
     },
   }),
   cmd({
+    name: 'chat.get', summary: '메시지 하나(메시지 링크 MSG-42의 원문)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['message'],
+    args: z.object({ message: msgArg, include_dm: includeDmArg }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      const msg = (await m.get('messageGet', { params: { message_id: messageId(a.message) } })).message;
+      const c = await r.channel(String(msg.channel_id));
+      dmGuard(m, c, a.include_dm, `pt chat get ${a.message}`);
+      return { data: { channel: { id: c.id, kind: c.kind, name: c.name }, message: slim(msg) } };
+    },
+  }),
+  cmd({
     name: 'chat.thread.get', summary: '스레드(뿌리 메시지와 답글)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['message'],
     args: z.object({ message: msgArg, after: A.optInt('이 답글 ID 뒤'), limit: A.limit, include_dm: includeDmArg }),
     async run(ctx, a) {

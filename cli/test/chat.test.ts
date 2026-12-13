@@ -118,6 +118,8 @@ describe.skipIf(!openssl)('pt chat e2e (PGlite + 메신저 흉내)', () => {
     r = await pt('vw', ['chat', 'reply', `MSG-${msgId}`, '--body', '확인했습니다']);
     expect(r.code, r.stdout).toBe(0);
     expect(r.out.data.message.thread_root_id).toBe(msgId);
+    r = await pt('ed', ['chat', 'get', `MSG-${msgId}`]);
+    expect(r.out.data.message, r.stdout).toMatchObject({ id: msgId, ref: `MSG-${msgId}` });
     r = await pt('ed', ['chat', 'thread', 'get', String(msgId)]);
     expect(r.out.data.replies.map((m: any) => m.body)).toEqual(['확인했습니다']);
     r = await pt('ed', ['chat', 'read', String(plan)]);

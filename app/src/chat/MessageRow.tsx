@@ -12,6 +12,7 @@ import type { Message, User } from './protocol';
 import { ChatText } from './ChatText';
 import { Attachments, Reactions, ShareCards } from './MessageParts';
 import type { ChatController } from './controller';
+import { MessageMenu } from './MessageMenu';
 import { errorText } from './transport';
 
 const GROUP_MS = 5 * 60 * 1000;
@@ -117,6 +118,7 @@ export function MessageRow({ m, prev, ctl, users, me, members, online, inThread,
       {!inThread && m.thread_root_id === null && <button type="button" className="v055-tool" aria-label="스레드에서 답글" title="스레드에서 답글" onClick={() => onOpenThread?.(m)}><MessageSquareText size={15} /></button>}
       {mine && <button type="button" className="v055-tool" aria-label="수정" title="수정" onClick={startEdit}><Pencil size={15} /></button>}
       {mine && <button type="button" className="v055-tool" aria-label="삭제" title="삭제" onClick={() => void remove()}><Trash2 size={15} /></button>}
+      <MessageMenu m={m} ctl={ctl} />
     </div>}
   </div>;
 }

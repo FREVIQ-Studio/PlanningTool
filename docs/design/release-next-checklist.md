@@ -1,4 +1,4 @@
-# 다음 버전 배포 순서 (기능 PR 22개 묶음 + AI 스튜디오)
+# 다음 버전 배포 순서 (기능 PR 24개 묶음 + AI 스튜디오)
 
 버전 번호와 날짜는 정하지 않았다. 배포·버전 올리기는 오너 승인 뒤에 한다. 패치 내역 초안은 `release-next-notes.json`이고, 번호와 날짜를 채워 `app/src/whatsnew/releaseNotes.json` 맨 위에 넣는다.
 

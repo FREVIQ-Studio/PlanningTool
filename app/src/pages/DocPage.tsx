@@ -20,6 +20,7 @@ import { useConfirmDelete } from '../v3/deleteFlow';
 import { useEditLease } from '../lib/queries/laneB';
 import { useRecordRecent } from '../v040/useRecent';
 import { DocCheckButton, descendantIds } from '../v053/docChecks';
+import { DocToc } from '../docs/DocToc';
 import { ChangeHighlight } from '../v054/changeHighlight';
 
 export function DocPage() {
@@ -164,7 +165,9 @@ function DocumentDetail() {
             <div className={`a-doc-reading${d.title === rev.title ? ' a-reading-same-title' : ''}`}>
               <AiRevisionNotice doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />
               <ChangeHighlight doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} version={version}>
-                <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+                <DocToc title={rev.title} contentKey={rev.id} canvas={d.kind === 'canvas'}>
+                  <DocBody doc={d} revision={rev} tab={effectiveTab === 'draft' && !version ? 'draft' : 'published'} />
+                </DocToc>
               </ChangeHighlight>
             </div>
             <DocExtras doc={d} revision={rev} tab={rev.version_no === null ? 'draft' : 'published'} />

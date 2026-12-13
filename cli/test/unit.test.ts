@@ -6,7 +6,7 @@ import { EXIT, exitCode, fromServer, PtError } from '../src/core/errors';
 import { failure, redact, success } from '../src/core/envelope';
 import { canonical, decodeCursor, encodeCursor, inputHash, RequestIds, uuidV5 } from '../src/core/ids';
 import { compose, eolOf, split, toLf, withEol, hasConflictMarkers } from '../src/edit/frontmatter';
-import { applyPatch, decompose, findHeading, visible } from '../src/edit/blocks';
+import { applyPatch, decompose, findHeading, lint, visible } from '../src/edit/blocks';
 import { merge3 } from '../src/edit/merge';
 import { summarize, diffScenes } from '../src/edit/canvas';
 import { listTools, mcpCommands, TOOLS } from '../src/mcp/server';
@@ -138,6 +138,13 @@ describe('머리말·줄끝', () => {
 
 describe('블록·패치', () => {
   const src = '# 개요\n\n첫 문단\n\n## 규칙\n\n- 하나\n- 둘\n\n## 규칙\n\n중복\n';
+  it('콜아웃·접기·문서 링크가 든 본문도 원문 그대로 나누고 경고하지 않는다', () => {
+    const md = '# 전투\n\n> [!NOTE]\n> 내용\n\n<details>\n<summary>예시</summary>\n\n## 안쪽 제목\n\n[경제](DOC-2)\n\n</details>\n\n## 끝\n\n값\n';
+    expect(decompose(md).map((x) => x.raw).join('')).toBe(md);
+    expect(applyPatch(md, [{ op: 'replace_section', heading: '끝', body: '## 끝\n\n새 값\n' }])).toBe(md.replace('값', '새 값'));
+    expect(lint(md)).toEqual([]);
+    expect(lint('<div>상자</div>\n').length).toBe(1);
+  });
   it('블록 ID는 안정적이고 공백 블록은 숨긴다', () => {
     const b = visible(decompose(src));
     expect(b.map((x) => x.id)[0]).toMatch(/#0$/);

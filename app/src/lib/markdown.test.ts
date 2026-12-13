@@ -35,6 +35,25 @@ describe('renderMarkdown', () => {
   });
 });
 
+describe('콜아웃·접기', () => {
+  it('콜아웃은 종류와 이름을 붙인 인용문이 되고, 모르는 종류는 보통 인용문이다', () => {
+    const html = renderMarkdown('> [!WARNING]\n> **주의** DOC-12');
+    expect(html).toContain('class="pt-callout pt-callout-warning"');
+    expect(html).toContain('<p class="pt-callout-title">주의</p>');
+    expect(html).toContain('<strong>주의</strong>');
+    expect(html).toContain('planningtool://open/DOC-12');
+    expect(html).not.toContain('[!WARNING]');
+    expect(renderMarkdown('> [!ETC]\n> 내용')).not.toContain('pt-callout');
+    expect(renderMarkdown('> [!NOTE] 같은 줄 글')).not.toContain('pt-callout');
+  });
+  it('접기 안의 마크다운을 그리고 위험한 속성은 지운다', () => {
+    const html = renderMarkdown('<details open ontoggle="x()">\n<summary>제목</summary>\n\n**굵게**\n\n</details>');
+    expect(html).toMatch(/<details open="">/);
+    expect(html).toContain('<strong>굵게</strong>');
+    expect(html).not.toContain('ontoggle');
+  });
+});
+
 describe('attachmentRefs', () => {
   it('본문에서 첨부 id를 중복 없이 뽑는다', () => {
     expect(attachmentRefs(`![a](att:${ID}) [b](att:${ID.toUpperCase()})`)).toEqual([ID]);

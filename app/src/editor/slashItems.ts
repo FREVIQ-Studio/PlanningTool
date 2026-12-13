@@ -1,5 +1,7 @@
 // '/' 명령으로 넣을 수 있는 블록 목록
 import type { Editor, Range } from '@tiptap/core';
+import { CALLOUT_LABEL, type CalloutKind } from '../lib/callout';
+import './docBlocks';
 
 export type SlashItem = {
   key: string;
@@ -9,6 +11,11 @@ export type SlashItem = {
   keywords: string[];
   run: (editor: Editor, range: Range, ctx: { pickImage: () => void }) => void;
 };
+
+const callout = (kind: CalloutKind, icon: string, hint: string): SlashItem => ({
+  key: `callout-${kind}`, label: `콜아웃 · ${CALLOUT_LABEL[kind]}`, hint, icon, keywords: ['callout', kind, '콜아웃', '강조', CALLOUT_LABEL[kind]],
+  run: (e, r) => e.chain().focus().deleteRange(r).setCallout(kind).run(),
+});
 
 export const SLASH_ITEMS: SlashItem[] = [
   { key: 'text', label: '본문', hint: '일반 문단', icon: '¶', keywords: ['text', 'paragraph', '문단', '본문', '텍스트'],
@@ -33,6 +40,15 @@ export const SLASH_ITEMS: SlashItem[] = [
     run: (e, r) => e.chain().focus().deleteRange(r).setCodeBlock().run() },
   { key: 'quote', label: '인용', hint: '인용문', icon: '❝', keywords: ['quote', 'blockquote', '인용'],
     run: (e, r) => e.chain().focus().deleteRange(r).setBlockquote().run() },
+  { key: 'toggle', label: '접기', hint: '제목을 눌러 펼치는 내용', icon: '▸', keywords: ['toggle', 'details', 'fold', '접기', '토글', '펼치기'],
+    run: (e, r) => e.chain().focus().deleteRange(r).insertDetails().run() },
+  callout('note', 'ℹ', '알아 둘 내용'),
+  callout('tip', '✓', '도움이 되는 방법'),
+  callout('important', '★', '꼭 지킬 규칙'),
+  callout('warning', '!', '조심할 점'),
+  callout('caution', '⛔', '하면 안 되는 일'),
+  { key: 'doclink', label: '기획서 링크', hint: '[[ 로 찾아 넣기', icon: '🔗', keywords: ['link', 'doc', '링크', '기획서', '문서'],
+    run: (e, r) => e.chain().focus().deleteRange(r).insertContent('[[').run() },
   { key: 'divider', label: '구분선', hint: '가로줄', icon: '—', keywords: ['divider', 'hr', 'line', 'rule', '구분선', '구분', '선'],
     run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
 ];

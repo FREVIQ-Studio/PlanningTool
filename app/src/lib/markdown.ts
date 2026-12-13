@@ -1,6 +1,7 @@
 // 마크다운 렌더링 순서 (DESIGN 14.3): att: 참조 → data-att-id → DOMPurify → DOM 대입
 import { Marked, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
+import { CALLOUT_LABEL, readCallout } from './callout';
 
 const ATT = /^att:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -35,6 +36,12 @@ const marked = new Marked({
     },
   }],
   renderer: {
+    // > [!NOTE] 콜아웃. 나머지 인용문은 기본 모양 그대로
+    blockquote({ tokens }) {
+      const c = readCallout(tokens);
+      if (!c) return `<blockquote>\n${this.parser.parse(tokens)}</blockquote>\n`;
+      return `<blockquote class="pt-callout pt-callout-${c.kind}">\n<p class="pt-callout-title">${CALLOUT_LABEL[c.kind]}</p>\n${this.parser.parse(c.tokens)}</blockquote>\n`;
+    },
     image({ href, title, text }) {
       const m = ATT.exec(href ?? '');
       if (m) return `<img data-att-id="${m[1].toLowerCase()}" alt="${esc(text ?? '')}"${title ? ` title="${esc(title)}"` : ''}>`;

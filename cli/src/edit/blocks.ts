@@ -136,7 +136,7 @@ function isInsideFence(s: string, off: number): boolean {
 // 앱 블록 편집기가 다시 직렬화할 때 바뀔 수 있는 문법 경고 (7.2)
 export function lint(src: string): string[] {
   const w: string[] = [];
-  if (/^\s*<(?!br\b)[a-z][^>]*>/im.test(src)) w.push('HTML 블록은 앱 블록 편집기가 저장할 때 바뀔 수 있습니다.');
+  if (/^\s*<(?!(?:br|details|summary)\b)[a-z][^>]*>/im.test(src)) w.push('HTML 블록은 앱 블록 편집기가 저장할 때 바뀔 수 있습니다.');
   if (/^\[[^\]]+\]:\s*\S+/m.test(src)) w.push('참조 링크 정의는 앱 블록 편집기가 인라인 링크로 바꿀 수 있습니다.');
   if (/^ {4,}\S/m.test(src) && !/^(```|~~~)/m.test(src)) w.push('들여쓰기 코드 블록은 펜스(```) 코드 블록으로 바뀔 수 있습니다.');
   if (/^(\* \* \*|_{3,})\s*$/m.test(src)) w.push('구분선 표기(* * *, ___)는 ---로 바뀔 수 있습니다.');

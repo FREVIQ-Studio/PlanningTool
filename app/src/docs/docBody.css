@@ -1,0 +1,30 @@
+/* 콜아웃·접기 (읽기 화면과 블록 편집기가 함께 쓴다) */
+.markdown blockquote.pt-callout { --callout: var(--info); --callout-bg: var(--info-bg); margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--callout); border-radius: var(--r-sm); background: var(--callout-bg); color: var(--text); }
+.markdown blockquote.pt-callout-tip { --callout: var(--ok); --callout-bg: var(--ok-bg); }
+.markdown blockquote.pt-callout-important { --callout: var(--accent-strong); --callout-bg: var(--accent-weak); }
+.markdown blockquote.pt-callout-warning { --callout: var(--warn); --callout-bg: var(--warn-bg); }
+.markdown blockquote.pt-callout-caution { --callout: var(--danger); --callout-bg: var(--danger-bg); }
+.markdown .pt-callout > :first-child { margin-top: 0; }
+.markdown .pt-callout > :last-child { margin-bottom: 0; }
+.markdown .pt-callout > .pt-callout-title + * { margin-top: 0; }
+.markdown .pt-callout > .pt-callout-title { margin: 0 0 4px; color: var(--callout); font-size: .86em; font-weight: 700; }
+:root[data-theme="dark"] .markdown blockquote.pt-callout { background: var(--callout-bg); }
+.markdown details { margin: 10px 0; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.markdown details > summary { margin: 0 -14px; padding: 8px 14px; border-radius: var(--r-sm); font-weight: 600; cursor: pointer; }
+.markdown details > summary:hover { background: var(--surface-2); }
+.markdown details > summary:focus-visible { outline: var(--focus); outline-offset: -3px; }
+.markdown details[open] { padding-bottom: 8px; }
+.markdown details[open] > summary { margin-bottom: 4px; }
+
+/* 자동 목차 */
+.doc-toc-bar { position: sticky; top: 0; z-index: 5; display: flex; max-width: 860px; margin-bottom: var(--sp-2); padding: 6px 0; background: var(--bg); }
+.doc-toc-button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: .82rem; cursor: pointer; }
+.doc-toc-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.doc-toc-pop { position: absolute; top: 100%; left: 0; width: min(380px, 100%); max-height: min(60vh, 480px); overflow-y: auto; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop); }
+.doc-toc-list { margin: 0; padding: 0; list-style: none; }
+.doc-toc-list button { display: block; width: 100%; padding: 4px 8px; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: .82rem; line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.doc-toc-list button:hover { color: var(--text); background: var(--surface-2); }
+.doc-toc-list button[aria-current] { border-left-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
+.doc-toc-list li[data-depth="1"] button { padding-left: 20px; }
+.doc-toc-list li[data-depth="2"] button { padding-left: 32px; }
+@media print { .doc-toc-bar { display: none; } }

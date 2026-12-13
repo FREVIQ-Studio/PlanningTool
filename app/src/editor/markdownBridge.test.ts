@@ -74,7 +74,7 @@ describe('마크다운 하위 호환', () => {
     expect(isBlockSafe(SAMPLE)).toBe(true);
     expect(isBlockSafe('')).toBe(true);
     expect(isBlockSafe('제목 줄\n===\n\n* 별표 목록\n')).toBe(true);
-    expect(isBlockSafe('<details><summary>접기</summary>\n\n내용\n\n</details>\n')).toBe(false);
+    expect(isBlockSafe('<div>상자</div>\n\n내용\n')).toBe(false);
   });
 
   it('tidyMarkdown은 표 공백·강제 줄바꿈·빈 줄을 정리하고 코드 블록은 그대로 둔다', () => {
@@ -83,9 +83,57 @@ describe('마크다운 하위 호환', () => {
   });
 });
 
+const CALLOUT = '> [!NOTE]\n> 내용 **굵게**\n>\n> - 가\n> - 나\n';
+const DETAILS = '<details>\n<summary>수식 &lt;A&gt; &amp; 예시</summary>\n\n본문 DOC-12\n\n- 가\n\n```\n</details>\n```\n\n</details>\n';
+
+describe('콜아웃·접기·문서 링크 왕복', () => {
+  const same: Record<string, string> = {
+    콜아웃: CALLOUT,
+    '콜아웃 다섯 종류': ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'].map((k) => `> [!${k}]\n> ${k} 내용`).join('\n\n') + '\n',
+    '내용 없는 콜아웃': '> [!TIP]\n',
+    '목록으로 시작하는 콜아웃': '> [!WARNING]\n>\n> 1. 가\n> 2. 나\n',
+    '표가 든 콜아웃': '> [!CAUTION]\n>\n> | 이름 | 값 |\n> | --- | --- |\n> | HP | 100 |\n',
+    '콜아웃 안의 인용': '> [!NOTE]\n> 가\n>\n> > 나\n',
+    '보통 인용문': '> 인용문\n',
+    접기: DETAILS,
+    '펼친 접기': '<details open>\n<summary>펼침</summary>\n\n내용\n\n</details>\n\n뒤 문단\n',
+    '접기 안의 접기와 콜아웃': '<details>\n<summary>바깥</summary>\n\n<details>\n<summary>안</summary>\n\n> [!TIP]\n> 팁\n\n</details>\n\n끝\n\n</details>\n',
+    '문서 링크': '[전투 \\[수정\\] 기획](DOC-12) 그리고 [수치표](DOC-3@v2) 참고\n',
+  };
+  for (const [name, md] of Object.entries(same)) {
+    it(`${name}: 같은 마크다운으로 되돌리고 블록 편집을 허용한다`, () => {
+      expect(roundtripMarkdown(md)).toBe(md);
+      expect(isBlockSafe(md)).toBe(true);
+      const editor = new Editor({ extensions: markdownExtensions(), content: md, contentType: 'markdown' });
+      expect(() => editor.state.doc.check()).not.toThrow();
+      editor.destroy();
+    });
+  }
+
+  it('한 줄로 쓴 접기도 열고, 두 번째부터는 바뀌지 않는다', () => {
+    const md = '<details><summary>접기</summary>\n\n내용\n\n</details>\n';
+    expect(isBlockSafe(md)).toBe(true);
+    const once = roundtripMarkdown(md);
+    expect(once).toBe('<details>\n<summary>접기</summary>\n\n내용\n\n</details>\n');
+    expect(roundtripMarkdown(once)).toBe(once);
+  });
+
+  it('이전 앱이 \\[!NOTE\\]로 바꿔 저장한 콜아웃도 콜아웃으로 읽는다', () => {
+    const old = CALLOUT.replace('[!NOTE]', '\\[!NOTE\\]');
+    expect(isBlockSafe(old)).toBe(true);
+    expect(roundtripMarkdown(old)).toBe(CALLOUT);
+  });
+
+  it('그대로 옮길 수 없는 접기는 마크다운 모드로 둔다', () => {
+    expect(isBlockSafe('<details>\n<summary>빈 줄 없음</summary>\n내용 **굵게**\n</details>\n')).toBe(false);
+    expect(isBlockSafe('<details>\n<summary><b>서식</b></summary>\n\n내용\n\n</details>\n')).toBe(false);
+    expect(isBlockSafe('<details>\n<summary>안 닫음</summary>\n\n내용\n')).toBe(false);
+  });
+});
+
 describe('슬래시 명령', () => {
   it('한글·영문으로 찾는다', () => {
-    expect(filterSlashItems('').length).toBe(12);
+    expect(filterSlashItems('').length).toBe(19);
     expect(filterSlashItems('제목').map((i) => i.key)).toEqual(['h1', 'h2', 'h3']);
     expect(filterSlashItems('표').map((i) => i.key)).toEqual(['table']);
     expect(filterSlashItems('체크').map((i) => i.key)).toEqual(['task']);
@@ -112,7 +160,44 @@ describe('슬래시 명령', () => {
     expect(run('code')).toBe('```\n값\n```\n');
     expect(run('table')).toMatch(/^\| 값 \|  \|  \|\n\| --- \| --- \| --- \|/);
     expect(run('divider')).toContain('---');
+    expect(run('callout-warning')).toBe('> [!WARNING]\n> 값\n');
+    expect(run('toggle')).toBe('<details>\n<summary>값</summary>\n\n</details>\n');
     editor.destroy();
+  });
+});
+
+describe('콜아웃·접기 편집', () => {
+  let editor: Editor;
+  const open = (md: string) => { editor = new Editor({ extensions: markdownExtensions(), content: md, contentType: 'markdown' }); return editor; };
+  const md = () => tidyMarkdown(editor.getMarkdown());
+  const key = (k: string) => editor.view.someProp('handleKeyDown', (f) => f(editor.view, new KeyboardEvent('keydown', { key: k })));
+  const at = (text: string) => { let pos = 0; editor.state.doc.descendants((n, p) => { if (n.isText && n.text!.startsWith(text)) pos = p; }); return pos; };
+  afterEach(() => editor.destroy());
+
+  it('콜아웃 안에서 다른 콜아웃을 고르면 겹치지 않고 종류만 바뀐다', () => {
+    open('> [!NOTE]\n> 내용\n').commands.setTextSelection(3);
+    editor.commands.setCallout('caution');
+    expect(md()).toBe('> [!CAUTION]\n> 내용\n');
+  });
+
+  it('접기 제목에서 Enter는 뒤 글자를 본문으로 내리고, 맨 앞 Backspace는 접기를 푼다', () => {
+    open('<details>\n<summary>제목뒤</summary>\n\n내용\n\n</details>\n');
+    editor.commands.setTextSelection(at('제목뒤') + 2);
+    key('Enter');
+    expect(md()).toBe('<details>\n<summary>제목</summary>\n\n뒤\n\n내용\n\n</details>\n');
+    editor.commands.setTextSelection(at('제목'));
+    key('Backspace');
+    expect(md()).toBe('제목\n\n뒤\n\n내용\n');
+    expect(() => editor.state.doc.check()).not.toThrow();
+  });
+
+  it('접기를 넣고 Enter만으로 제목 → 내용 → 바깥 글로 이어 쓴다', () => {
+    open('').commands.insertDetails();
+    for (const [text, enters] of [['제목', 1], ['내용', 2], ['바깥', 0]] as const) {
+      editor.commands.insertContent(text);
+      for (let i = 0; i < enters; i++) key('Enter');
+    }
+    expect(md()).toBe('<details>\n<summary>제목</summary>\n\n내용\n\n</details>\n\n바깥\n');
   });
 });
 

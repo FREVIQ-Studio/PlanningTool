@@ -189,6 +189,15 @@ describe('call window card 0.7.2', () => {
     expect(screen.queryByRole('slider', { name: /나민/ })).toBeNull();
   });
 
+  it('marks who turned off their mic or headset', () => {
+    const view = callWindowView(input({ muted: true, peers: { [BOB]: { muted: true, deafened: true } } }));
+    expect(view.people.find((p) => p.id === ME)).toMatchObject({ micOff: true, deafened: false });
+    card(view);
+    expect(screen.getByText('김밥').closest('li')!.querySelector('[aria-label="헤드셋 끔"]')).toBeTruthy();
+    expect(screen.getByText('나민 (나)').closest('li')!.querySelector('[aria-label="마이크 끔"]')).toBeTruthy();
+    expect(callWindowView(input()).people.every((p) => !p.micOff)).toBe(true);
+  });
+
   it('changes the stream sound apart from the voice while that person shares with sound', () => {
     const vols = { streamVolume: () => ({ volume: 70, muted: false }) };
     const shared = { screens: [{ ...share('s1'), hasAudio: true }] };

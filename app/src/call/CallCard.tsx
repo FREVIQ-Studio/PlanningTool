@@ -241,7 +241,8 @@ export function CallCard({ view, send, frames = {}, drag }: {
         title={p.me ? undefined : '오른쪽 클릭: 이 사람 음량'}>
         <Avatar p={p} /><span className="cw-name">{p.name}{p.me ? ' (나)' : ''}</span>
         {p.sharing && <MonitorUp size={12} aria-label="화면 공유 중" className="cw-share-mark" />}
-        {!p.me && p.userMuted && <span className="cw-vol-mark">음소거</span>}
+        {p.deafened ? <HeadphoneOff size={12} aria-label="헤드셋 끔" className="cw-off-mark" /> : p.micOff && <MicOff size={12} aria-label="마이크 끔" className="cw-off-mark" />}
+        {!p.me && p.userMuted && <span className="cw-vol-mark" title="나에게만 음소거">음소거</span>}
         {!p.me && !p.userMuted && p.volume !== undefined && p.volume !== 100 && <span className="cw-vol-mark">{p.volume}%</span>}
       </li>)}
       {more > 0 && <li className="cw-more">외 {more}명</li>}

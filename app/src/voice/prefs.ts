@@ -30,6 +30,9 @@ export interface VoicePrefs {
   pttKey: string | null;
   /** 키를 뗀 뒤 마이크를 닫기까지(ms) */
   pttReleaseMs: number;
+  /** 마이크 끄기·헤드셋 끄기 전역 단축키(푸시투톡 키와 같은 표기). null이면 없음 */
+  muteKey: string | null;
+  deafenKey: string | null;
   /** 입장·퇴장·음소거 소리 */
   sounds: boolean;
   /** 화면 공유 화질(마지막에 고른 것) */
@@ -55,6 +58,8 @@ export const DEFAULT_PREFS: VoicePrefs = {
   talkMode: 'voice',
   pttKey: null,
   pttReleaseMs: 200,
+  muteKey: null,
+  deafenKey: null,
   sounds: true,
   shareQuality: DEFAULT_SHARE_QUALITY,
 };
@@ -68,6 +73,7 @@ export const STREAMS_KEY = 'folio.voice.streams';
 const clamp = (n: unknown, lo: number, hi: number, d: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+const combo = (v: unknown) => (typeof v === 'string' && v.trim() && v.length <= 40 ? v : null);
 const str = (v: unknown, d: string, max = 256) => (typeof v === 'string' && v.length <= max ? v : d);
 
 /** 저장된 값을 믿지 않고 고친다(옛 판, 손으로 고친 값) */
@@ -85,8 +91,10 @@ export function normalizePrefs(raw: unknown): VoicePrefs {
     echoCancellation: bool(o.echoCancellation, d.echoCancellation),
     autoGainControl: bool(o.autoGainControl, d.autoGainControl),
     talkMode: o.talkMode === 'ptt' ? 'ptt' : 'voice',
-    pttKey: typeof o.pttKey === 'string' && o.pttKey.trim() && o.pttKey.length <= 40 ? o.pttKey : null,
+    pttKey: combo(o.pttKey),
     pttReleaseMs: Math.round(clamp(o.pttReleaseMs, 0, 2000, d.pttReleaseMs)),
+    muteKey: combo(o.muteKey),
+    deafenKey: combo(o.deafenKey),
     sounds: bool(o.sounds, d.sounds),
     shareQuality: isShareQuality(o.shareQuality) ? o.shareQuality : d.shareQuality,
   };

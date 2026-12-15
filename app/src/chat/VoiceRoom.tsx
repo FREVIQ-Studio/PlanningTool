@@ -12,6 +12,7 @@ import { useVoicePrefs } from '../voice/prefs';
 import { latencyLevel, latencyText } from './calls';
 import { comboLabel } from '../voice/ptt';
 import { UserVolumeBadge, useUserVolumeMenu } from '../voice/UserVolumeMenu';
+import { VoiceStateMark } from '../voice/VoiceStateMark';
 import { ScreenShareView } from '../voice/ScreenShareView';
 import { ShareQualityMenu } from '../voice/ShareQualityMenu';
 import { VoiceSettingsPanel } from '../voice/VoiceSettingsPanel';
@@ -97,8 +98,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
             return <li key={u} className={`chat-voice-person${talking ? ' speaking' : ''}`}
               onContextMenu={mine ? undefined : onMenu(u, n)} title={mine ? undefined : '오른쪽 클릭: 음량'}>
               <span className="chat-voice-avatar" aria-hidden="true">{initial(n)}</span>
-              <span>{n}{mine ? ' (나)' : ''} {!mine && <UserVolumeBadge userId={u} />}
-                {mine && inRoom && (v.muted || v.deafened) && <span className="voice-state">{v.deafened ? <HeadphoneOff size={12} aria-label="헤드셋 끔" /> : <MicOff size={12} aria-label="마이크 끔" />}</span>}
+              <span>{n}{mine ? ' (나)' : ''} {inRoom && <VoiceStateMark {...(mine ? v : v.peers[u])} />}{!mine && <UserVolumeBadge userId={u} />}
               </span>
             </li>;
           })}
@@ -135,7 +135,7 @@ export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data:
       const n = data.users[u]?.display_name ?? '알 수 없음';
       const sharing = v.channelId === channel.id && v.screens.some((s) => s.identity === u);
       return <li key={u} className={v.channelId === channel.id && v.speaking.includes(u) ? 'speaking' : ''} onContextMenu={u === me ? undefined : onMenu(u, n)}>
-        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{u !== me && <UserVolumeBadge userId={u} />}
+        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{v.channelId === channel.id && v.phase === 'connected' && <VoiceStateMark size={11} {...(u === me ? v : v.peers[u])} />}{u !== me && <UserVolumeBadge userId={u} />}
       </li>;
     })}
     {menu}

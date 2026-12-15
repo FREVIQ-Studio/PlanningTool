@@ -368,6 +368,16 @@ export const chatCommands = [
       return { data: { root: slim(res.root), replies: res.replies.map(slim), has_more: res.has_more } };
     },
   }),
+  ...([['subscribe', '스레드 답글 알림 받기(답글을 쓰지 않아도)', 'threadSubscribe'], ['unsubscribe', '스레드 답글 알림 끄기(멘션은 계속 알린다)', 'threadUnsubscribe']] as const).map(([verb, summary, route]) => cmd({
+    name: `chat.thread.${verb}`, summary, risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      const msg = (await m.get('messageGet', { params: { message_id: messageId(a.message) } })).message;
+      const rootId = msg.thread_root_id ?? msg.id;   // 답글을 가리켜도 그 스레드를 다룬다
+      return { data: await m.write(route, { params: { message_id: rootId }, target: rootId }) };
+    },
+  })),
   cmd({
     name: 'chat.send', summary: '메시지 보내기(@사용자는 DM, --thread는 스레드 답글, --attach는 파일)', risk: 'W', cap: 'chat.write', human: '채널 구성원', untrusted: true, positional: ['target'],
     args: z.object({

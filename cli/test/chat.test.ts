@@ -122,6 +122,10 @@ describe.skipIf(!openssl)('pt chat e2e (PGlite + 메신저 흉내)', () => {
     expect(r.out.data.message, r.stdout).toMatchObject({ id: msgId, ref: `MSG-${msgId}` });
     r = await pt('ed', ['chat', 'thread', 'get', String(msgId)]);
     expect(r.out.data.replies.map((m: any) => m.body)).toEqual(['확인했습니다']);
+    r = await pt('vw', ['chat', 'thread', 'subscribe', `MSG-${r.out.data.replies[0].id}`]);   // 답글을 가리켜도 뿌리를 구독한다
+    expect(r.out.data, r.stdout).toMatchObject({ root_id: msgId, subscribed: true });
+    r = await pt('vw', ['chat', 'thread', 'unsubscribe', `MSG-${msgId}`]);
+    expect(r.out.data, r.stdout).toMatchObject({ root_id: msgId, subscribed: false });
     r = await pt('ed', ['chat', 'read', String(plan)]);
     expect(r.out.data.messages.map((m: any) => m.id)).toEqual([msgId]);   // 답글은 채널 목록에 없다
     expect(r.out.data.messages[0].reply_count).toBe(1);

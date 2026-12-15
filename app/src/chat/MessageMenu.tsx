@@ -1,4 +1,4 @@
-// 메시지 도구 끝의 "더 보기"(⋯) 메뉴: 이슈 만들기, 메시지 링크 복사.
+// 메시지 도구 끝의 "더 보기"(⋯) 메뉴: 이슈 만들기, 메시지 링크 복사, 답글 알림 받기·끄기.
 // 목록이 가상 스크롤이라 메뉴는 body에 띄우고, 이슈 창은 ChatProvider 쪽(MessageIssueHost)에서 연다(줄이 사라져도 쓰던 글이 남게).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,6 +11,8 @@ import type { Message } from './protocol';
 import type { ChatController } from './controller';
 import { openMessageIssue } from './MessageIssue';
 import { isPublicChannel } from './quote';
+import { canThreadNotify } from './threadNotify';
+import { ThreadNotifyItem } from './ThreadNotifyButton';
 
 export function MessageMenu({ m, ctl }: { m: Message; ctl: ChatController }) {
   const [open, setOpen] = useState(false);
@@ -78,5 +80,6 @@ function MenuPop({ m, ctl, anchor, onClose }: { m: Message; ctl: ChatController;
     <button type="button" role="menuitem" className="chat-cm-item" disabled={!canIssue} title={canIssue ? undefined : offline ? '오프라인에서는 이슈를 만들 수 없습니다' : '이슈를 만들 권한이 없습니다'}
       onClick={() => { onClose(); openMessageIssue(m); }}><CircleDot size={15} /><span>이슈 만들기</span></button>
     <button type="button" role="menuitem" className="chat-cm-item" onClick={() => void copy()}><Link2 size={15} /><span>메시지 링크 복사</span></button>
+    {canThreadNotify(ctl, m) && <ThreadNotifyItem ctl={ctl} root={m} onClose={onClose} />}
   </div>, document.body);
 }

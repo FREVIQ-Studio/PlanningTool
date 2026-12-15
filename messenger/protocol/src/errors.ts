@@ -29,6 +29,9 @@ export const ERROR_REASONS = [
   'body_too_large', // 요청 본문 크기 초과(인증 전 16KB 등)
   'name_invalid',
   'too_many_reactions', // 메시지당 이모지 50종
+  'pin_limit', // 채널당 고정 50개
+  'saved_limit', // 저장함 1,000개
+  'not_pinnable', // 시스템 메시지는 고정할 수 없다
   'channel_limit', // 채널 500개
   'file_type_blocked', // 실행 파일 확장자·이중 확장자
   'file_type_mismatch', // 앞부분 바이트가 선언한 형식과 다름
@@ -68,6 +71,7 @@ export const ERROR_REASONS = [
   'ai_broadcast_forbidden', // AI는 @채널·@여기를 쓸 수 없다(설계 10.4)
   'capability_missing', // AI 능력(chat.*) 없음. details.capability
   'not_author',
+  'unpin_forbidden', // 고정을 푸는 것은 고정한 사람·글쓴이·채널 소유자·관리자만
   'role_required', // editor 이상 등. details.role
   'origin_forbidden', // Origin 헤더가 있는 요청(설계 7.2)
   'proxy_secret', // 프록시 비밀 없음·틀림(설계 4.5)

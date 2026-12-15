@@ -272,4 +272,26 @@ insert or ignore into channel_invites (channel_id, user_id, invited_by, invited_
   group by e.channel_id, e.target_user_id;
 `,
   },
+  {
+    version: 4,
+    name: 'pins_saved',
+    // 채널 메시지 고정과 개인 저장함 (messenger-design 6.7). 새 표만 더한다.
+    sql: `
+create table pins (
+  message_id integer primary key references messages(id),
+  channel_id integer not null references channels(id),
+  pinned_by text not null references users(id),
+  pinned_at integer not null
+);
+create index pins_channel on pins(channel_id, pinned_at);
+create table saved_messages (
+  user_id text not null references users(id),
+  message_id integer not null references messages(id),
+  saved_at integer not null,
+  primary key (user_id, message_id)
+);
+create index saved_messages_time on saved_messages(user_id, saved_at);
+create index saved_messages_message on saved_messages(message_id);
+`,
+  },
 ];

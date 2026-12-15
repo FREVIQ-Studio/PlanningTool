@@ -150,6 +150,30 @@ describe.skipIf(!openssl)('pt chat e2e (PGlite + 메신저 흉내)', () => {
     expect(mock.state.hashMismatch).toBe(0);     // pt의 입력 해시가 서버 계산과 같다
   }, 60_000);
 
+  it('고정과 개인 저장함, 옛 서버 안내', async () => {
+    let r = await pt('vw', ['chat', 'pin', 'add', String(msgId)]);
+    expect(r.code, r.stdout).toBe(0);
+    expect(r.out.data).toMatchObject({ message_id: msgId, pinned: true, pin_count: 1 });
+    r = await pt('ed', ['chat', 'pin', 'list', '전투-기획']);
+    expect(r.out.data.pins.map((p: any) => [p.id, p.pinned_by])).toEqual([[msgId, U.vw.id]]);
+    expect(r.out.untrusted_content).toBe(true);
+    r = await pt('vw', ['chat', 'pin', 'rm', `MSG-${msgId}`]);
+    expect(r.out.data.pinned).toBe(false);
+    r = await pt('vw', ['chat', 'saved', 'add', String(msgId)]);
+    expect(r.code, r.stdout).toBe(0);
+    expect((await pt('vw', ['chat', 'saved', 'list'])).out.data.map((x: any) => [x.id, x.channel_name])).toEqual([[msgId, '전투-기획']]);
+    expect((await pt('ed', ['chat', 'saved', 'list'])).out.data).toEqual([]);
+    r = await pt('vw', ['chat', 'saved', 'rm', String(msgId)]);
+    expect(r.out.data.saved).toBe(false);
+    const all = mock.state.features;
+    mock.state.features = [];
+    r = await pt('vw', ['chat', 'pin', 'list', '전투-기획']);
+    mock.state.features = all;
+    expect(r.code).toBe(11);
+    expect(r.out.error.reason).toBe('server_outdated');
+    expect(mock.state.hashMismatch).toBe(0);
+  }, 90_000);
+
   it('수정·삭제는 본인만, 반응, 검색', async () => {
     let r = await pt('vw', ['chat', 'edit', String(msgId), '--body', '남의 글']);
     expect(r.code).toBe(4);

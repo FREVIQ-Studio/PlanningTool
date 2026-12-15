@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve as resolvePath } from 'node:path';
 import { z } from 'zod';
-import { LIMITS, UUID_RE, type ChannelView, type Message, type User } from '../../../messenger/protocol/src/index';
+import { LIMITS, SERVER_FEATURES, UUID_RE, type ChannelView, type Message, type User } from '../../../messenger/protocol/src/index';
 import type { Ctx } from '../core/context';
 import { PtError, usage } from '../core/errors';
 import { aiSendCheck, aiSendRecord, messenger, type MessengerClient } from '../core/messenger';
@@ -142,7 +142,7 @@ function slim(m: Message) {
     id: m.id, ref: `MSG-${m.id}`, channel_id: m.channel_id, seq: m.seq, thread_root_id: m.thread_root_id,
     user_id: m.user_id, is_ai: m.is_ai, via: m.via, kind: m.kind, body: m.body, client_msg_id: m.client_msg_id,
     created_at: m.created_at, edited_at: m.edited_at, deleted_at: m.deleted_at,
-    reply_count: m.reply_count, last_reply_at: m.last_reply_at,
+    reply_count: m.reply_count, last_reply_at: m.last_reply_at, pinned_at: m.pinned_at ?? undefined,
     mentions: m.mentions, files: m.files.map((f) => ({ id: f.id, name: f.name, content_type: f.content_type, size: f.size, status: f.status })),
     reactions: m.reactions.map((r) => ({ emoji: r.emoji, count: r.count })),
   };
@@ -150,7 +150,7 @@ function slim(m: Message) {
 
 function slimChannel(c: ChannelView) {
   return {
-    id: c.id, kind: c.kind, mode: c.mode, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default,
+    id: c.id, kind: c.kind, mode: c.mode, name: c.name, topic: c.topic, archived: c.archived_at !== null, is_default: c.is_default, pin_count: c.pin_count,
     member_count: c.member_count, last_seq: c.last_seq, dm_user_ids: c.dm_user_ids.length ? c.dm_user_ids : undefined,
     joined: c.me !== null, unread_count: c.me?.unread_count, mention_count: c.me?.mention_count, last_read_seq: c.me?.last_read_seq,
   };
@@ -220,7 +220,7 @@ export const chatCommands = [
       const s = m.current!;
       return {
         data: {
-          server: { version: meta.server_version, protocol_version: meta.protocol_version, min_client_version: meta.min_client_version, epoch: meta.epoch },
+          server: { version: meta.server_version, protocol_version: meta.protocol_version, min_client_version: meta.min_client_version, epoch: meta.epoch, features: meta.features },
           endpoint: { urls: m.endpoint.urls, tls_mode: m.endpoint.tls.mode, updated_at: m.endpoint.updated_at },
           session: { session_id: s.session_id, user: brief(s.user), role: s.user.role, reverified_at: new Date(s.reverified_at).toISOString(), reverify_by: s.reverify_by, admin_until: s.admin_until },
         },
@@ -420,6 +420,71 @@ export const chatCommands = [
       const { m } = await open(ctx);
       const id = messageId(a.message);
       return { data: await m.write('reactionRemove', { params: { message_id: id, emoji: a.emoji }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.pin.list', summary: '채널에 고정한 메시지(최근에 고정한 것부터)', risk: 'R', human: '채널 구성원', untrusted: true, positional: ['channel'],
+    args: z.object({ channel: target, include_dm: includeDmArg }),
+    async run(ctx, a) {
+      const { m, r } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const c = await r.channel(a.channel);
+      dmGuard(m, c, a.include_dm, `pt chat pin list ${c.id}`);
+      const res = await m.get('pinList', { params: { channel_id: c.id } });
+      return { data: { channel: { id: c.id, kind: c.kind, name: c.name }, max: res.max, pins: res.pins.map((p) => ({ ...slim(p.message), pinned_by: p.pinned_by, pinned_at: p.pinned_at })) } };
+    },
+  }),
+  cmd({
+    name: 'chat.pin.add', summary: '메시지를 채널에 고정(채널마다 50개까지)', risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const id = messageId(a.message);
+      return { data: await m.write('pinAdd', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.pin.rm', summary: '고정 풀기(고정한 사람·글쓴이·채널 소유자·관리자)', risk: 'W', cap: 'chat.write', human: '고정한 사람·글쓴이·채널 소유자·admin', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.pins, '메시지 고정');
+      const id = messageId(a.message);
+      return { data: await m.write('pinRemove', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.list', summary: '내 저장함(나만 보인다), 최근에 저장한 것부터', risk: 'R', human: 'member', untrusted: true,
+    args: z.object({ include_dm: includeDmArg, limit: A.limit, cursor: A.cursor }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const res = await m.get('savedList', { query: { include_dm: includeDm(m, a.include_dm), cursor: a.cursor, limit: a.limit } });
+      return {
+        data: res.items.map((i) => ({ channel_name: i.channel_name, channel_kind: i.channel_kind, saved_at: i.saved_at, ...slim(i.message) })),
+        page: { next_cursor: res.next_cursor, limit: a.limit },
+      };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.add', summary: '메시지를 내 저장함에 담기', risk: 'W', cap: 'chat.write', human: '채널 구성원', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const id = messageId(a.message);
+      return { data: await m.write('savedAdd', { params: { message_id: id }, target: id }) };
+    },
+  }),
+  cmd({
+    name: 'chat.saved.rm', summary: '내 저장함에서 빼기', risk: 'W', cap: 'chat.write', human: 'member', positional: ['message'],
+    args: z.object({ message: msgArg }),
+    async run(ctx, a) {
+      const { m } = await open(ctx);
+      await m.requireFeature(SERVER_FEATURES.saved, '저장함');
+      const id = messageId(a.message);
+      return { data: await m.write('savedRemove', { params: { message_id: id }, target: id }) };
     },
   }),
   cmd({

@@ -22,6 +22,8 @@ const tmp = () => {
   dirs.push(d);
   return d;
 };
+/** 마이그레이션을 더해도 이 시험을 고치지 않게 */
+const LATEST = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
@@ -278,7 +280,7 @@ describe('db and maintenance', () => {
         db.run("insert into channels (id, kind, name, name_key, topic, created_by, created_at) values (3, 'private', '비밀', '비밀', '', 'u1', 0)");
         db.run("insert into events (channel_id, target_user_id, type, data, created_at) values (2, 'u2', 'member.left', '{}', 5)");
       });
-      expect(migrate(db, 'ws')).toEqual({ from: 2, to: 3 });
+      expect(migrate(db, 'ws')).toEqual({ from: 2, to: LATEST });
       expect(db.all('select id, invite_all from channels order by id')).toEqual([{ id: 1, invite_all: 0 }, { id: 2, invite_all: 1 }, { id: 3, invite_all: 0 }]);
       expect(db.all('select channel_id, user_id, state from channel_invites')).toEqual([{ channel_id: 2, user_id: 'u2', state: 'declined' }]);
     } finally {
@@ -289,8 +291,8 @@ describe('db and maintenance', () => {
   it('migrates once and refuses a newer schema', () => {
     const d = tmp();
     const db = openDb(join(d, 'm.db'), 'ws');
-    expect(schemaVersion(db)).toBe(3);
-    expect(migrate(db, 'ws')).toEqual({ from: 3, to: 3 });
+    expect(schemaVersion(db)).toBe(LATEST);
+    expect(migrate(db, 'ws')).toEqual({ from: LATEST, to: LATEST });
     db.run('insert into schema_migrations (version, name, applied_at) values (99, ?, 0)', 'future');
     try {
       expect(() => migrate(db, 'ws')).toThrow(/99/);
@@ -309,7 +311,7 @@ describe('db and maintenance', () => {
       const info = await snapshot(s.ctx.db, out, Date.UTC(2026, 11, 11, 3, 0, 0));
       expect(info.dir).toBe(join(out, '20261211-030000Z'));
       expect(existsSync(join(info.dir, 'snapshot.json'))).toBe(true);
-      expect(JSON.parse(readFileSync(join(info.dir, 'snapshot.json'), 'utf8')).schema_version).toBe(3);
+      expect(JSON.parse(readFileSync(join(info.dir, 'snapshot.json'), 'utf8')).schema_version).toBe(LATEST);
       expect(integrity(info.db)).toMatchObject({ ok: true, integrity: 'ok', fts: 'ok', foreign_keys: 0 });
 
       const oldEpoch = s.ctx.db.get<{ instance_epoch: string }>('select instance_epoch from workspace')!.instance_epoch;

@@ -80,6 +80,17 @@ const ReactionData = z.object({
 });
 export const ReactionAddedEvent = ev('reaction.added', ReactionData);
 export const ReactionRemovedEvent = ev('reaction.removed', ReactionData);
+const PinData = z.object({
+  message_id: MessageId,
+  channel_id: ChannelId,
+  thread_root_id: MessageId.nullable(),
+  /** 고정하거나 푼 사람 */
+  user_id: UserId,
+  pin_count: z.number().int().nonnegative(),
+});
+export const PinAddedEvent = ev('pin.added', PinData.extend({ pinned_at: Timestamp }));
+/** 고정한 메시지를 지워도 온다(message.deleted보다 먼저) */
+export const PinRemovedEvent = ev('pin.removed', PinData);
 export const ChannelUpdatedEvent = ev('channel.updated', z.object({ channel: Channel }));
 export const ChannelArchivedEvent = ev('channel.archived', z.object({ channel_id: ChannelId, archived_at: Timestamp }));
 export const MemberJoinedEvent = ev('member.joined', z.object({ channel_id: ChannelId, user_id: UserId, member_count: z.number().int().nonnegative() }));
@@ -112,6 +123,9 @@ export const ChannelInvitedEvent = ev('channel.invited', z.object({ channel: Cha
 export const ChannelUninvitedEvent = ev('channel.uninvited', z.object({ channel_id: ChannelId }));
 /** 내 채널 순서가 바뀜(서버 0.3.0): 내 다른 기기에서 옮겼다 */
 export const ChannelOrderUpdatedEvent = ev('channel_order.updated', z.object({ channel_ids: z.array(ChannelId) }));
+/** 내 저장함이 바뀜(본인에게만) */
+export const SavedAddedEvent = ev('saved.added', z.object({ message_id: MessageId, saved_at: Timestamp }));
+export const SavedRemovedEvent = ev('saved.removed', z.object({ message_id: MessageId }));
 
 export const ServerEvent = z.discriminatedUnion('t', [
   MessageCreatedEvent,
@@ -130,14 +144,18 @@ export const ServerEvent = z.discriminatedUnion('t', [
   ChannelInvitedEvent,
   ChannelUninvitedEvent,
   ChannelOrderUpdatedEvent,
+  PinAddedEvent,
+  PinRemovedEvent,
+  SavedAddedEvent,
+  SavedRemovedEvent,
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 export type ServerEventType = ServerEvent['t'];
 export const CHANNEL_EVENT_TYPES = [
   'message.created', 'message.updated', 'message.deleted', 'reaction.added', 'reaction.removed',
-  'channel.updated', 'channel.archived', 'member.joined', 'thread.updated',
+  'channel.updated', 'channel.archived', 'member.joined', 'thread.updated', 'pin.added', 'pin.removed',
 ] as const satisfies readonly ServerEventType[];
-export const USER_EVENT_TYPES = ['member.left', 'read.updated', 'notification', 'channel.created', 'channel.invited', 'channel.uninvited', 'channel_order.updated'] as const satisfies readonly ServerEventType[];
+export const USER_EVENT_TYPES = ['member.left', 'read.updated', 'notification', 'channel.created', 'channel.invited', 'channel.uninvited', 'channel_order.updated', 'saved.added', 'saved.removed'] as const satisfies readonly ServerEventType[];
 
 // ── 서버 → 클라이언트: 일시 (번호 없음. 놓치면 버린다) ──
 export const TypingEvent = z.object({

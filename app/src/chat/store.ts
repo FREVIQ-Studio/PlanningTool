@@ -46,13 +46,17 @@ export interface ChatData {
   staleUnread: number[];
   /** 내가 정한 채널·DM 목록 순서(0.7.1, 서버에 사용자마다 둔다). 없는 채널은 기본 순서로 뒤에 */
   channelOrder: number[];
-  /** 서버가 /v1/meta로 알린 기능(SERVER_FEATURES). 옛 서버면 비어 있다 */
-  features: string[];
+  /** 서버가 /v1/meta로 알린 기능(SERVER_FEATURES). 옛 서버면 비어 있고, 아직 묻지 않았으면 null */
+  features: string[] | null;
+  /** 내 저장함에 든 메시지 */
+  savedIds: Record<number, true>;
+  /** 채널 → 고정 목록이 바뀔 때마다 달라지는 수. 열린 목록이 다시 읽는다 */
+  pinRev: Record<number, number>;
 }
 
 export const emptyData = (): ChatData => ({
   status: { state: 'idle' }, synced: false, epoch: null, me: null, users: {}, channels: {}, messages: {}, threads: {},
-  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [], channelOrder: [], features: [],
+  pending: [], online: {}, typing: {}, prefs: null, inbox: [], notices: [], staleUnread: [], channelOrder: [], features: null, savedIds: {}, pinRev: {},
 });
 
 export interface SyncData {
@@ -67,10 +71,12 @@ export interface SyncData {
   invites?: ChannelView[];
   /** 내 채널 순서(서버 0.3.0부터) */
   channel_order?: number[];
+  /** 내 저장함('saved' 기능이 있는 서버) */
+  saved_message_ids?: number[];
 }
 
 /** 서버가 이 기능을 지원하는가. 모르면(옛 서버·아직 묻지 않음) 화면에서 숨긴다 */
-export const hasFeature = (d: ChatData, name: string): boolean => d.features.includes(name);
+export const hasFeature = (d: ChatData, name: string): boolean => !!d.features?.includes(name);
 
 /** 참여 전 초대된 채널인가(목록에 흐리게, 알림·안 읽은 수 없음) */
 export const isInvited = (c: ChannelView): boolean => !c.me && !!c.invite;
@@ -147,6 +153,20 @@ function patchMessage(d: ChatData, id: number, channelId: number | null, fn: (m:
   return changed ? { ...d, messages, threads } : d;
 }
 
+/** 고정 상태를 바꾸고, 열린 고정 목록이 다시 읽게 한다 */
+export function setPin(d: ChatData, channelId: number, messageId: number, pinnedAt: string | null, count: number): ChatData {
+  const next = patchChannel(patchMessage(d, messageId, channelId, (m) => ({ ...m, pinned_at: pinnedAt })), channelId, (c) => ({ ...c, pin_count: count }));
+  return bumpPins(next, channelId);
+}
+const bumpPins = (d: ChatData, channelId: number): ChatData => ({ ...d, pinRev: { ...d.pinRev, [channelId]: (d.pinRev[channelId] ?? 0) + 1 } });
+
+export function setSaved(d: ChatData, messageId: number, on: boolean): ChatData {
+  if (!!d.savedIds[messageId] === on) return d;
+  const savedIds = { ...d.savedIds };
+  if (on) savedIds[messageId] = true; else delete savedIds[messageId];
+  return { ...d, savedIds };
+}
+
 function patchChannel(d: ChatData, id: number, fn: (c: ChannelView) => ChannelView): ChatData {
   const c = d.channels[id];
   return c ? { ...d, channels: { ...d.channels, [id]: fn(c) } } : d;
@@ -182,6 +202,8 @@ export function applySync(d: ChatData, s: SyncData): ChatData {
     online: s.online_user_ids ? online : d.online,
     staleUnread: [],
     channelOrder: s.channel_order ?? d.channelOrder,
+    savedIds: Object.fromEntries((s.saved_message_ids ?? []).map((id) => [id, true as const])),
+    pinRev: Object.fromEntries(Object.keys(channels).map((id) => [id, (d.pinRev[Number(id)] ?? 0) + 1])),
   };
 }
 
@@ -210,12 +232,12 @@ export function applyEvent(d: ChatData, ev: ServerEvent): ChatData {
     }
     case 'message.updated': {
       const m = ev.d.message;
-      const next = patchMessage(d, m.id, m.channel_id, () => m);
+      const next = patchMessage(m.pinned_at ? bumpPins(d, m.channel_id) : d, m.id, m.channel_id, () => m);
       return touchesUnread(next, m.channel_id, m.seq, m.user_id);
     }
     case 'message.deleted': {
       const x = ev.d;
-      const next = patchMessage(d, x.id, x.channel_id, (m) => ({ ...m, body: '', deleted_at: ev.ts, files: [], reactions: [], mentions: [] }));
+      const next = patchMessage(setSaved(d, x.id, false), x.id, x.channel_id, (m) => ({ ...m, body: '', deleted_at: ev.ts, files: [], reactions: [], mentions: [], pinned_at: null }));
       return touchesUnread(next, x.channel_id, x.seq, x.author_id);
     }
     case 'reaction.added':
@@ -224,6 +246,14 @@ export function applyEvent(d: ChatData, ev: ServerEvent): ChatData {
       const add = ev.t === 'reaction.added';
       return patchMessage(d, x.message_id, x.channel_id, (m) => ({ ...m, reactions: toggleReaction(m.reactions, x.emoji, x.user_id, add) }));
     }
+    case 'pin.added':
+      return setPin(d, ev.d.channel_id, ev.d.message_id, ev.d.pinned_at, ev.d.pin_count);
+    case 'pin.removed':
+      return setPin(d, ev.d.channel_id, ev.d.message_id, null, ev.d.pin_count);
+    case 'saved.added':
+      return setSaved(d, ev.d.message_id, true);
+    case 'saved.removed':
+      return setSaved(d, ev.d.message_id, false);
     case 'channel.updated':
       return patchChannel(d, ev.d.channel.id, (c) => ({ ...c, ...ev.d.channel, me: c.me }));
     case 'channel.archived':

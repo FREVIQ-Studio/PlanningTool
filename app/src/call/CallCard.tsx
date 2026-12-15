@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { latencyLevel, latencyText, type AudioPatch, type CallAction, type CallPerson, type CallScreen, type CallWindowView } from '../chat/calls';
 import { useClickOrDouble } from '../voice/useClickOrDouble';
+import { presetSpec, SHARE_PRESETS } from '../voice/shareQuality';
 
 const MAX_PEOPLE = 6;
 const LONG_PRESS_MS = 500;
@@ -87,7 +88,7 @@ function Slider({ label, value, onChange }: { label: string; value: number; onCh
   </label>;
 }
 
-type Panel = null | 'input' | 'output' | 'settings' | { user: string };
+type Panel = null | 'input' | 'output' | 'settings' | 'share' | { user: string };
 
 /** 끌기: 단추·입력·그림이 아닌 자리에서 왼쪽 버튼을 누르면 창을 옮긴다. 두 번 누르기는 onOpen */
 function dragProps(drag: (() => void) | undefined, onOpen: () => void) {
@@ -256,6 +257,11 @@ export function CallCard({ view, send, frames = {}, drag }: {
     {panel === 'input' && <div className="cw-panel" role="group" aria-label="마이크 음량"><Slider label="마이크 음량" value={a.inputVolume} onChange={(v) => audio({ inputVolume: v })} /></div>}
     {panel === 'output' && <div className="cw-panel" role="group" aria-label="헤드셋 음량"><Slider label="헤드셋 음량" value={a.outputVolume} onChange={(v) => audio({ outputVolume: v })} /></div>}
 
+    {panel === 'share' && !view.screen.on && <div className="cw-panel cw-quality" role="group" aria-label="화면 공유 화질">
+      {SHARE_PRESETS.map((p) => <button key={p.id} type="button" aria-pressed={p.id === view.screen.quality} title={presetSpec(p)}
+        onClick={() => { setPanel(null); send({ type: 'screen', quality: p.id }); }}><span>{p.label}</span><small>{p.hint}</small></button>)}
+    </div>}
+
     <footer className="cw-controls">
       <Btn label={view.muted ? '마이크 켜기' : '마이크 끄기'} on={view.muted} hint="오른쪽 클릭: 음량"
         onClick={() => { if (mic.click()) send({ type: 'mute' }); }} onContextMenu={mic.onContextMenu} onPointerDown={mic.onPointerDown} onPointerUp={mic.onPointerUp}>
@@ -263,7 +269,7 @@ export function CallCard({ view, send, frames = {}, drag }: {
       <Btn label={view.deafened ? '헤드셋 켜기' : '헤드셋 끄기'} on={view.deafened} hint="오른쪽 클릭: 음량"
         onClick={() => { if (head.click()) send({ type: 'deafen' }); }} onContextMenu={head.onContextMenu} onPointerDown={head.onPointerDown} onPointerUp={head.onPointerUp}>
         {view.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}</Btn>
-      {view.screen.available && <Btn label={view.screen.on ? '화면 공유 멈추기' : '화면 공유'} on={view.screen.on} onClick={() => send({ type: 'screen' })}><MonitorUp size={17} /></Btn>}
+      {view.screen.available && <Btn label={view.screen.on ? '화면 공유 멈추기' : '화면 공유'} on={view.screen.on} onClick={() => { if (view.screen.on) send({ type: 'screen' }); else toggle('share'); }}><MonitorUp size={17} /></Btn>}
       <Btn label="Folio 열기" onClick={open}><ExternalLink size={17} /></Btn>
       <Btn label={view.kind === 'call' ? '통화 끊기' : '나가기'} danger onClick={() => send({ type: 'hangup' })}><PhoneOff size={17} /></Btn>
     </footer>

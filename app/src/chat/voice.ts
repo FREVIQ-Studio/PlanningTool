@@ -8,10 +8,11 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatController } from './controller';
 import { chat, errorReason, errorText } from './transport';
-import { effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
+import { effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
 import { playVoiceSound, type VoiceSound } from '../voice/sounds';
 import { startPtt } from '../voice/ptt';
 import { MicPipeline } from '../voice/micPipeline';
+import { captureVideo, publishVideo, sharePreset, type ShareQuality } from '../voice/shareQuality';
 
 export type VoicePhase = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -65,7 +66,7 @@ export interface RoomLike {
   setOutputDevice?(deviceId: string): Promise<void>;
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
   setTalk?(open: boolean): void;
-  setScreenShare?(on: boolean): Promise<void>;
+  setScreenShare?(on: boolean, quality?: ShareQuality): Promise<void>;
   /** 다른 사람 화면 보기 중지·다시 보기 */
   setWatching?(shareId: string, on: boolean): void;
   /** 연결 지연(왕복, ms). 잴 수 없으면 null (0.7.2, 통화 창·음성 막대의 신호 아이콘) */
@@ -268,12 +269,13 @@ export class VoiceClient {
     }
   }
 
-  /** 화면 공유 시작: Windows가 창·화면 고르기를 띄운다. 고르지 않고 닫으면 아무 일도 없다 */
-  async startScreenShare(): Promise<void> {
+  /** 화면 공유 시작: Windows가 창·화면 고르기를 띄운다. 고르지 않고 닫으면 아무 일도 없다. 화질을 주면 기억하고, 없으면 지난번 것을 쓴다 */
+  async startScreenShare(quality?: ShareQuality): Promise<void> {
     const r = this.room;
     if (!r?.setScreenShare || !this.state.canScreenShare || this.state.screenSharing) return;
+    if (quality) setVoicePrefs({ shareQuality: quality });
     try {
-      await r.setScreenShare(true);
+      await r.setScreenShare(true, getVoicePrefs().shareQuality);
       if (this.room === r) this.set({ screenSharing: true, error: null });
     } catch (e) {
       if (this.room !== r) return;
@@ -298,9 +300,9 @@ export class VoiceClient {
     return (await this.room?.latency?.().catch(() => null)) ?? null;
   }
 
-  async toggleScreenShare(): Promise<void> {
+  async toggleScreenShare(quality?: ShareQuality): Promise<void> {
     if (this.state.screenSharing) await this.stopScreenShare();
-    else await this.startScreenShare();
+    else await this.startScreenShare(quality);
   }
 
   private async dropRoom(): Promise<void> {
@@ -435,12 +437,13 @@ async function liveKitRoom(): Promise<RoomLike> {
     setWatching,
     setOutputDevice: async (id) => { await room.switchActiveDevice('audiooutput', id || 'default'); },
     setTalk: (open) => { talk = open; mic?.setTalk(open); },
-    setScreenShare: async (on) => {
+    setScreenShare: async (on, quality = 'normal') => {
       if (!on) { await stopScreen(); return; }
       if (screen) return;
+      const preset = sharePreset(quality);
       // 창이나 화면 전체를 고른다. 화면 전체이면 Windows 소리도 함께 보낼 수 있다(Folio 자신의 소리는 뺀다)
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+        video: captureVideo(preset),
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false } as MediaTrackConstraints,
         selfBrowserSurface: 'exclude',
         surfaceSwitching: 'include',
@@ -449,14 +452,14 @@ async function liveKitRoom(): Promise<RoomLike> {
       } as DisplayMediaStreamOptions);
       const v = stream.getVideoTracks()[0];
       if (!v) { for (const t of stream.getTracks()) t.stop(); throw new Error('공유할 화면을 받지 못했습니다'); }
-      v.contentHint = 'detail';
+      v.contentHint = preset.contentHint;
       const a = stream.getAudioTracks()[0] ?? null;
       const video = new lk.LocalVideoTrack(v, undefined, true);
       const audio = a ? new lk.LocalAudioTrack(a, undefined, true) : null;
       screen = { video, audio };
       v.addEventListener('ended', () => { void stopScreen().then(() => h?.screenShareEnded?.()); });
       try {
-        await room.localParticipant.publishTrack(video, { source: lk.Track.Source.ScreenShare, screenShareEncoding: lk.ScreenSharePresets.h1080fps15.encoding, simulcast: false });
+        await room.localParticipant.publishTrack(video, { source: lk.Track.Source.ScreenShare, ...publishVideo(preset) });
         if (audio) await room.localParticipant.publishTrack(audio, { source: lk.Track.Source.ScreenShareAudio, dtx: false, red: false });
       } catch (e) {
         await stopScreen();

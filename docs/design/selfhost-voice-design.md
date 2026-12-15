@@ -167,13 +167,15 @@
 - 마이크 처리(`voice/micPipeline.ts`): getUserMedia → 입력 음량 → 감도 문·푸시투톡 → 보내는 트랙. 보내는 트랙은 바뀌지 않고 장치를 바꾸면 안쪽만 다시 연다. 마이크 시험은 같은 처리를 거친 내 목소리를 고른 스피커로 들려준다.
 - 받는 소리는 LiveKit `webAudioMix`로 섞는다. 사람별 음량(0~200%)·사람별 음소거는 참여자를 오른쪽 클릭해 바꾸고 이 PC에만 저장한다. 실제 값 = 사람별 × 출력 음량, 헤드셋 끄기면 0.
 - 푸시투톡: Windows 전역 단축키(`set_ptt_shortcut`, 이벤트 `voice-ptt` 누름·뗌). 글자 키는 Ctrl/Alt와 함께만, 혼자 쓰는 키는 F1~F24·`·CapsLock 등.
+- 마이크·헤드셋 끄기 단축키(`voice/toggleKeys.ts`, `set_voice_toggle_shortcut`, 이벤트 `voice-toggle`): 기본값 없음. 음성에 들어가 있는 동안만 Windows 전역 단축키를 잡는다. 키 규칙은 푸시투톡과 같고, 세 키는 서로 겹칠 수 없다.
+- 다른 참여자의 마이크·헤드셋 꺼짐: 같은 방에 들어가 있는 사람에게만 보인다. 마이크는 LiveKit 트랙 음소거로 알아 옛 앱·옛 서버에서도 된다. 헤드셋은 참여자 속성 `deaf=1`로 알리며 입장 토큰의 `canUpdateOwnMetadata`가 필요하다(메신저 서버 0.4.0 다음 판). 권한이 없으면 앱이 속성을 보내지 않고, 다른 사람에게는 마이크 끔으로만 보인다.
 - 효과음: 내가 들어감·나감, 다른 사람 들어옴·나감, 마이크·헤드셋 끄고 켬.
 - 화면 공유: `getDisplayMedia`로 창이나 화면 전체를 고르고(화면 전체면 Windows 소리 포함, Folio 자신의 소리는 뺀다) `screen_share`·`screen_share_audio`로 발행한다. 시청자는 칸을 눌러 크게 보기, 두 번 눌러 전체화면, 팝업창(아래). 입장 토큰의 `canPublishSources`에 `screen_share`가 있을 때만 단추가 켜진다(옛 서버는 마이크만 주므로 단추가 꺼져 있다). LiveKit 설정(`livekit.yaml`)은 바꾸지 않는다.
 - 화면 공유 보기(`app/src/voice/ScreenPlayer.tsx`, `ScreenShareView.tsx`, `screenPopout.ts`, `src-tauri/src/screenwin.rs`):
   - 팝업창은 본 창이 `window.open('about:blank#folio-screen-<토큰>')`으로 열고 Rust가 그 주소만 Tauri 창으로 만든다. Tauri는 새 창 요청을 기본으로 막으므로 본 창을 설정이 아니라 `setup`에서 만들어(`create: false`) 새 창 처리를 단다. 0.7.1~0.8.0의 팝아웃은 이 처리가 없어 열리지 않았다.
   - 전체화면은 본 창·팝업창 모두 Rust의 `set_fullscreen`을 쓴다. 웹의 `requestFullscreen`은 팝업창을 한 번 열고 나면 WebView2가 본 창에서 계속 거절한다.
   - 전체화면으로 보는 동안 항상 위 통화 창은 숨긴다(수신 창은 보인다). 공유·통화가 끝나거나 보기를 중지하면 팝업창과 전체화면이 끝난다.
-  - 방송 소리 음량은 목소리 음량과 따로 이 PC에 저장한다(`folio.voice.streams`). 보기 중지는 그 영상과 방송 소리의 구독을 끊는다.
+  - 방송(공유) 소리 음량은 목소리 음량과 따로 이 PC에 저장한다(`folio.voice.streams`). 참여자 오른쪽 클릭 메뉴, 통화 창, 공유 화면의 조작 막대가 같은 값을 쓴다. 우선순위는 헤드셋 끄기 > 나에게만 음소거 > 공유 소리 끄기·음량이다. 보기 중지는 그 영상과 방송 소리의 구독을 끊는다.
   - 화질: 보내는 쪽은 한 겹(simulcast 끔)이고 공유를 시작할 때 고른다(`voice/shareQuality.ts`, 고른 값은 이 PC에 기억). 일반(기본) 1080p·15fps·2.5Mbps, 글자 선명하게 1440p·8fps·2.5Mbps, 움직임 부드럽게 720p·60fps·4Mbps. 서버는 이 상한 × 보는 사람 수만큼 내보낸다. 받는 쪽은 `adaptiveStream`을 꺼 칸 크기와 상관없이 원본을 받는다. 통화 창 안의 미리보기만 JPEG(크게 1280px, 초당 6장)이다.
 
 ### 4.4 서버 API (메신저) [완료]

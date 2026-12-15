@@ -136,9 +136,14 @@ describe('voice client 0.7.x', () => {
     const { v, r } = rich(jwt({ canPublish: true }));
     await v.join(1);
     setVoicePrefs({ outputVolume: 50 });
-    setUserVolume('u2', { muted: true });
+    setUserVolume('u2', { volume: 0 });
     setStreamVolume('u2', { volume: 60 });
     expect(r.vol('u2')).toBe(0);
+    expect(r.streamVol('u2')).toBeCloseTo(0.3);
+    // 나에게만 음소거는 공유 소리에도 앞선다. 풀면 정해 둔 값으로 돌아온다
+    setUserVolume('u2', { muted: true });
+    expect(r.streamVol('u2')).toBe(0);
+    setUserVolume('u2', { muted: false });
     expect(r.streamVol('u2')).toBeCloseTo(0.3);
     await v.toggleDeafen();
     expect(r.streamVol('u2')).toBe(0);
@@ -188,6 +193,41 @@ describe('voice client 0.7.x', () => {
     await v.toggleMute();
     await v.leave();
     expect(sounds).toEqual(['selfJoin', 'join', 'leave', 'mute', 'selfLeave']);
+  });
+
+  it('toggles mic and headset from the shortcut keys only while in a room, with different sounds', async () => {
+    const r = richRoom();
+    const sounds: string[] = [];
+    let press: ((w: 'mute' | 'deafen') => void) | null = null;
+    let fail: ((m: string | null) => void) | null = null;
+    const v = new VoiceClient({
+      relay: async () => ({ ws_base: 'ws://x' }), join: async () => ({ token: jwt({}) }), createRoom: async () => r.room, sound: (k) => sounds.push(k),
+      toggleKeys: (on, err) => { press = on; fail = err; return () => { press = null; }; },
+    });
+    expect(press).toBeNull();
+    await v.join(1);
+    press!('mute');
+    expect(v.get()).toMatchObject({ muted: true, deafened: false });
+    press!('mute');
+    press!('deafen');
+    expect(v.get()).toMatchObject({ muted: false, deafened: true });
+    press!('deafen');
+    expect(sounds).toEqual(['selfJoin', 'mute', 'unmute', 'deafen', 'undeafen']);
+    fail!('이미 쓰는 키');
+    expect(v.get().error).toBe('이미 쓰는 키');
+    fail!(null);
+    expect(v.get().error).toBeNull();
+    await v.leave();
+    expect(press).toBeNull();
+  });
+
+  it('keeps who turned off their mic or headset and forgets it on leave', async () => {
+    const { v, r } = rich(jwt({}));
+    await v.join(1);
+    r.fire().peers?.({ u2: { muted: true, deafened: false }, u3: { muted: true, deafened: true } });
+    expect(v.get().peers.u3).toEqual({ muted: true, deafened: true });
+    await v.leave();
+    expect(v.get().peers).toEqual({});
   });
 
   it('screen share follows the token and the room', async () => {

@@ -220,6 +220,11 @@ export interface CallPerson {
   volume?: number;
   /** 내 PC에서 이 사람을 음소거함(0.7.2) */
   userMuted?: boolean;
+  /** 스스로 마이크·헤드셋을 끔(나 포함) */
+  micOff?: boolean;
+  deafened?: boolean;
+  /** 공유 소리(목소리와 따로). 소리와 함께 공유하는 중일 때만 있다 */
+  stream?: { volume: number; muted: boolean };
   /** 화면을 공유하는 중(0.7.2) */
   sharing?: boolean;
 }
@@ -293,6 +298,7 @@ export interface ViewInput {
   /** 0.7.2: 음량·장치(없으면 기본값), 사람별 음량, 연결 지연 */
   audio?: CallAudio;
   userVolume?(userId: string): { volume: number; muted: boolean };
+  streamVolume?(userId: string): { volume: number; muted: boolean };
   latencyMs?: number | null;
   shareQuality?: ShareQuality;
 }
@@ -357,9 +363,13 @@ export function callWindowView(i: ViewInput): CallWindowView {
     since,
     people: ordered.map((u) => {
       const uv = u === i.me ? undefined : i.userVolume?.(u);
+      const off = v.channelId !== ch || v.phase !== 'connected' ? undefined : u === i.me ? v : v.peers[u];
+      const st = u !== i.me && v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u && x.hasAudio) ? i.streamVolume?.(u) : undefined;
       return {
         id: u, name: name(u), me: u === i.me, speaking: v.channelId === ch && v.speaking.includes(u),
         ...(uv ? { volume: uv.volume, userMuted: uv.muted } : {}),
+        ...(off?.muted || off?.deafened ? { micOff: true, deafened: off.deafened } : {}),
+        ...(st ? { stream: { volume: st.volume, muted: st.muted } } : {}),
         sharing: v.channelId === ch && (v.screens ?? []).some((x) => x.identity === u),
       };
     }),
@@ -410,7 +420,8 @@ export type CallAction =
   /** 팝업창으로 빼기, 전체화면으로 보기, 보기 중지한 화면 다시 보기 */
   | { type: 'popout' | 'fullscreen' | 'resume'; id: string }
   | { type: 'audio'; patch: AudioPatch }
-  | { type: 'userVolume'; userId: string; volume?: number; muted?: boolean };
+  /** 사람별 목소리, 공유 소리 */
+  | { type: 'userVolume' | 'streamVolume'; userId: string; volume?: number; muted?: boolean };
 
 const vol = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 200;
 const dev = (s: unknown) => typeof s === 'string' && s.length <= 256;
@@ -424,7 +435,7 @@ export function isCallAction(x: unknown): x is CallAction {
   if (t === 'screen') return o.quality === undefined || isShareQuality(o.quality);
   if (t === 'watch') return o.id === null || shortId(o.id);
   if (t === 'popout' || t === 'fullscreen' || t === 'resume') return shortId(o.id);
-  if (t === 'userVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
+  if (t === 'userVolume' || t === 'streamVolume') return shortId(o.userId) && (o.volume === undefined || vol(o.volume)) && (o.muted === undefined || typeof o.muted === 'boolean');
   if (t === 'audio') {
     const p = o.patch as Record<string, unknown> | null;
     if (!p || typeof p !== 'object') return false;

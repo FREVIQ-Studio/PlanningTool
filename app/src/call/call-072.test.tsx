@@ -180,12 +180,36 @@ describe('call window card 0.7.2', () => {
     const bob = screen.getByText('김밥').closest('li')!;
     expect(bob.textContent).toContain('150%');
     fireEvent.contextMenu(bob);
-    fireEvent.change(screen.getByRole('slider', { name: '김밥 음량' }), { target: { value: '60' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: '음소거 (나에게만)' }));
+    fireEvent.change(screen.getByRole('slider', { name: '김밥 목소리 음량' }), { target: { value: '60' } });
+    expect(screen.queryByRole('slider', { name: '김밥 공유 소리 음량' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: '나에게만 음소거' }));
     expect(sent).toEqual([{ type: 'userVolume', userId: BOB, volume: 60 }, { type: 'userVolume', userId: BOB, muted: true }]);
     // 나는 오른쪽 클릭해도 열리지 않는다
     fireEvent.contextMenu(screen.getByText('나민 (나)').closest('li')!);
-    expect(screen.queryByRole('slider', { name: '나민 음량' })).toBeNull();
+    expect(screen.queryByRole('slider', { name: /나민/ })).toBeNull();
+  });
+
+  it('marks who turned off their mic or headset', () => {
+    const view = callWindowView(input({ muted: true, peers: { [BOB]: { muted: true, deafened: true } } }));
+    expect(view.people.find((p) => p.id === ME)).toMatchObject({ micOff: true, deafened: false });
+    card(view);
+    expect(screen.getByText('김밥').closest('li')!.querySelector('[aria-label="헤드셋 끔"]')).toBeTruthy();
+    expect(screen.getByText('나민 (나)').closest('li')!.querySelector('[aria-label="마이크 끔"]')).toBeTruthy();
+    expect(callWindowView(input()).people.every((p) => !p.micOff)).toBe(true);
+  });
+
+  it('changes the stream sound apart from the voice while that person shares with sound', () => {
+    const vols = { streamVolume: () => ({ volume: 70, muted: false }) };
+    const shared = { screens: [{ ...share('s1'), hasAudio: true }] };
+    expect(callWindowView(input({ screens: [share('s1')] }, vols)).people.find((p) => p.id === BOB)?.stream).toBeUndefined();
+    const { sent } = card(callWindowView(input(shared, vols)));
+    fireEvent.contextMenu(screen.getByText('김밥', { selector: '.cw-name' }).closest('li')!);
+    const s = screen.getByRole<HTMLInputElement>('slider', { name: '김밥 공유 소리 음량' });
+    expect(s.value).toBe('70');
+    fireEvent.change(s, { target: { value: '20' } });
+    expect(sent).toEqual([{ type: 'streamVolume', userId: BOB, volume: 20, muted: false }]);
+    expect(isCallAction(sent[0])).toBe(true);
+    expect(isCallAction({ type: 'streamVolume', userId: BOB, volume: 900 })).toBe(false);
   });
 });
 

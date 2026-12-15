@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactM
 import { EyeOff, Maximize, Maximize2, Minimize, Minimize2, PictureInPicture2, Pin, PinOff, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { IconButton } from '../components/ui/index';
 import type { ScreenShare } from '../chat/voice';
-import { setStreamVolume, useStreamVolume } from './prefs';
+import { setStreamVolume, useStreamVolume, useUserVolume } from './prefs';
 import { useClickOrDouble } from './useClickOrDouble';
 import './voice.css';
 
@@ -18,11 +18,11 @@ function Video({ share }: { share: ScreenShare }) {
     share.attach(el);
     return () => share.detach(el);
   }, [share]);
-  // 소리는 음성 쪽(방송 소리 음량)이 낸다. 영상만 보인다
+  // 소리는 음성 쪽(공유 소리 음량)이 낸다. 영상만 보인다
   return <video ref={ref} autoPlay playsInline muted />;
 }
 
-interface Item { key: string; label: string; icon: ReactNode; run: () => void; /** 좁은 칸에서는 메뉴에만 */ wide?: boolean; pressed?: boolean }
+interface Item { key: string; label: string; icon: ReactNode; run: () => void; /** 좁은 칸에서는 메뉴에만 */ wide?: boolean; pressed?: boolean; disabled?: boolean }
 
 function ShareMenu({ at, items, volume, onClose }: { at: { x: number; y: number }; items: Item[]; volume: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -51,7 +51,7 @@ function ShareMenu({ at, items, volume, onClose }: { at: { x: number; y: number 
   return <div ref={ref} className="voice-menu" role="menu" aria-label="화면 공유 메뉴" style={pos} onKeyDown={(e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1); }
   }}>
-    {items.map((i) => <button key={i.key} type="button" role="menuitem" onClick={() => { onClose(); i.run(); }}>{i.icon}{i.label}</button>)}
+    {items.map((i) => <button key={i.key} type="button" role="menuitem" disabled={i.disabled} onClick={() => { onClose(); i.run(); }}>{i.icon}{i.label}</button>)}
     {volume && <div className="voice-menu-volume">{volume}</div>}
   </div>;
 }
@@ -80,6 +80,8 @@ export function ScreenPlayer({ share, label, place, full, onFull, onStop, big, o
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const vol = useStreamVolume(share.identity);
+  // 나에게만 음소거한 사람은 공유 소리도 들리지 않는다
+  const userMuted = useUserVolume(share.identity).muted;
   useEffect(() => () => clearTimeout(timer.current), []);
   const wake = () => {
     setActive(true);
@@ -109,13 +111,14 @@ export function ScreenPlayer({ share, label, place, full, onFull, onStop, big, o
     return () => win.removeEventListener('keydown', on, true);
   }, [listen]);
 
-  const silent = vol.muted || vol.volume === 0;
+  const silent = userMuted || vol.muted || vol.volume === 0;
+  const level = silent ? 0 : vol.volume;
   const toggleMute = () => setStreamVolume(share.identity, vol.volume === 0 ? { volume: 100, muted: false } : { muted: !vol.muted });
   const hasSound = share.hasAudio && !share.local;
-  const slider = hasSound && <input type="range" min={0} max={200} step={5} value={vol.muted ? 0 : vol.volume} aria-label="방송 소리 음량"
-    title={`방송 소리 음량 ${vol.muted ? 0 : vol.volume}%`} onChange={(e) => setStreamVolume(share.identity, { volume: Number(e.target.value), muted: false })} />;
+  const slider = hasSound && <input type="range" min={0} max={200} step={5} value={level} disabled={userMuted} aria-label="공유 소리 음량"
+    title={userMuted ? '나에게만 음소거한 사람' : `공유 소리 음량 ${level}%`} onChange={(e) => setStreamVolume(share.identity, { volume: Number(e.target.value), muted: false })} />;
   const items: Item[] = [
-    ...(hasSound ? [{ key: 'mute', label: silent ? '방송 소리 켜기' : '방송 소리 끄기', icon: silent ? <VolumeX size={16} /> : <Volume2 size={16} />, run: toggleMute, pressed: silent }] : []),
+    ...(hasSound ? [{ key: 'mute', label: userMuted ? '나에게만 음소거한 사람' : silent ? '공유 소리 켜기' : '공유 소리 끄기', disabled: userMuted, icon: silent ? <VolumeX size={16} /> : <Volume2 size={16} />, run: toggleMute, pressed: silent }] : []),
     ...(onStop && !share.local ? [{ key: 'stop', label: '보기 중지', icon: <EyeOff size={16} />, run: onStop, wide: true }] : []),
     ...(onBig && !full ? [{ key: 'big', label: big ? '작게 보기' : '크게 보기', icon: big ? <Minimize2 size={16} /> : <Maximize2 size={16} />, run: onBig, wide: true }] : []),
     ...(onToggleTop && !full ? [{ key: 'top', label: onTop ? '항상 위 끄기' : '항상 위에 두기', icon: onTop ? <PinOff size={16} /> : <Pin size={16} />, run: onToggleTop, pressed: !!onTop }] : []),
@@ -135,11 +138,11 @@ export function ScreenPlayer({ share, label, place, full, onFull, onStop, big, o
       <span className="voice-player-name"><span>{label}</span>{share.hasAudio && <Volume2 size={12} aria-label="소리 포함" />}</span>
       <span className="voice-player-tools">
         {items.map((i) => <span key={i.key} className={`voice-player-item${i.wide ? ' wide' : ''}`}>
-          <IconButton label={i.label} aria-pressed={i.pressed} onClick={i.run}>{i.icon}</IconButton>
+          <IconButton label={i.label} aria-pressed={i.pressed} disabled={i.disabled} onClick={i.run}>{i.icon}</IconButton>
           {i.key === 'mute' && slider}
         </span>)}
       </span>
     </figcaption>
-    {menu && <ShareMenu at={menu} items={items} onClose={() => setMenu(null)} volume={slider && <label><span>방송 소리</span>{slider}<output>{vol.muted ? 0 : vol.volume}%</output></label>} />}
+    {menu && <ShareMenu at={menu} items={items} onClose={() => setMenu(null)} volume={slider && <label><span>공유 소리</span>{slider}<output>{level}%</output></label>} />}
   </figure>;
 }

@@ -8,9 +8,10 @@
 import { useSyncExternalStore } from 'react';
 import type { ChatController } from './controller';
 import { chat, errorReason, errorText } from './transport';
-import { effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
+import { effectiveStreamVolume, effectiveVolume, getStreamVolume, getUserVolume, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '../voice/prefs';
 import { playVoiceSound, type VoiceSound } from '../voice/sounds';
 import { startPtt } from '../voice/ptt';
+import { startToggleKeys, type VoiceToggle } from '../voice/toggleKeys';
 import { MicPipeline } from '../voice/micPipeline';
 import { captureVideo, publishVideo, sharePreset, type ShareQuality } from '../voice/shareQuality';
 
@@ -31,6 +32,13 @@ export interface ScreenShare {
   detach(el: HTMLVideoElement): void;
 }
 
+/** 다른 참여자가 스스로 끈 것 */
+export interface PeerVoice {
+  muted: boolean;
+  /** 헤드셋 끔. 옛 앱이나 옛 서버에서는 알 수 없어 마이크 끔으로만 보인다 */
+  deafened: boolean;
+}
+
 export interface VoiceState {
   channelId: number | null;
   phase: VoicePhase;
@@ -47,11 +55,13 @@ export interface VoiceState {
   screens: ScreenShare[];
   /** 푸시투톡 키를 누르는 중 */
   pttHeld: boolean;
+  /** 마이크나 헤드셋을 끈 다른 참여자(사용자 id) */
+  peers: Record<string, PeerVoice>;
 }
 
 export const idleVoice: VoiceState = {
   channelId: null, phase: 'idle', muted: false, deafened: false, speaking: [], error: null,
-  screenSharing: false, canScreenShare: false, screens: [], pttHeld: false,
+  screenSharing: false, canScreenShare: false, screens: [], pttHeld: false, peers: {},
 };
 
 /** livekit-client에서 쓰는 만큼만(시험에서 가짜로 바꾼다). ?가 붙은 것은 없어도 된다 */
@@ -59,9 +69,9 @@ export interface RoomLike {
   connect(url: string, token: string): Promise<void>;
   disconnect(): Promise<void> | void;
   setMicEnabled(on: boolean): Promise<void>;
-  /** 받은 소리 끄기(헤드셋 끄기) */
+  /** 받은 소리 끄기(헤드셋 끄기). 서버가 허락하면 다른 사람에게도 알린다 */
   setOutputMuted(muted: boolean): void;
-  /** 사람별 음량(0~4)을 정하는 함수(목소리, 방송 소리). 바뀌면 다시 부른다 */
+  /** 사람별 음량(0~4)을 정하는 함수(목소리, 공유 소리). 바뀌면 다시 부른다 */
   setVolumes?(voice: (identity: string) => number, stream: (identity: string) => number): void;
   setOutputDevice?(deviceId: string): Promise<void>;
   /** 푸시투톡: false면 마이크 소리를 보내지 않는다 */
@@ -77,6 +87,8 @@ export interface RoomLike {
     reconnected(): void;
     disconnected(reason: string | null): void;
     screens?(list: ScreenShare[]): void;
+    /** 다른 참여자의 마이크·헤드셋 끔이 바뀜(끈 사람만) */
+    peers?(peers: Record<string, PeerVoice>): void;
     /** 내 화면 공유가 끝남(Windows 공유 중지 단추 등) */
     screenShareEnded?(): void;
     participantJoined?(identity: string): void;
@@ -92,6 +104,8 @@ export interface VoiceDeps {
   sound?(kind: VoiceSound): void;
   /** 푸시투톡 키 잡기(시험에서는 없다). 끄는 함수를 돌려준다 */
   ptt?(onHeld: (held: boolean) => void, onError: (msg: string) => void): () => void;
+  /** 마이크·헤드셋 끄기 단축키 잡기(시험에서는 없다) */
+  toggleKeys?(onToggle: (which: VoiceToggle) => void, onError: (msg: string | null) => void): () => void;
 }
 
 export function voiceErrorText(e: unknown): string {
@@ -129,6 +143,7 @@ export class VoiceClient {
   /** 동시에 두 번 누를 때 나중 것만 남긴다 */
   private gen = 0;
   private stopPtt: (() => void) | null = null;
+  private stopKeys: (() => void) | null = null;
   private stopPrefs: (() => void) | null = null;
 
   constructor(private deps: VoiceDeps) {}
@@ -149,8 +164,8 @@ export class VoiceClient {
   /** 사람 한 명의 실제 음량(설정·사람별 값·헤드셋 끄기) */
   volumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getUserVolume(identity), this.state.deafened);
 
-  /** 그 사람 방송 소리의 실제 음량 */
-  streamVolumeOf = (identity: string): number => effectiveVolume(getVoicePrefs(), getStreamVolume(identity), this.state.deafened);
+  /** 그 사람 공유 소리의 실제 음량 */
+  streamVolumeOf = (identity: string): number => effectiveStreamVolume(getVoicePrefs(), getUserVolume(identity), getStreamVolume(identity), this.state.deafened);
 
   /** 설정(음량·장치·말하기 방식)이 바뀌면 방에 반영한다 */
   private applyPrefs(): void {
@@ -164,7 +179,7 @@ export class VoiceClient {
     if (this.state.channelId === channelId && (this.state.phase === 'connected' || this.state.phase === 'connecting')) return;
     const my = ++this.gen;
     await this.dropRoom();
-    this.set({ channelId, phase: 'connecting', speaking: [], error: null, screens: [], screenSharing: false, canScreenShare: false, pttHeld: false });
+    this.set({ channelId, phase: 'connecting', speaking: [], error: null, screens: [], screenSharing: false, canScreenShare: false, pttHeld: false, peers: {} });
     let room: RoomLike | null = null;
     try {
       const [{ ws_base }, { token }] = await Promise.all([this.deps.relay(), this.deps.join(channelId)]);
@@ -184,6 +199,7 @@ export class VoiceClient {
           // 채널에서 빠지거나 다른 PC에서 들어가면 서버가 내보낸다
           this.set({ ...idleVoice, muted: this.state.muted, deafened: this.state.deafened, error: reason ? '음성 채널에서 나왔습니다.' : null });
         },
+        peers: (peers) => { if (my === this.gen) this.set({ peers }); },
         screens: (list) => { if (my === this.gen) this.set({ screens: list }); },
         screenShareEnded: () => { if (my === this.gen) this.set({ screenSharing: false }); },
         participantJoined: () => { if (my === this.gen && this.state.phase === 'connected') this.sound('join'); },
@@ -227,6 +243,10 @@ export class VoiceClient {
       (held) => { this.set({ pttHeld: held }); this.room?.setTalk?.(getVoicePrefs().talkMode !== 'ptt' || held); },
       (msg) => this.set({ error: msg }),
     ) ?? null;
+    this.stopKeys = this.deps.toggleKeys?.(
+      (which) => { void (which === 'mute' ? this.toggleMute() : this.toggleDeafen()); },
+      (msg) => this.set({ error: msg }),
+    ) ?? null;
   }
 
   private stopSession(): void {
@@ -234,6 +254,8 @@ export class VoiceClient {
     this.stopPrefs = null;
     this.stopPtt?.();
     this.stopPtt = null;
+    this.stopKeys?.();
+    this.stopKeys = null;
   }
 
   async leave(): Promise<void> {
@@ -264,7 +286,7 @@ export class VoiceClient {
     if (this.room) {
       this.room.setOutputMuted(deafened);
       this.room.setVolumes?.(this.volumeOf, this.streamVolumeOf);
-      this.sound(deafened ? 'mute' : 'unmute');
+      this.sound(deafened ? 'deafen' : 'undeafen');
       await this.room.setMicEnabled(!deafened && !this.state.muted).catch((e) => this.set({ error: voiceErrorText(e) }));
     }
   }
@@ -385,6 +407,49 @@ async function liveKitRoom(): Promise<RoomLike> {
   room.on(lk.RoomEvent.ParticipantConnected, (p) => { applyVolume(p); h?.participantJoined?.(p.identity); });
   room.on(lk.RoomEvent.ParticipantDisconnected, (p) => { h?.participantLeft?.(p.identity); emitScreens(); });
 
+  // ── 다른 참여자의 마이크·헤드셋 끔 ──
+  // 마이크는 트랙의 음소거로 안다(옛 앱도 된다). 끈 채로 들어온 사람은 마이크 트랙이 아예 없다.
+  // 헤드셋은 참여자 속성 deaf=1로 알린다. 서버 토큰이 속성 수정을 허락할 때만 보낸다
+  const DEAF = 'deaf';
+  /** 막 들어온 사람은 마이크를 올리는 동안 꺼진 것처럼 보이지 않게 잠깐 기다린다 */
+  const JOIN_GRACE_MS = 3000;
+  const joined = new Map<string, number>();
+  let peersSent = '{}';
+  const emitPeers = () => {
+    const out: Record<string, PeerVoice> = {};
+    for (const p of room.remoteParticipants.values()) {
+      const pub = p.getTrackPublication(lk.Track.Source.Microphone);
+      const deaf = p.attributes[DEAF] === '1';
+      const fresh = Date.now() - (joined.get(p.identity) ?? 0) < JOIN_GRACE_MS;
+      const muted = deaf || (pub ? pub.isMuted : !fresh);
+      if (muted) out[p.identity] = { muted, deafened: deaf };
+    }
+    const key = JSON.stringify(out);
+    if (key === peersSent) return;
+    peersSent = key;
+    h?.peers?.(out);
+  };
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  for (const ev of [lk.RoomEvent.Connected, lk.RoomEvent.Reconnected, lk.RoomEvent.TrackPublished, lk.RoomEvent.TrackUnpublished, lk.RoomEvent.TrackMuted, lk.RoomEvent.TrackUnmuted, lk.RoomEvent.ParticipantAttributesChanged] as const) {
+    room.on(ev, () => emitPeers());
+  }
+  room.on(lk.RoomEvent.ParticipantConnected, (p) => {
+    joined.set(p.identity, Date.now());
+    clearTimeout(graceTimer);
+    graceTimer = setTimeout(emitPeers, JOIN_GRACE_MS + 50);
+    emitPeers();
+  });
+  room.on(lk.RoomEvent.ParticipantDisconnected, (p) => { joined.delete(p.identity); emitPeers(); });
+  /** 내 헤드셋 끔을 알린다. 실패해도 음성은 그대로다 */
+  const tellDeaf = () => {
+    const me = room.localParticipant;
+    const want = deafened ? '1' : '';
+    if (room.state !== lk.ConnectionState.Connected || !me.permissions?.canUpdateMetadata || (me.attributes[DEAF] ?? '') === want) return;
+    void me.setAttributes({ [DEAF]: want }).catch(() => {}).then(() => { if ((deafened ? '1' : '') !== want) tellDeaf(); });
+  };
+  // 다시 들어간 연결에는 속성이 남아 있지 않을 수 있다
+  room.on(lk.RoomEvent.Reconnected, () => tellDeaf());
+
   const setWatching = (id: string, on: boolean) => {
     for (const p of room.remoteParticipants.values()) {
       const pub = p.getTrackPublication(lk.Track.Source.ScreenShare);
@@ -416,6 +481,7 @@ async function liveKitRoom(): Promise<RoomLike> {
       await audioContext.resume().catch(() => {});
     },
     disconnect: async () => {
+      clearTimeout(graceTimer);
       await stopScreen();
       await room.disconnect();
       mic?.stop();
@@ -432,7 +498,7 @@ async function liveKitRoom(): Promise<RoomLike> {
         await room.localParticipant.publishTrack(micTrack, { source: lk.Track.Source.Microphone, dtx: true, red: true });
       } else await micTrack?.unmute();
     },
-    setOutputMuted: (m) => { deafened = m; applyAll(); },
+    setOutputMuted: (m) => { deafened = m; applyAll(); tellDeaf(); },
     setVolumes: (voice, stream) => { resolve = voice; resolveStream = stream; applyAll(); },
     setWatching,
     setOutputDevice: async (id) => { await room.switchActiveDevice('audiooutput', id || 'default'); },
@@ -507,6 +573,7 @@ export function voiceClient(ctl: ChatController): VoiceClient {
       createRoom: liveKitRoom,
       sound: playVoiceSound,
       ptt: startPtt,
+      toggleKeys: startToggleKeys,
     });
     window.addEventListener('beforeunload', () => { void shared?.leave(); });
   }

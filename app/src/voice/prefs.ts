@@ -30,6 +30,9 @@ export interface VoicePrefs {
   pttKey: string | null;
   /** 키를 뗀 뒤 마이크를 닫기까지(ms) */
   pttReleaseMs: number;
+  /** 마이크 끄기·헤드셋 끄기 전역 단축키(푸시투톡 키와 같은 표기). null이면 없음 */
+  muteKey: string | null;
+  deafenKey: string | null;
   /** 입장·퇴장·음소거 소리 */
   sounds: boolean;
   /** 화면 공유 화질(마지막에 고른 것) */
@@ -55,6 +58,8 @@ export const DEFAULT_PREFS: VoicePrefs = {
   talkMode: 'voice',
   pttKey: null,
   pttReleaseMs: 200,
+  muteKey: null,
+  deafenKey: null,
   sounds: true,
   shareQuality: DEFAULT_SHARE_QUALITY,
 };
@@ -68,6 +73,7 @@ export const STREAMS_KEY = 'folio.voice.streams';
 const clamp = (n: unknown, lo: number, hi: number, d: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+const combo = (v: unknown) => (typeof v === 'string' && v.trim() && v.length <= 40 ? v : null);
 const str = (v: unknown, d: string, max = 256) => (typeof v === 'string' && v.length <= max ? v : d);
 
 /** 저장된 값을 믿지 않고 고친다(옛 판, 손으로 고친 값) */
@@ -85,8 +91,10 @@ export function normalizePrefs(raw: unknown): VoicePrefs {
     echoCancellation: bool(o.echoCancellation, d.echoCancellation),
     autoGainControl: bool(o.autoGainControl, d.autoGainControl),
     talkMode: o.talkMode === 'ptt' ? 'ptt' : 'voice',
-    pttKey: typeof o.pttKey === 'string' && o.pttKey.trim() && o.pttKey.length <= 40 ? o.pttKey : null,
+    pttKey: combo(o.pttKey),
     pttReleaseMs: Math.round(clamp(o.pttReleaseMs, 0, 2000, d.pttReleaseMs)),
+    muteKey: combo(o.muteKey),
+    deafenKey: combo(o.deafenKey),
     sounds: bool(o.sounds, d.sounds),
     shareQuality: isShareQuality(o.shareQuality) ? o.shareQuality : d.shareQuality,
   };
@@ -156,14 +164,17 @@ export function setUserVolume(userId: string, patch: Partial<UserVolume>): void 
   emit();
 }
 
-/** 그 사람이 공유하는 화면의 소리 음량(목소리 음량과 따로) */
+export function getStreamVolumes(): Record<string, UserVolume> {
+  return (streams ??= load(STREAMS_KEY, normalizeUsers));
+}
+
+/** 그 사람이 공유하는 화면의 소리 음량(목소리 음량과 따로). muted는 공유 소리만 끈 것이다 */
 export function getStreamVolume(userId: string): UserVolume {
-  return (streams ??= load(STREAMS_KEY, normalizeUsers))[userId] ?? DEFAULT_USER_VOLUME;
+  return getStreamVolumes()[userId] ?? DEFAULT_USER_VOLUME;
 }
 
 export function setStreamVolume(userId: string, patch: Partial<UserVolume>): void {
-  getStreamVolume(userId);
-  streams = putVolume(STREAMS_KEY, streams ?? {}, userId, patch);
+  streams = putVolume(STREAMS_KEY, getStreamVolumes(), userId, patch);
   emit();
 }
 
@@ -193,6 +204,22 @@ export function effectiveVolume(p: Pick<VoicePrefs, 'outputVolume'>, u: UserVolu
   if (deafened || u.muted) return 0;
   return (u.volume / 100) * (p.outputVolume / 100);
 }
+
+/** 그 사람 공유 소리에 곱할 값. 나에게만 음소거(user.muted)와 헤드셋 끄기가 공유 소리에도 앞선다 */
+export function effectiveStreamVolume(p: Pick<VoicePrefs, 'outputVolume'>, user: UserVolume, stream: UserVolume, deafened: boolean): number {
+  return user.muted ? 0 : effectiveVolume(p, stream, deafened);
+}
+
+/** 사람별 목소리·공유 소리 설정을 모두 되돌린다 */
+export function resetPersonVolumes(): void {
+  users = {};
+  streams = {};
+  try { localStorage.removeItem(USERS_KEY); localStorage.removeItem(STREAMS_KEY); } catch { /* 이번 실행만 */ }
+  emit();
+}
+
+/** 목소리나 공유 소리를 바꿔 둔 사람 수 */
+export const changedPeople = (): number => new Set([...Object.keys(getUserVolumes()), ...Object.keys(getStreamVolumes())]).size;
 
 /** getUserMedia 제약 */
 export function micConstraints(p: VoicePrefs): MediaTrackConstraints {

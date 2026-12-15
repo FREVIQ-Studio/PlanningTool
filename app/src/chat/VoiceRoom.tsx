@@ -12,6 +12,7 @@ import { useVoicePrefs } from '../voice/prefs';
 import { latencyLevel, latencyText } from './calls';
 import { comboLabel } from '../voice/ptt';
 import { UserVolumeBadge, useUserVolumeMenu } from '../voice/UserVolumeMenu';
+import { VoiceStateMark } from '../voice/VoiceStateMark';
 import { ScreenShareView } from '../voice/ScreenShareView';
 import { ShareQualityMenu } from '../voice/ShareQualityMenu';
 import { VoiceSettingsPanel } from '../voice/VoiceSettingsPanel';
@@ -72,7 +73,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
   const voice = voiceClient(ctl);
   const v = useVoice(voice);
   const toast = useToast();
-  const [onMenu, menu] = useUserVolumeMenu();
+  const [onMenu, menu] = useUserVolumeMenu(v.screens);
   const name = channelTitle(channel, data.users, data.me?.id);
   const here = v.channelId === channel.id;
   const inRoom = here && (v.phase === 'connected' || v.phase === 'reconnecting');
@@ -97,8 +98,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
             return <li key={u} className={`chat-voice-person${talking ? ' speaking' : ''}`}
               onContextMenu={mine ? undefined : onMenu(u, n)} title={mine ? undefined : '오른쪽 클릭: 음량'}>
               <span className="chat-voice-avatar" aria-hidden="true">{initial(n)}</span>
-              <span>{n}{mine ? ' (나)' : ''} {!mine && <UserVolumeBadge userId={u} />}
-                {mine && inRoom && (v.muted || v.deafened) && <span className="voice-state">{v.deafened ? <HeadphoneOff size={12} aria-label="헤드셋 끔" /> : <MicOff size={12} aria-label="마이크 끔" />}</span>}
+              <span>{n}{mine ? ' (나)' : ''} {inRoom && <VoiceStateMark {...(mine ? v : v.peers[u])} />}{!mine && <UserVolumeBadge userId={u} />}
               </span>
             </li>;
           })}
@@ -117,7 +117,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
           : <Button variant="primary" disabled={busy} onClick={() => void voice.join(channel.id)}>{busy ? '연결 중…' : <><Volume2 size={14} /> 참여</>}</Button>}
         <VoiceSettingsButton />
       </div>
-      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 음량을 내 PC에서만 바꿉니다.</p>
+      <p className="muted small">들어가면 바로 말할 수 있습니다. 마이크 권한은 처음 한 번 묻습니다. 다른 사람을 오른쪽 클릭하면 그 사람 목소리와 공유 소리를 내 PC에서만 바꿉니다.</p>
     </div>
     {menu}
   </section>;
@@ -126,7 +126,7 @@ export function VoiceRoom({ ctl, data, channel }: { ctl: ChatController; data: C
 /** 사이드바: 음성 채널 아래 지금 있는 사람 */
 export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data: ChatData; channel: ChannelView }) {
   const v = useVoice(voiceClient(ctl));
-  const [onMenu, menu] = useUserVolumeMenu();
+  const [onMenu, menu] = useUserVolumeMenu(v.channelId === channel.id ? v.screens : []);
   const list = people(channel, data, v);
   if (!list.length) return null;
   const me = data.me?.id;
@@ -135,7 +135,7 @@ export function VoicePeople({ ctl, data, channel }: { ctl: ChatController; data:
       const n = data.users[u]?.display_name ?? '알 수 없음';
       const sharing = v.channelId === channel.id && v.screens.some((s) => s.identity === u);
       return <li key={u} className={v.channelId === channel.id && v.speaking.includes(u) ? 'speaking' : ''} onContextMenu={u === me ? undefined : onMenu(u, n)}>
-        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{u !== me && <UserVolumeBadge userId={u} />}
+        <Volume2 size={11} aria-hidden="true" />{n}{sharing && <Monitor size={11} aria-label="화면 공유 중" />}{v.channelId === channel.id && v.phase === 'connected' && <VoiceStateMark size={11} {...(u === me ? v : v.peers[u])} />}{u !== me && <UserVolumeBadge userId={u} />}
       </li>;
     })}
     {menu}

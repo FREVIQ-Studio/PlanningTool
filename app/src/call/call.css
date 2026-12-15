@@ -77,6 +77,7 @@ html {
 .cw-people li { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 8px; }
 .cw-people li.cw-speaking-row { background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .cw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.cw-off-mark { flex: none; color: var(--danger); }
 .cw-more { color: var(--cw-sub); font-size: 12px; padding-left: 40px !important; }
 .cw-controls { display: flex; gap: 6px; justify-content: space-between; }
 .cw-controls .cw-btn { flex: 1; height: 34px; }
@@ -98,6 +99,8 @@ html {
 .cw-field select {
   min-width: 0; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--cw-edge); border-radius: 6px; padding: 3px 4px;
 }
+.cw-panel-name { font-size: 12px; }
+.cw-slider:has(input:disabled) { opacity: .5; }
 .cw-slider { display: grid; grid-template-columns: 72px 1fr 40px; align-items: center; gap: 6px; font-size: 12px; }
 .cw-slider input { width: 100%; accent-color: var(--ok); }
 .cw-slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--cw-sub); }

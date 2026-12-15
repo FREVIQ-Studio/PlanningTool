@@ -209,7 +209,10 @@ pub fn call_ring(app: AppHandle, state: tauri::State<'_, CallWinState>, on: bool
             if handle.state::<CallWinState>().ring_gen.load(Ordering::SeqCst) != gen {
                 return;
             }
-            sound::play("ring", volume);
+            // 화면 공유 등으로 벨을 막는 동안은 소리만 쉰다(풀리면 남은 시간 동안 다시 울린다)
+            if handle.state::<PopupState>().gate().ring {
+                sound::play("ring", volume);
+            }
             std::thread::sleep(RING_EVERY);
         }
     });

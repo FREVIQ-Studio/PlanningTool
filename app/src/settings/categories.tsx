@@ -7,6 +7,7 @@ import { useMessengerEnabled } from '../chat/ChatProvider';
 import { ChatNotificationSettings } from '../chat/ChatSettings';
 import { AccountInfoSettings, DisplayNameSettings, PasswordSettings } from '../pages/MePage';
 import { AutostartSetting, DesktopNotificationSettings } from '../v3/DesktopNotifier';
+import { DigestSettings, GateSettings } from '../notify/GateSettings';
 import { OfflinePrefetchCard } from '../v040/OfflinePrefetchCard';
 import { CliSettings } from '../v050/CliSettings';
 import type { SettingsCategory } from './registry';
@@ -56,7 +57,9 @@ export const CORE_CATEGORIES: SettingsCategory[] = [
   },
   {
     id: 'notifications', label: '알림', group: 'app', order: 20, Icon: Bell, keywords: ['알림', 'notification'],
-    sections: [{ id: 'desktop', title: '데스크톱 알림', keywords: ['알림 창', '알림 종류', '알림 소리', '소리', '알림 창 모양', '알림 창 색', '화이트', '다크', '테스트 알림', 'Windows'], Component: DesktopNotificationSettings }],
+    sections: [{ id: 'desktop', title: '데스크톱 알림', keywords: ['알림 창', '알림 종류', '알림 소리', '소리', '알림 창 모양', '알림 창 색', '화이트', '다크', '테스트 알림', 'Windows'], Component: DesktopNotificationSettings, order: 10 },
+      { id: 'gate', title: '알림 멈추기', keywords: ['화면 공유', '공유 중', '알림 끄기', '방해', '조용한 시간', '시간대', '요일', '멘션', '전화'], Component: GateSettings, order: 20 },
+      { id: 'digest', title: '하루 요약', keywords: ['마감', '오늘 마감', '지남', '검토 대기', '아침'], Component: DigestSettings, order: 30 }],
   },
   {
     id: 'voice', label: '음성·비디오', group: 'app', order: 30, Icon: Mic, keywords: ['음성', '비디오', '마이크', '스피커', '통화', 'voice'],

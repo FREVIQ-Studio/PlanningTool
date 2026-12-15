@@ -428,14 +428,14 @@ fn toast_app_id(app: &AppHandle) -> String {
 
 /// 알림 하나를 Folio 알림 창으로 띄운다(0.6.3부터 Windows 토스트를 쓰지 않는다).
 /// 경로가 없으면 안내(소리 없음), 있으면 Folio 알림(보통 소리)
-pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>) -> Result<(), String> {
+pub(crate) fn show_toast(app: &AppHandle, title: &str, body: &str, path: Option<String>, mention: bool) -> Result<(), String> {
     let kind = if path.is_some() { "folio" } else { "info" };
-    popup::show(app, popup::Notice { kind: kind.into(), title: title.into(), body: body.into(), path, ..Default::default() });
+    popup::show(app, popup::Notice { kind: kind.into(), title: title.into(), body: body.into(), path, mention, ..Default::default() });
     Ok(())
 }
 
 #[tauri::command]
-fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> Result<(), String> {
+fn desktop_notify(app: AppHandle, title: String, body: String, path: String, mention: Option<bool>) -> Result<(), String> {
     // 빈 경로는 창만 앞으로 가져온다(업데이트 알림 등)
     if !path.is_empty() && !app_path_ok(&path) {
         return Err("잘못된 이동 경로".into());
@@ -444,7 +444,7 @@ fn desktop_notify(app: AppHandle, title: String, body: String, path: String) -> 
     if title.is_empty() {
         return Err("제목이 비었습니다".into());
     }
-    show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) })
+    show_toast(&app, &title, &clean_text(&body, 200), if path.is_empty() { None } else { Some(path) }, mention.unwrap_or(false))
 }
 
 /// 이 PC의 Windows 알림 상태(설정 화면 진단용, v0.3.4).
@@ -808,7 +808,7 @@ pub fn run() {
                     }
                     if !TRAY_HINT_SHOWN.swap(true, Ordering::SeqCst) {
                         let _ = show_toast(w.app_handle(), "Folio가 트레이에서 실행 중입니다",
-                            "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None);
+                            "새 알림을 계속 받습니다. 완전히 끄려면 트레이 아이콘 메뉴에서 종료를 누르세요.", None, false);
                     }
                 }
             }
@@ -856,7 +856,7 @@ pub fn run() {
             chat::chat_typing, chat::chat_activity, chat::chat_focus, chat::chat_set_toasts, chat::chat_pick_files,
             chat::chat_upload_picked, chat::chat_upload_bytes, chat::chat_download, chat::chat_image, chat::chat_relay,
             popup::popup_cards, popup::popup_layout, popup::popup_dismiss, popup::popup_open, popup::popup_test,
-            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::popup_style, popup::popup_preview, popup::popup_focus,
+            popup::notify_set_sound, popup::notify_preview_sound, popup::notify_set_style, popup::notify_set_gate, popup::popup_style, popup::popup_preview, popup::popup_focus,
             chat::popup_reply, chat::popup_mark_read,
             callwin::call_window_show, callwin::call_window_size, callwin::call_window_save_pos, callwin::call_open_main, callwin::call_ring
         ])

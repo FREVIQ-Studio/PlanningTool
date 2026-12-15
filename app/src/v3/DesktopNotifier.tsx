@@ -22,6 +22,7 @@ import { usePopupStyleSync } from '../notify/stylePrefs';
 import { StyleSettings } from '../notify/StyleSettings';
 import { currentGate, useNotifyGateSync } from '../notify/gateStore';
 import { gateAllows } from '../notify/gate';
+import { useDailyDigest } from '../notify/digest';
 
 export function useDesktopPrefs(uid: string | undefined, enabled = true) {
   return useQuery({
@@ -42,6 +43,7 @@ export function DesktopNotifier() {
   // 알림을 누르면 그 알림을 읽음 처리한다(경로 → 알림 id). v0.3.4
   const toastIds = useRef(new Map<string, number>());
   useNotifyGateSync(isTauri ? uid : null);
+  useDailyDigest(uid, !offline && prefs.data?.enabled === true);
   useSoundPrefsSync(isTauri ? uid : null);
   usePopupStyleSync(isTauri ? uid : null, profile?.display_name ?? null);
 

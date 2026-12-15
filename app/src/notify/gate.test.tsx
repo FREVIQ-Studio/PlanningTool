@@ -12,7 +12,7 @@ vi.mock('../chat/voice', async (orig) => ({ ...(await orig<typeof import('../cha
 
 import { VoiceClient, idleVoice, type RoomLike, type ScreenShare } from '../chat/voice';
 import { OPEN_GATE, decideGate, gateAllows } from './gate';
-import { normalizeGatePrefs, readGatePrefs, saveGatePrefs } from './gatePrefs';
+import { DEFAULT_GATE_PREFS, normalizeGatePrefs, readGatePrefs, saveGatePrefs } from './gatePrefs';
 import { currentGate, isSharing, useNotifyGateSync } from './gateStore';
 import { GateSettings } from './GateSettings';
 
@@ -37,11 +37,22 @@ afterEach(() => cleanup());
 
 describe('막을지 정하기', () => {
   it('까닭이 없으면 모두 통과', () => {
-    expect(decideGate({ sharing: false })).toEqual(OPEN_GATE);
+    expect(decideGate({ sharing: false, quiet: null })).toEqual(OPEN_GATE);
     expect(gateAllows(OPEN_GATE, 'other')).toBe(true);
   });
+  it('조용한 시간: 멘션·전화 허용을 따로 따르고, 떠 있는 알림은 내리지 않는다', () => {
+    const g = decideGate({ sharing: false, quiet: { allowMentions: true, allowCalls: false } });
+    expect(g).toEqual({ popup: false, mention: true, ring: false, callWindow: false, clear: false, reasons: ['quiet'] });
+    expect([gateAllows(g, 'mention'), gateAllows(g, 'other')]).toEqual([true, false]);
+    expect(decideGate({ sharing: false, quiet: { allowMentions: false, allowCalls: true } })).toMatchObject({ mention: false, ring: true, callWindow: true });
+  });
+  it('겹치면 더 엄한 쪽을 따른다', () => {
+    const g = decideGate({ sharing: true, quiet: { allowMentions: true, allowCalls: true } });
+    expect(g).toEqual({ popup: false, mention: false, ring: false, callWindow: true, clear: true, reasons: ['sharing', 'quiet'] });
+    expect(decideGate({ sharing: true, quiet: { allowMentions: true, allowCalls: false } }).callWindow).toBe(false);
+  });
   it('화면 공유 중에는 멘션까지 막고 떠 있는 것도 내린다. 전화는 소리 없이 창만 띄운다', () => {
-    const g = decideGate({ sharing: true });
+    const g = decideGate({ sharing: true, quiet: null });
     expect(g).toEqual({ popup: false, mention: false, ring: false, callWindow: true, clear: true, reasons: ['sharing'] });
     expect(gateAllows(g, 'mention')).toBe(false);
   });
@@ -105,7 +116,10 @@ describe('화면 공유 연동', () => {
 
 describe('설정 값', () => {
   it('비었거나 틀린 값은 기본값(켬)', () => {
-    expect(normalizeGatePrefs(null)).toEqual({ hideWhileSharing: true });
+    expect(normalizeGatePrefs(null)).toEqual(DEFAULT_GATE_PREFS);
+    expect(normalizeGatePrefs({ quiet: { enabled: true, rules: [{ days: [9, 3, 1], start: '22:00', end: '07:00' }, { days: [1], start: '25:00', end: '07:00' }, null] }, digest: { time: '9시' } })).toEqual({
+      ...DEFAULT_GATE_PREFS, quiet: { ...DEFAULT_GATE_PREFS.quiet, enabled: true, rules: [{ days: [1, 3], start: '22:00', end: '07:00' }] },
+    });
     expect(normalizeGatePrefs({ hideWhileSharing: 'x' }).hideWhileSharing).toBe(true);
     saveGatePrefs(ME, { hideWhileSharing: false });
     expect(readGatePrefs(ME)).toBe(readGatePrefs(ME));

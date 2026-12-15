@@ -16,6 +16,7 @@ export interface Message {
   deleted?: boolean;
   badge?: ReactNode;
   question?: boolean;
+  lead?: ReactNode; // 본문 위(예: 댓글을 단 구절)
 }
 export interface Thread { root: Message; replies: Message[] }
 export interface MessageAction { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean }
@@ -74,6 +75,7 @@ function MessageRow({ msg, grouped, actions, renderBody, editor }: {
         <time className="v055-time" dateTime={msg.createdAt} title={fmtDateTime(msg.createdAt)}>{fmtTime(msg.createdAt)}</time>
         {msg.badge}
       </header>}
+      {!msg.deleted && msg.lead}
       {editor ?? <div className={`v055-body${msg.deleted ? ' v055-deleted' : ''}`}>
         {msg.deleted ? '삭제된 댓글입니다.' : <RichText body={msg.body} />}
         {msg.editedAt && !msg.deleted && <span className="v055-edited" title={fmtDateTime(msg.editedAt)}> (수정됨)</span>}

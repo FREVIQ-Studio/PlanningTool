@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { CheckCircle2, CircleHelp, MessageSquareReply, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -12,6 +12,7 @@ import { useAiMembers, withAi } from '../../v050/useAiMembers';
 import { Composer } from '../../v055/Composer';
 import { MessageList, type Message, type MessageAction, type Thread } from '../../v055/MessageList';
 import { shortName } from '../../v055/names';
+import { CommentQuote, DraftQuote, useTextComments } from '../../docs/textComments';
 
 const EDIT_WINDOW_MS = 900000;
 
@@ -38,6 +39,17 @@ export function CommentThreads({ target, id, owner, readOnly = false, targetName
   const aiMembers = useAiMembers();
   const mentionable = withAi(members.data ?? [], aiMembers.data);
 
+  // 구절 댓글: 본문에서 글을 고르면 입력창에 인용이 붙고 커서가 온다
+  const textComments = useTextComments();
+  const quote = target === 'revision' ? textComments?.draft ?? null : null;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!quote) return;
+    const el = box.current?.querySelector('textarea');
+    el?.focus({ preventScroll: true });
+    box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [quote]);
+
   const rows = comments.data ?? [];
   // 알림 링크(#comment-N)가 답글을 가리키면 그 스레드를 펴고 보이게 스크롤한다
   useEffect(() => {
@@ -53,6 +65,7 @@ export function CommentThreads({ target, id, owner, readOnly = false, targetName
 
   const toMessage = (row: CommentRow, isRoot: boolean): Message => ({
     id: row.id, authorId: row.created_by, authorName: row.author_name, createdAt: row.created_at, editedAt: row.edited_at,
+    lead: isRoot && row.anchor ? <CommentQuote anchor={row.anchor} /> : undefined,
     body: row.body, deleted: Boolean(row.deleted_at), question: isRoot && row.kind === 'question',
     badge: isRoot && row.kind === 'question' && !row.deleted_at
       ? <Badge tone={row.resolved_at ? 'ok' : 'warn'}>{row.resolved_at ? '해결됨' : '질문'}</Badge> : undefined,
@@ -66,17 +79,18 @@ export function CommentThreads({ target, id, owner, readOnly = false, targetName
     if (pending || !text.trim() || !canWrite) return false;
     setPending(true);
     try {
-      const added = await run(() => rpc<number>('add_comment', {
-        p_target_type: target, p_target_id: id, p_body: encodeMentions(text, mentionable, mentionPicks),
-        p_kind: parent || !question ? 'comment' : 'question', p_parent_id: parent, p_anchor: null,
-      }));
+      const encoded = encodeMentions(text, mentionable, mentionPicks);
+      const kind = parent || !question ? 'comment' : 'question';
+      const added = await run(() => (!parent && quote
+        ? rpc<number>('add_comment_v2', { p: { target_type: target, target_id: id, body: encoded, kind, anchor: quote } })
+        : rpc<number>('add_comment', { p_target_type: target, p_target_id: id, p_body: encoded, p_kind: kind, p_parent_id: parent, p_anchor: null })));
       if (added === undefined) return false;
       await comments.refetch();
       return true;
     } finally { setPending(false); }
   };
   const save = async () => {
-    if (await add(body, picks, null)) { setBody(''); setPicks({}); setQuestion(false); }
+    if (await add(body, picks, null)) { setBody(''); setPicks({}); setQuestion(false); textComments?.setDraft(null); }
   };
   const saveReply = async () => {
     if (replyTo === null) return;
@@ -150,7 +164,8 @@ export function CommentThreads({ target, id, owner, readOnly = false, targetName
         placeholder="답글 남기기…" onSubmit={() => void saveReply()} onCancel={() => setReplyTo(null)} />}
       empty={<EmptyState>아직 댓글이 없습니다. 첫 댓글을 남겨 보세요.</EmptyState>}
     />}
-    {canWrite && <Composer
+    {canWrite && <div ref={box}><Composer
+      header={quote ? <DraftQuote /> : undefined}
       label="댓글 내용"
       value={body}
       onChange={setBody}
@@ -159,9 +174,9 @@ export function CommentThreads({ target, id, owner, readOnly = false, targetName
       onPick={setPicks}
       pending={pending}
       onSubmit={() => void save()}
-      placeholder={question ? `${name}에 질문 남기기` : `${name}에 댓글 남기기`}
+      placeholder={quote ? '고른 글에 댓글 남기기' : question ? `${name}에 질문 남기기` : `${name}에 댓글 남기기`}
       extra={<button type="button" className="v055-tool v055-chip" aria-pressed={question} title="질문으로 올리면 해결 여부를 표시할 수 있습니다"
         onMouseDown={(e) => e.preventDefault()} onClick={() => setQuestion((v) => !v)}><CircleHelp size={15} /> 질문</button>}
-    />}
+    /></div>}
   </Card>;
 }

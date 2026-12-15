@@ -1,0 +1,23 @@
+/* 구절 댓글 */
+.doc-cmt-layer { position: relative; }
+::highlight(doc-comment) { background-color: var(--accent-weak); text-decoration: underline 2px var(--accent); }
+::highlight(doc-comment-active) { background-color: var(--accent); color: var(--on-primary); }
+.doc-cmt-add { position: absolute; z-index: 6; display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: .82rem; font-weight: 600; box-shadow: var(--shadow-pop); white-space: nowrap; }
+.doc-cmt-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-strong); }
+.doc-cmt-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; min-height: 0; margin: 2px 0 4px; padding: 1px 0 1px 9px; border: 0; border-left: 3px solid var(--accent); border-radius: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.45; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.doc-cmt-quote:hover:not(:disabled) { color: var(--text); background: var(--accent-weak); }
+.doc-cmt-draft { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent-strong); }
+.doc-cmt-draft > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-cmt-draft > svg { flex: none; }
+.doc-cmt-draft button { display: inline-flex; min-height: 0; padding: 3px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); }
+.doc-cmt-draft button:hover { background: var(--surface-2); color: var(--text); }
+.v055-msg.doc-cmt-flash { background: var(--accent-weak); box-shadow: inset 3px 0 0 var(--accent); }
+.doc-cmt-prior summary { font-weight: 600; cursor: pointer; }
+.doc-cmt-prior ul { margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.doc-cmt-prior li { padding: var(--sp-2) 0; border-top: 1px solid var(--line); font-size: 14px; }
+.doc-cmt-prior-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 12px; }
+.doc-cmt-prior-head b { color: var(--text); font-size: 14px; }
+.doc-cmt-rev { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-pill); }
+.doc-cmt-prior-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc-cmt-prior li > a { font-size: 12px; }
+@media print { .doc-cmt-add { display: none; } }

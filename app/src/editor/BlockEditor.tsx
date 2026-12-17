@@ -9,13 +9,14 @@ import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/stat
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
 import { Placeholder } from '@tiptap/extensions';
 import Image from '@tiptap/extension-image';
-import { GripVertical, Plus } from 'lucide-react';
+import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, GripVertical, Plus, Rows3, Trash2 } from 'lucide-react';
 import { loadAttachment } from '../components/MarkdownView';
 import { looksLikeSheet, tsvToMarkdown } from '../lib/tables';
 import { markdownExtensions, tidyMarkdown } from './markdownBridge';
 import { docLinkExtension, DocLinkMenu, type DocLinkState } from './docLinkSuggest';
 import type { LinkDoc } from '../lib/docLink';
 import { filterSlashItems, SLASH_ITEMS, type SlashItem } from './slashItems';
+import { ActiveTable, canTableAction, runTableAction, TABLE_ACTIONS, tabInTable, tableCursor, type TableActionKey } from './tableTools';
 import './blockEditor.css';
 import '../docs/docBody.css';
 
@@ -36,6 +37,11 @@ type Props = {
 };
 
 type SlashState = { items: SlashItem[]; index: number; rect: DOMRect | null; range: Range };
+
+const TABLE_ICONS: Record<TableActionKey, typeof Plus> = {
+  rowBefore: BetweenHorizontalStart, rowAfter: BetweenHorizontalEnd, colBefore: BetweenVerticalStart, colAfter: BetweenVerticalEnd,
+  deleteRow: Rows3, deleteCol: Columns3, deleteTable: Trash2,
+};
 
 // 블록 위·아래 옮기기 (손잡이를 못 쓰는 경우의 키보드 대안)
 export function moveBlock(editor: Editor, dir: -1 | 1): boolean {
@@ -63,10 +69,13 @@ export function moveBlock(editor: Editor, dir: -1 | 1): boolean {
 
 const BlockKeys = Extension.create({
   name: 'ptBlockKeys',
+  // 표의 기본 Tab보다 먼저 받는다
+  priority: 1000,
   addKeyboardShortcuts() {
     return {
       'Alt-Shift-ArrowUp': () => moveBlock(this.editor, -1),
       'Alt-Shift-ArrowDown': () => moveBlock(this.editor, 1),
+      Tab: () => tabInTable(this.editor),
     };
   },
 });
@@ -80,6 +89,9 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
   const plainPaste = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [handle, setHandle] = useState<{ top: number; pos: number } | null>(null);
+  // 커서가 표 안에 있으면 표 위에 도구 막대, 칸에서 오른쪽 클릭하면 같은 메뉴
+  const [tableBar, setTableBar] = useState<{ top: number; left: number; row: number } | null>(null);
+  const [tableMenu, setTableMenu] = useState<{ x: number; y: number } | null>(null);
 
   const linkDocsRef = useRef<LinkDoc[]>([]);
   linkDocsRef.current = linkDocs ?? [];
@@ -205,6 +217,7 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
       docLinkExtension(() => linkDocsRef.current, docLinkRef, updateDocLink),
       PasteRules,
       BlockKeys,
+      ActiveTable,
     ];
   }, [uid]);
 
@@ -217,6 +230,59 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
     editorProps: { attributes: { class: 'markdown v3-be-doc', spellcheck: 'false', 'aria-label': '기획서 본문 (블록 편집)' } },
     onUpdate: ({ editor: e }) => cb.current.onChange(tidyMarkdown(e.getMarkdown())),
   }, [extensions]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const sync = () => {
+      const wrap = wrapRef.current;
+      const t = editor.isDestroyed ? null : tableCursor(editor);
+      const dom = t && editor.view.nodeDOM(t.tablePos);
+      if (!wrap || !t || !(dom instanceof HTMLElement)) { setTableBar(null); return; }
+      const r = dom.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      const next = { top: r.top - w.top, left: r.left - w.left, row: t.row };
+      setTableBar((prev) => prev && prev.top === next.top && prev.left === next.left && prev.row === next.row ? prev : next);
+    };
+    sync();
+    editor.on('transaction', sync);
+    window.addEventListener('resize', sync);
+    return () => { editor.off('transaction', sync); window.removeEventListener('resize', sync); };
+  }, [editor]);
+
+  useEffect(() => {
+    if (!tableMenu) return;
+    const close = () => setTableMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('mousedown', close); window.removeEventListener('scroll', close, true); window.removeEventListener('keydown', onKey); };
+  }, [tableMenu]);
+
+  const onTableAction = (key: TableActionKey) => {
+    setTableMenu(null);
+    if (editor && !editor.isDestroyed) runTableAction(editor, key);
+  };
+
+  // 표 칸에서 오른쪽 클릭: 그 칸으로 커서를 옮기고 행·열 메뉴를 연다
+  const onContextMenu = (e: React.MouseEvent) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const cell = (e.target as HTMLElement).closest('td, th');
+    if (!cell || !editor.view.dom.contains(cell)) return;
+    let hit: number | null = null;
+    try { hit = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? null; } catch { /* 좌표로 못 찾으면 칸 시작 */ }
+    if (hit == null) {
+      const target = (e.target as HTMLElement).closest('p') ?? cell;
+      try { hit = editor.view.posAtDOM(target, 0); } catch { hit = null; }
+    }
+    const sel = editor.state.selection;
+    // 여러 칸을 고른 채 오른쪽 클릭하면 선택을 그대로 둔다
+    if (hit != null && sel.empty) editor.chain().focus().setTextSelection(hit).run();
+    else editor.commands.focus();
+    if (!tableCursor(editor)) return;
+    e.preventDefault();
+    setTableMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 280) });
+  };
 
   useEffect(() => {
     if (!apiRef) return;
@@ -303,8 +369,23 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
     </div>
   );
 
+  const tableButtons = (withLabel: boolean) => TABLE_ACTIONS.map((a, i) => {
+    const Icon = TABLE_ICONS[a.key];
+    const disabled = !editor || !canTableAction(editor, a.key);
+    const title = a.key === 'rowBefore' && disabled ? '제목 행 위에는 행을 넣을 수 없습니다' : a.label;
+    return [
+      i > 0 && a.danger && !TABLE_ACTIONS[i - 1].danger ? <span key={`${a.key}-sep`} className="v3-be-table-sep" role="separator" /> : null,
+      <button key={a.key} type="button" role={withLabel ? 'menuitem' : undefined} className={a.danger ? 'danger' : undefined}
+        title={title} aria-label={withLabel ? undefined : a.label} disabled={disabled}
+        onMouseDown={(ev) => { ev.preventDefault(); ev.stopPropagation(); }}
+        onClick={() => onTableAction(a.key)}>
+        <Icon size={14} aria-hidden />{withLabel && <span>{a.label}</span>}
+      </button>,
+    ];
+  });
+
   return (
-    <div className="v3-be" ref={wrapRef} onMouseMove={onMouseMove} onMouseLeave={() => setHandle(null)}>
+    <div className="v3-be" ref={wrapRef} onMouseMove={onMouseMove} onMouseLeave={() => setHandle(null)} onContextMenu={onContextMenu}>
       {handle && (
         <div className="v3-be-handle" style={{ top: handle.top }}>
           <button type="button" className="v3-be-handle-btn" title="아래에 블록 추가" aria-label="아래에 블록 추가" onClick={addBelow}><Plus size={14} /></button>
@@ -313,6 +394,18 @@ export function BlockEditor({ initial, uid, onChange, onUpload, onPickImage, onS
         </div>
       )}
       <EditorContent editor={editor} />
+      {tableBar && editor?.isEditable && (
+        <div className="v3-be-tablebar" role="toolbar" aria-label="표 편집" style={{ top: tableBar.top, left: tableBar.left }}
+          onMouseDown={(ev) => ev.preventDefault()}>
+          {tableButtons(false)}
+        </div>
+      )}
+      {tableMenu && createPortal(
+        <div className="v3-be-tablemenu" role="menu" aria-label="표 편집" style={{ top: tableMenu.y, left: tableMenu.x }}
+          onMouseDown={(ev) => { ev.preventDefault(); ev.stopPropagation(); }} onContextMenu={(ev) => ev.preventDefault()}>
+          {tableButtons(true)}
+          <div className="v3-be-tablemenu-hint">마지막 칸에서 Tab을 누르면 아래에 행이 생깁니다</div>
+        </div>, document.body)}
       {menu && createPortal(menu, document.body)}
       {docLink && <DocLinkMenu state={docLink} onHover={(index) => updateDocLink({ ...docLink, index })} />}
     </div>

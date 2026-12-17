@@ -69,3 +69,39 @@ describe('BlockEditor', () => {
     expect(onPickImage).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('BlockEditor 표 편집', () => {
+  const MD = '| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n';
+  const cellText = (container: HTMLElement, text: string) => [...container.querySelectorAll('td, th')].find((c) => c.textContent === text) as HTMLElement;
+
+  it('표 칸을 오른쪽 클릭하면 행·열 메뉴가 뜨고 고른 대로 늘린다', async () => {
+    const { container, onChange } = setup(MD);
+    fireEvent.contextMenu(cellText(container, '5').querySelector('p')!);
+    const menu = await screen.findByRole('menu', { name: '표 편집' });
+    expect([...menu.querySelectorAll('[role=menuitem]')].map((b) => b.textContent)).toEqual(
+      ['위에 행 추가', '아래에 행 추가', '왼쪽에 열 추가', '오른쪽에 열 추가', '행 삭제', '열 삭제', '표 삭제']);
+    fireEvent.click(screen.getByRole('menuitem', { name: '아래에 행 추가' }));
+    await waitFor(() => expect(onChange.mock.lastCall?.[0]).toBe(`${MD}|  |  |  |\n`));
+    expect(container.querySelectorAll('tr')).toHaveLength(4);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('커서가 표 안에 있으면 도구 막대가 보이고, 열을 늘릴 수 있다', async () => {
+    const { container, onChange } = setup(`앞\n\n${MD}`);
+    expect(screen.queryByRole('toolbar', { name: '표 편집' })).toBeNull();
+    fireEvent.contextMenu(cellText(container, '2').querySelector('p')!);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const bar = await screen.findByRole('toolbar', { name: '표 편집' });
+    fireEvent.click(bar.querySelector('[aria-label="오른쪽에 열 추가"]')!);
+    await waitFor(() => expect(onChange.mock.lastCall![0]).toBe('앞\n\n| A | B |  | C |\n| --- | --- | --- | --- |\n| 1 | 2 |  | 3 |\n| 4 | 5 |  | 6 |\n'));
+  });
+
+  it('마지막 칸에서 Tab을 누르면 행이 생긴다', async () => {
+    const { container, onChange } = setup(MD);
+    const p = cellText(container, '6').querySelector('p')!;
+    fireEvent.contextMenu(p);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(container.querySelector('.ProseMirror')!, { key: 'Tab' });
+    await waitFor(() => expect(onChange.mock.lastCall![0]).toBe(`${MD}|  |  |  |\n`));
+  });
+});

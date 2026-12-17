@@ -61,3 +61,20 @@
 .v3-be-details-summary { position: relative; padding-left: 18px; font-weight: 600; }
 .v3-be-details-summary::before { content: '▾'; position: absolute; left: 0; color: var(--muted); }
 .v3-be-details-summary:has(> br.ProseMirror-trailingBreak:only-child)::after { content: '접기 제목'; position: absolute; left: 18px; top: 0; color: var(--muted); opacity: .7; pointer-events: none; }
+
+/* 표 편집: 커서가 표 안에 있을 때 표 위의 도구 막대, 칸 오른쪽 클릭 메뉴 */
+.v3-be .v3-be-doc .tableWrapper.pt-table-active { padding-top: 34px; }
+.v3-be-tablebar { position: absolute; z-index: 3; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-pop); }
+.v3-be-tablebar button { display: inline-grid; place-items: center; width: 26px; height: 24px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; padding: 0; }
+.v3-be-tablebar button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.v3-be-tablebar button.danger:hover:not(:disabled) { color: var(--danger); }
+.v3-be-tablebar button:disabled { opacity: .35; cursor: default; }
+.v3-be-tablebar button:focus-visible { outline: var(--focus); }
+.v3-be-table-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: var(--line); }
+.v3-be-tablemenu { position: fixed; z-index: 1000; width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-pop); padding: 4px; }
+.v3-be-tablemenu button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 8px; border-radius: var(--r-sm); cursor: pointer; font-size: .85rem; }
+.v3-be-tablemenu button:hover:not(:disabled) { background: var(--accent-weak); }
+.v3-be-tablemenu button.danger { color: var(--danger); }
+.v3-be-tablemenu button:disabled { opacity: .4; cursor: default; }
+.v3-be-tablemenu .v3-be-table-sep { display: block; height: 1px; width: auto; margin: 4px 2px; }
+.v3-be-tablemenu-hint { padding: 6px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; color: var(--muted); font-size: .72rem; }

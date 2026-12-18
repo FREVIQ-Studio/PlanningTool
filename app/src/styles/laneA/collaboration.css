@@ -29,9 +29,10 @@
 .a-notification-dot { position: absolute; top: -4px; right: -5px; background: var(--navy); color: var(--on-navy); border-radius: var(--r-pill); padding: 1px 5px; font-size: 11px; pointer-events: none; }
 .a-notification-popover { position: absolute; z-index: 20; top: calc(100% + 12px); right: 0; width: min(385px, calc(100vw - 36px)); box-shadow: var(--shadow-pop); border-radius: var(--r-card); }
 .a-notification-list { margin-block: var(--sp-2); }
-.a-notification-list li { border-radius: var(--r-md); margin: 2px 0; }
+.a-notification-list li { display: flex; align-items: flex-start; gap: 4px; border-radius: var(--r-md); margin: 2px 0; padding-inline-end: 4px; }
 .a-notification-list li[data-unread=true] { background: var(--info-bg); }
-.a-notification-list a { display: block; padding: var(--sp-3); color: var(--text); }
+.a-notification-list a { flex: 1 1 auto; min-width: 0; display: block; padding: var(--sp-3); color: var(--text); }
+.a-notification-list li > .ui-icon-button { margin-top: 6px; flex: 0 0 auto; }
 .a-notification-list small, .a-delegate { display: block; color: var(--muted); }
 .a-notifications-compact .a-notification-list { max-height: 54vh; overflow: auto; }
 .a-export-preview { width: 100%; height: min(55vh, 650px); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--paper); }

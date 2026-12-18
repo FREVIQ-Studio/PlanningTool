@@ -16,6 +16,7 @@ import { currentGate, setGate, useNotifyGateSync } from './gateStore';
 import { OPEN_GATE, decideGate } from './gate';
 import { inQuiet, quietUntil, untilText } from './quiet';
 import { checkDigest, digestDue, digestToast, lastSlot, readDigestState, writeDigestState } from './digest';
+import { dismissDueAlarm } from './dueAlarm';
 import { DigestSettings, GateSettings } from './GateSettings';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -89,11 +90,34 @@ describe('하루 요약', () => {
     expect(digestDue(p, { at: at(15, 9).getTime(), shown: '2026-12-15' }, at(15, 10, 1))).toBe(false);
     expect(digestDue({ ...p, enabled: false }, friday, at(14, 10))).toBe(false);
   });
-  it('내 할 일과 같은 기준으로 세고 없는 것은 적지 않는다', () => {
-    const rows = [work('doc', '2026-12-14', 1), work('issue', '2026-12-14', 2), work('issue', '2026-12-10', 3), work('review', null, 4), work('doc', '2026-12-20', 5), work('question', null, 6)];
+  it('내 할 일과 같은 기준으로 세고, 종료일로부터 3일 지난 항목과 사용자가 지운 항목은 제외한다', () => {
+    const rows = [
+      work('doc', '2026-12-14', 1), // 오늘 마감
+      work('issue', '2026-12-14', 2), // 오늘 마감
+      work('issue', '2026-12-12', 3), // 2일 지남 (표시)
+      work('issue', '2026-12-11', 7), // 3일 지남 (제외)
+      work('doc', '2026-12-10', 8), // 4일 지남 (제외)
+      work('review', null, 4), // 검토 대기
+      work('doc', '2026-12-20', 5), // 미래
+      work('question', null, 6),
+    ];
     expect(digestToast(rows, '2026-12-14')).toEqual({ title: '오늘 챙길 일', body: '오늘 마감 2건 · 지남 1건 · 검토 대기 1건', path: '/my-tasks' });
+    // 3일 지난 항목만 있으면 요약 팝업을 띄우지 않는다
+    expect(digestToast([work('issue', '2026-12-11', 7), work('doc', '2026-12-01', 8)], '2026-12-14')).toBeNull();
+    // 사용자가 지운 항목도 요약에서 빠진다
+    expect(digestToast([work('issue', '2026-12-12', 3)], '2026-12-14', { 'issue:3': '2026-12-12' })).toBeNull();
+    // 나중에 새 날짜로 바뀌면 다시 뜬다
+    expect(digestToast([work('issue', '2026-12-14', 3)], '2026-12-14', { 'issue:3': '2026-12-12' })?.body).toBe('오늘 마감 1건');
     expect(digestToast([work('review', null, 1)], '2026-12-14')?.body).toBe('검토 대기 1건');
     expect(digestToast([work('doc', null, 1)], '2026-12-14')).toBeNull();
+  });
+  it('사용자가 지운 알람은 다음 요약 폴링 주기에도 다시 띄우지 않는다', async () => {
+    const overdue = work('doc', '2026-12-13', 99);
+    dismissDueAlarm(ME, overdue);
+    writeDigestState(ME, { at: at(11, 10).getTime(), shown: '2026-12-11' });
+    rpc.mockResolvedValue([overdue]);
+    expect(await checkDigest(ME, () => at(14, 10, 1))).toBe('done');
+    expect(toasts()).toHaveLength(0);
   });
   it('처음 쓰는 PC는 기준만 잡고, 막는 동안은 미루고, 풀리면 한 번 띄운다', async () => {
     rpc.mockResolvedValue([work('doc', '2026-12-14', 1)]);

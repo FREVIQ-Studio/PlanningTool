@@ -12,6 +12,7 @@
 .v040-work-title { grid-area: title; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v040-work-sub { grid-area: sub; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v040-work-list li > :last-child { grid-area: due; }
+.v040-work-end { display: inline-flex; align-items: center; gap: var(--sp-1, 4px); }
 @media (max-width: 640px) {
   .v040-work-list li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'kind due' 'title title' 'sub sub'; }
 }

@@ -11,6 +11,7 @@ import { DEFAULT_RULE, saveGatePrefs, useGatePrefs, type DigestPrefs, type Quiet
 import { GateStatus } from './GateStatus';
 import { useGate } from './gateStore';
 import { digestToast, restartDigest } from './digest';
+import { readDismissedDueAlarms } from './dueAlarm';
 import { DAY_LABEL, DAY_ORDER, MAX_RULES, isOvernight, isTime, type QuietRule } from './quiet';
 import './gate-settings.css';
 
@@ -95,7 +96,7 @@ export function DigestSettings() {
     if (!uid) return;
     setNote(null);
     try {
-      const t = digestToast(await fetchMyWork(uid), todayIso());
+      const t = digestToast(await fetchMyWork(uid), todayIso(), readDismissedDueAlarms(uid));
       if (!t) { setNote('지금은 오늘 마감·지남·검토 대기가 없습니다. 이런 날에는 요약이 뜨지 않습니다.'); return; }
       if (!gate.popup) { setNote(`지금은 알림을 멈춘 때라 창은 띄우지 않았습니다: ${t.body}`); return; }
       await showDesktopToast(t);

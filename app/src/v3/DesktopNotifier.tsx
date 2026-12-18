@@ -23,6 +23,7 @@ import { StyleSettings } from '../notify/StyleSettings';
 import { currentGate, useNotifyGateSync } from '../notify/gateStore';
 import { gateAllows } from '../notify/gate';
 import { useDailyDigest } from '../notify/digest';
+import { readDismissedInboxIds } from '../notify/dueAlarm';
 
 export function useDesktopPrefs(uid: string | undefined, enabled = true) {
   return useQuery({
@@ -73,9 +74,10 @@ export function DesktopNotifier() {
     busy.current = true;
     void rpc<DesktopRow[]>('get_notifications_v2', { p_after: last, p_limit: FETCH_LIMIT })
       .then((rows) => {
-        // 막는 동안 온 알림은 띄우지 않고 지나간다(알림함과 안 읽은 수에는 남는다)
+        // 막는 동안 온 알림이나 사용자가 지운 알림은 띄우지 않고 지나간다(알림함과 안 읽은 수에는 남는다)
         const gate = currentGate();
-        const plan = planToasts(rows.filter((r) => gateAllows(gate, r.kind === 'mention' ? 'mention' : 'other')), { lastId: last, prefs: prefs.data!, startup });
+        const dismissedInbox = readDismissedInboxIds(uid);
+        const plan = planToasts(rows.filter((r) => !dismissedInbox.has(r.id) && gateAllows(gate, r.kind === 'mention' ? 'mention' : 'other')), { lastId: last, prefs: prefs.data!, startup });
         writeLastToastId(uid, Math.max(plan.lastId, lastChange));
         // 실행 중에는 창을 보고 있으면 앱 안 알림만으로 충분하다. 시작 요약은 항상 띄운다.
         const watching = document.visibilityState === 'visible' && document.hasFocus();

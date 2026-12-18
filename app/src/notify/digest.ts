@@ -10,6 +10,7 @@ import { currentGate } from './gateStore';
 import { gateAllows } from './gate';
 import { readGatePrefs, type DigestPrefs } from './gatePrefs';
 import { minutesOf } from './quiet';
+import { filterActiveDueAlarms, readDismissedDueAlarms, type DismissedDueMap } from './dueAlarm';
 
 export interface DigestState {
   /** 여기까지의 요약 시각은 처리했다(ms) */
@@ -50,10 +51,11 @@ export function digestDue(p: DigestPrefs, s: DigestState, now: Date): boolean {
   return slot !== null && slot > s.at;
 }
 
-/** 내 할 일 화면과 같은 기준으로 센다. 셋 다 없으면 null */
-export function digestToast(rows: MyWorkRow[], today: string): ToastPlan | null {
-  const g = groupByDue(rows, today);
-  const review = rows.filter((r) => r.kind === 'review').length;
+/** 내 할 일 화면과 같은 기준으로 센다(종료일 +3일 경과·사용자 삭제 제외). 셋 다 없으면 null */
+export function digestToast(rows: MyWorkRow[], today: string, dismissed?: DismissedDueMap): ToastPlan | null {
+  const active = filterActiveDueAlarms(rows, today, dismissed);
+  const g = groupByDue(active, today);
+  const review = active.filter((r) => r.kind === 'review').length;
   const parts = [
     g.today.length && `오늘 마감 ${g.today.length}건`,
     g.overdue.length && `지남 ${g.overdue.length}건`,
@@ -75,7 +77,7 @@ export async function checkDigest(uid: string, now = () => new Date()): Promise<
     const rows = await fetchMyWork(uid);
     if (!open()) return 'wait';
     const at = now();
-    const toast = digestToast(rows, todayIso(at));
+    const toast = digestToast(rows, todayIso(at), readDismissedDueAlarms(uid));
     if (toast) await showDesktopToast(toast);
     writeDigestState(uid, { at: at.getTime(), shown: todayIso(at) });
     return 'done';

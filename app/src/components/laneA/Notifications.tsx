@@ -1,26 +1,41 @@
 import { useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { X } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { rpc } from '../../lib/api';
 import { fmtDateTime } from '../../lib/format';
 import { markNotificationRead } from '../../lib/notificationReads';
 import type { Notification } from '../../lib/queries/laneA';
+import type { DocumentRow } from '../../lib/types';
+import { dismissInboxNotification, isDueAlarmExpired, useDismissedInboxIds } from '../../notify/dueAlarm';
+import { todayIso } from '../../v3/MyTasks';
 import { ErrorBox, Loading, useRun } from '../ui';
-import { Badge, Button, Card, EmptyState } from '../ui/index';
+import { Badge, Button, Card, EmptyState, IconButton } from '../ui/index';
 
 export function NotificationFeed({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const { profile, offline, canParticipate } = useAuth();
   const client = useQueryClient();
   const run = useRun();
   const [marking, setMarking] = useState(false);
+  const dismissedIds = useDismissedInboxIds(profile?.id);
   const pageSize = compact ? 8 : 25;
   const inbox = useInfiniteQuery({
     queryKey: ['notifications', profile?.id, pageSize], initialPageParam: null as number | null, enabled: !offline,
     queryFn: ({ pageParam }) => rpc<Notification[]>('get_notifications', { p_before: pageParam, p_limit: pageSize }),
     getNextPageParam: (last) => last.length === pageSize ? last.at(-1)?.id : undefined,
   });
-  const rows = inbox.data?.pages.flat() ?? [];
+  const allRows = inbox.data?.pages.flat() ?? [];
+  const cachedDocs = client.getQueryData<DocumentRow[]>(['documents']);
+  const today = todayIso();
+  const rows = allRows.filter((row) => {
+    if (dismissedIds.has(row.id)) return false;
+    if (row.action === 'set_doc_plan' && row.entity_type === 'document' && cachedDocs) {
+      const doc = cachedDocs.find((d) => d.id === row.entity_id);
+      if (doc?.due_date && isDueAlarmExpired(doc.due_date, today)) return false;
+    }
+    return true;
+  });
   const mark = async () => {
     if (!rows[0] || marking) return;
     setMarking(true);
@@ -31,6 +46,10 @@ export function NotificationFeed({ compact = false, onNavigate }: { compact?: bo
         client.invalidateQueries({ queryKey: ['sync-state', profile?.id] }),
       ]);
     } finally { setMarking(false); }
+  };
+  const dismiss = (row: Notification) => {
+    dismissInboxNotification(profile?.id, row.id);
+    if (!row.seen && canParticipate) void markNotificationRead(client, profile?.id, row.id).catch(() => {});
   };
 
   return <Card className={compact ? 'a-notifications a-notifications-compact' : 'a-notifications'}>
@@ -54,6 +73,7 @@ export function NotificationFeed({ compact = false, onNavigate }: { compact?: bo
             {!row.seen && <Badge tone="info">안 읽음</Badge>}
             <small>{fmtDateTime(row.at)}{row.actor_name && ` · ${row.actor_name}`}</small>
           </Link>
+          <IconButton label={`${row.summary} 알림 지우기`} onClick={() => dismiss(row)}><X size={14} /></IconButton>
         </li>)}
       </ol>
       {compact ? <Link to="/notifications" onClick={onNavigate}>전체 알림 보기</Link> :

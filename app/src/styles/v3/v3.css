@@ -1,7 +1,8 @@
 /* v0.3 화면: 캘린더, 내 할 일, 삭제 확인, 멘션, 업데이트 알림. 접두어 v3- */
 .v3-task-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
 .v3-task-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
-.v3-task-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-task-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.v3-task-end { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .v3-plan-badges .ui-badge { display: inline-flex; align-items: center; gap: 4px; }
 .v3-delete-impact ul { margin: var(--sp-2) 0; padding-left: 1.2em; display: grid; gap: 4px; }
 

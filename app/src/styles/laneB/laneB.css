@@ -73,6 +73,18 @@
 .crumbs.b-folder-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 14px; color: var(--text); margin-bottom: var(--sp-3); }
 .b-folder-crumbs .link { font-size: 14px; }
 .b-doc-card .b-tree-folder { color: var(--warn); }
+/* 기획서 라이브러리 드래그 앤 드롭 (0.10.2) */
+tr.b-dragging, .b-doc-card.b-dragging { opacity: 0.45; }
+tr.b-drop-into > td { background: var(--accent-weak); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+tr.b-drop-before > td { box-shadow: inset 0 2px 0 var(--accent); }
+tr.b-drop-after > td { box-shadow: inset 0 -2px 0 var(--accent); }
+.b-doc-card.b-drop-into { border-color: var(--accent); background: var(--accent-weak); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.b-drop-hint { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-primary); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.b-root-dropzone { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); border: 1.5px dashed var(--line2, var(--line)); border-radius: var(--r-md); background: var(--surface-2); color: var(--muted); font-size: 13px; transition: border-color .15s, background .15s, color .15s; }
+.b-root-dropzone.b-drop-over { border-color: var(--accent); background: var(--accent-weak); color: var(--text); font-weight: 600; }
+.b-root-dropzone.b-drop-disabled { opacity: 0.7; }
+.b-drop-crumb { background: var(--accent-weak); color: var(--accent); border-radius: var(--r-sm); padding: 1px 6px; outline: 1px solid var(--accent); }
+.b-doc-grid.b-grid-drop-over, .b-empty-drop.b-drop-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--r-md); background: color-mix(in srgb, var(--accent-weak) 50%, transparent); }
 /* 기획서 화면 위쪽 경로: 각 단계를 눌러 이동 */
 .crumbs.b-doc-crumbs { font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: var(--sp-2); }
 .b-doc-crumbs a { color: var(--text); font-weight: 500; }

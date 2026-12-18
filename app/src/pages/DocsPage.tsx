@@ -1,9 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, GripVertical, PenTool, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, GripVertical, PenTool, Plus, Upload } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useItemCounts, useDocuments, useRefresh } from '../lib/queries';
 import { rpc } from '../lib/api';
@@ -11,8 +8,9 @@ import { CreateDocumentModal } from '../components/CreateDocumentModal';
 import { DISCIPLINE, fmtDateTime } from '../lib/format';
 import { recentMarkFor, seenAtOf, useSeenMap } from '../lib/seenMarks';
 import type { Discipline, DocumentRow } from '../lib/types';
-import { ancestors, childMap, loadCollapsed, saveCollapsed } from '../lib/docTree';
-import { ErrorBox, Loading, PublishBadge, VersionBadge, useRun } from '../components/ui';
+import { ancestors, canReparent, childMap, loadCollapsed, planDocDrop, resolveDropIntent, saveCollapsed, type DocDropMode } from '../lib/docTree';
+import { importDroppedFiles } from '../lib/docDrop';
+import { ErrorBox, Loading, PublishBadge, VersionBadge, useRun, useToast } from '../components/ui';
 import { Badge, Button, Card, EmptyState, Segmented } from '../components/ui/index';
 import { DocCheckToggle, docCheckInfo, needsMyCheck, useDocChecks } from '../v053/docChecks';
 import { FavoriteButton, useFavorites } from '../docs/favorites';
@@ -27,13 +25,33 @@ export function scrollParent(el: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+const DOC_DND_MIME = 'application/x-folio-doc';
+
+function hasFiles(e: DragEvent): boolean {
+  const types = Array.from(e.dataTransfer?.types ?? []);
+  return types.includes('Files') || (e.dataTransfer?.files?.length ?? 0) > 0;
+}
+
+function readDraggedDocId(e: DragEvent, current: number | null): number | null {
+  if (current !== null) return current;
+  const raw = e.dataTransfer?.getData(DOC_DND_MIME);
+  if (!raw || !/^[1-9]\d{0,14}$/.test(raw)) return null;
+  return Number(raw);
+}
+
+type DropIndicator =
+  | { kind: 'row'; id: number; mode: DocDropMode; files?: boolean }
+  | { kind: 'root'; files?: boolean }
+  | { kind: 'crumb'; id: number | null; files?: boolean }
+  | { kind: 'grid'; files: true };
+
 export function DocsPage() {
   const docs = useDocuments();
   const items = useItemCounts();
   const seen = useSeenMap();
   const checks = useDocChecks();
   const favs = useFavorites();
-  const { canEdit, isAdmin, profile } = useAuth();
+  const { canEdit, isAdmin, profile, sync } = useAuth();
   const [disc, setDisc] = useState<Discipline | 'all'>('all');
   const [state, setState] = useState<'all' | 'fav' | 'draft' | 'changes' | 'unlinked' | 'unchecked' | 'deleted'>('all');
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
@@ -41,9 +59,14 @@ export function DocsPage() {
   const [search, setSearch] = useSearchParams();
   const [parent, setParent] = useState<DocumentRow | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => loadCollapsed());
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [fileDragging, setFileDragging] = useState(false);
+  const [dropTarget, setDropTarget] = useState<DropIndicator | null>(null);
+  const [importing, setImporting] = useState(false);
+  const fileDragDepth = useRef(0);
   const run = useRun();
+  const toast = useToast();
   const refresh = useRefresh();
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   // 카드 보기에서 들어간 폴더(상위 기획서). 주소에 남겨 뒤로 가기로 상위에 돌아간다.
   const folderParam = search.get('folder');
@@ -62,6 +85,16 @@ export function DocsPage() {
     saveCollapsed(next);
     return next;
   });
+  const expandFolder = (id: number | null) => {
+    if (id === null) return;
+    setCollapsed((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      saveCollapsed(next);
+      return next;
+    });
+  };
   const linked = useMemo(() => new Set((items.data ?? []).map((i) => i.document_id).filter(Boolean)), [items.data]);
   const all = docs.data ?? [];
   const match = (d: DocumentRow) =>
@@ -103,29 +136,197 @@ export function DocsPage() {
   const pathOf = (d: DocumentRow) => ancestors(byId, d);
   const folder = folderId !== null ? byId.get(folderId) ?? null : null;
   const folderPath = folder ? [...pathOf(folder), folder] : [];
+  const dndEnabled = canEdit && !filtering && !importing;
 
-  const onRootDragEnd = async (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const oldIdx = rootDocs.findIndex((d) => String(d.id) === active.id);
-    const newIdx = rootDocs.findIndex((d) => String(d.id) === over.id);
-    if (oldIdx < 0 || newIdx < 0) return;
-    // 상위가 삭제돼 최상위에 보이는 하위는 순서 바꾸기에서 뺀다 (실제 상위가 따로 있다)
-    const nextIds = arrayMove(rootDocs, oldIdx, newIdx).filter((d) => d.parent_id === null).map((d) => d.id);
-    const res = await run(() => rpc('reorder_documents', { p_parent_id: null, p_ids: nextIds }), '기획서 순서를 바꿨습니다.');
-    if (res !== undefined) refresh('document');
+  const clearDrag = () => {
+    fileDragDepth.current = 0;
+    setDraggingId(null);
+    setFileDragging(false);
+    setDropTarget(null);
   };
 
-  const lib: LibCtxValue = { canEdit, filtering: Boolean(filtering), collapsed, toggle, children, subtree, staleMine, pathOf, seen, linked, checks: checks.data, create, openFolder };
+  const handleDocDrop = async (sourceId: number | null, targetId: number | null, mode: DocDropMode) => {
+    clearDrag();
+    if (!canEdit || filtering || sourceId === null) return;
+    const source = byId.get(sourceId);
+    if (!source) return;
+    const plan = planDocDrop(all, sourceId, targetId, mode);
+    if (plan.kind === 'noop') return;
+
+    if (plan.kind === 'reparent') {
+      const targetDoc = plan.targetParentId !== null ? byId.get(plan.targetParentId) : null;
+      const msg = targetDoc ? `“${source.title}”을(를) “${targetDoc.title}” 아래로 옮겼습니다.` : `“${source.title}”을(를) 최상위로 옮겼습니다.`;
+      const res = await run(() => rpc('update_document_meta', {
+        p_id: plan.docId,
+        p_parent_id: plan.targetParentId,
+        p_discipline: source.discipline,
+      }), msg);
+      if (res !== undefined) {
+        expandFolder(plan.targetParentId);
+        refresh('document');
+      }
+      return;
+    }
+
+    if (plan.parentChanged) {
+      const moved = await run(() => rpc('update_document_meta', {
+        p_id: plan.docId,
+        p_parent_id: plan.targetParentId,
+        p_discipline: source.discipline,
+      }));
+      if (moved === undefined) return;
+      expandFolder(plan.targetParentId);
+    }
+    const reordered = await run(() => rpc('reorder_documents', {
+      p_parent_id: plan.targetParentId,
+      p_ids: plan.orderIds,
+    }), plan.parentChanged ? `“${source.title}” 위치를 옮겼습니다.` : '기획서 순서를 바꿨습니다.');
+    if (reordered !== undefined || plan.parentChanged) refresh('document');
+  };
+
+  const handleFileDrop = async (files: File[], targetDoc: DocumentRow | null) => {
+    clearDrag();
+    if (!canEdit || !files.length || importing) return;
+    const targetParentId = targetDoc?.id ?? null;
+    const discipline: Discipline = targetDoc?.discipline ?? 'common';
+    const storageBlocked = !isAdmin && (sync?.usage_level === 'limit' || sync?.usage_level === 'danger');
+    setImporting(true);
+    try {
+      const result = await importDroppedFiles(files, targetParentId, discipline, { storageBlocked });
+      if (result.addedIds.length > 0) {
+        expandFolder(targetParentId);
+        refresh('document');
+        const where = targetDoc ? `“${targetDoc.title}” 폴더에` : '최상위에';
+        toast(`${where} 파일 ${result.addedIds.length}개를 추가했습니다.`);
+      }
+      if (result.failed.length > 0) {
+        const first = result.failed[0];
+        const extra = result.failed.length > 1 ? ` 외 ${result.failed.length - 1}건` : '';
+        toast(`${first.name}: ${first.error}${extra}`, 'err');
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const onPageDragEnter = (e: DragEvent) => {
+    if (!dndEnabled || !hasFiles(e)) return;
+    fileDragDepth.current += 1;
+    setFileDragging(true);
+  };
+  const onPageDragLeave = (e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
+    if (fileDragDepth.current === 0) {
+      setFileDragging(false);
+      setDropTarget(null);
+    }
+  };
+  const onPageDragOver = (e: DragEvent) => {
+    if (!dndEnabled || !hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const showRootDropBar = dndEnabled && viewMode === 'list' && (draggingId !== null || fileDragging);
+  const canDropToRoot = draggingId !== null ? canReparent(all, draggingId, null) : fileDragging;
+
+  const onRootBarDragOver = (e: DragEvent) => {
+    if (!dndEnabled) return;
+    if (hasFiles(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      setDropTarget({ kind: 'root', files: true });
+      return;
+    }
+    const sourceId = readDraggedDocId(e, draggingId);
+    if (sourceId !== null && canReparent(all, sourceId, null)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      setDropTarget({ kind: 'root' });
+    }
+  };
+  const onRootBarDrop = (e: DragEvent) => {
+    if (!dndEnabled) return;
+    if (hasFiles(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void handleFileDrop(Array.from(e.dataTransfer.files), null);
+      return;
+    }
+    const sourceId = readDraggedDocId(e, draggingId);
+    if (sourceId !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      void handleDocDrop(sourceId, null, 'into');
+    }
+  };
+
+  const crumbDropProps = (targetDoc: DocumentRow | null) => {
+    const id = targetDoc?.id ?? null;
+    const active = dropTarget?.kind === 'crumb' && dropTarget.id === id;
+    return {
+      className: `link${active ? ' b-drop-crumb' : ''}`,
+      onDragOver: (e: DragEvent) => {
+        if (!dndEnabled) return;
+        if (hasFiles(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'copy';
+          setDropTarget({ kind: 'crumb', id, files: true });
+          return;
+        }
+        const sourceId = readDraggedDocId(e, draggingId);
+        if (sourceId !== null && canReparent(all, sourceId, id)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'move';
+          setDropTarget({ kind: 'crumb', id });
+        }
+      },
+      onDragLeave: () => {
+        if (dropTarget?.kind === 'crumb' && dropTarget.id === id) setDropTarget(null);
+      },
+      onDrop: (e: DragEvent) => {
+        if (!dndEnabled) return;
+        if (hasFiles(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          void handleFileDrop(Array.from(e.dataTransfer.files), targetDoc);
+          return;
+        }
+        const sourceId = readDraggedDocId(e, draggingId);
+        if (sourceId !== null) {
+          e.preventDefault();
+          e.stopPropagation();
+          void handleDocDrop(sourceId, id, 'into');
+        }
+      },
+    };
+  };
+
+  const lib: LibCtxValue = {
+    canEdit, filtering: Boolean(filtering), dndEnabled, all, collapsed, toggle, children, subtree, staleMine, pathOf, seen, linked,
+    checks: checks.data, create, openFolder, draggingId, dropTarget,
+    setDraggingId, setDropTarget, clearDrag, onDocDrop: handleDocDrop, onFileDrop: handleFileDrop,
+  };
 
   const cardRows = filtering ? rows : folder ? children(folder.id) : rootDocs;
 
   return (
-    <div className="page" ref={pageRef}>
+    <div
+      className="page"
+      ref={pageRef}
+      onDragEnter={onPageDragEnter}
+      onDragLeave={onPageDragLeave}
+      onDragOver={onPageDragOver}
+    >
       <div className="page-head">
         <div>
           <h1>기획서 라이브러리</h1>
-          <p className="muted small">기획서 원본은 하나입니다. 빌드에는 확정한 버전이 고정되고, 원본을 고쳐도 지난 빌드의 고정 버전은 바뀌지 않습니다.</p>
+          <p className="muted small">기획서 원본은 하나입니다. 문서를 끌어 다른 문서(상위 폴더)에 넣거나, PC 파일을 폴더 위로 끌어 바로 추가할 수 있습니다.</p>
         </div>
         <div className="actions">
           <Segmented label="보기 방식" options={[{ value: 'list', label: '목록' }, { value: 'cards', label: '카드' }]} value={viewMode} onChange={setViewMode} />
@@ -144,33 +345,90 @@ export function DocsPage() {
         </select>
       </div>
 
+      {importing && <div className="banner info" role="status">파일을 기획서로 추가하는 중…</div>}
+
       {viewMode === 'cards' && !filtering && folder && (
         <nav className="crumbs b-folder-crumbs" aria-label="폴더 경로">
-          <button type="button" className="link" onClick={() => openFolder(null)}>전체</button>
+          <button type="button" onClick={() => openFolder(null)} {...crumbDropProps(null)}>전체</button>
           {folderPath.map((p, i) => <span key={p.id}> › {i === folderPath.length - 1
-            ? <b aria-current="location">{p.title}</b>
-            : <button type="button" className="link" onClick={() => openFolder(p.id)}>{p.title}</button>}</span>)}
+            ? <b aria-current="location" {...crumbDropProps(p)} className={dropTarget?.kind === 'crumb' && dropTarget.id === p.id ? 'b-drop-crumb' : undefined}>{p.title}</b>
+            : <button type="button" onClick={() => openFolder(p.id)} {...crumbDropProps(p)}>{p.title}</button>}</span>)}
           {canEdit && <> · <button type="button" className="link" onClick={() => create(folder)}>+ 이 폴더에 하위</button></>}
         </nav>
       )}
+      {showRootDropBar && (
+        <div
+          className={`b-root-dropzone${dropTarget?.kind === 'root' ? ' b-drop-over' : ''}${!canDropToRoot ? ' b-drop-disabled' : ''}`}
+          role="region"
+          aria-label="최상위 폴더로 이동 또는 파일 추가"
+          onDragOver={onRootBarDragOver}
+          onDragLeave={() => { if (dropTarget?.kind === 'root') setDropTarget(null); }}
+          onDrop={onRootBarDrop}
+        >
+          <Upload size={14} aria-hidden />
+          <span>{fileDragging
+            ? '여기에 파일을 놓으면 최상위(루트)에 추가합니다'
+            : canDropToRoot
+              ? '여기에 놓으면 최상위(루트)로 이동합니다'
+              : '이미 최상위에 있는 문서입니다. 다른 문서 위로 끌어 하위로 넣으세요.'}</span>
+        </div>
+      )}
       <LibCtx.Provider value={lib}>
       {(viewMode === 'cards' ? cardRows.length === 0 : rows.length === 0) ? (
-        <EmptyState>표시할 기획서가 없습니다.</EmptyState>
+        <div
+          className={dropTarget?.kind === 'grid' ? 'b-empty-drop b-drop-over' : 'b-empty-drop'}
+          onDragOver={(e) => {
+            if (!dndEnabled || !hasFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = 'copy';
+            setDropTarget({ kind: 'grid', files: true });
+          }}
+          onDragLeave={() => { if (dropTarget?.kind === 'grid') setDropTarget(null); }}
+          onDrop={(e) => {
+            if (!dndEnabled || !hasFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            void handleFileDrop(Array.from(e.dataTransfer.files), viewMode === 'cards' ? folder : null);
+          }}
+        >
+          <EmptyState>표시할 기획서가 없습니다.{dndEnabled ? ' PC 파일을 여기에 끌어 놓아 추가할 수 있습니다.' : ''}</EmptyState>
+        </div>
       ) : viewMode === 'cards' ? (
-        <div className="b-doc-grid">
+        <div
+          className={`b-doc-grid${dropTarget?.kind === 'grid' ? ' b-grid-drop-over' : ''}`}
+          onDragOver={(e) => {
+            if (!dndEnabled || !hasFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            if (dropTarget?.kind !== 'row' && dropTarget?.kind !== 'crumb') setDropTarget({ kind: 'grid', files: true });
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target && dropTarget?.kind === 'grid') setDropTarget(null);
+          }}
+          onDrop={(e) => {
+            if (!dndEnabled || !hasFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            void handleFileDrop(Array.from(e.dataTransfer.files), folder);
+          }}
+        >
           {cardRows.map((d) => <DocCard key={d.id} d={d} />)}
         </div>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(e) => void onRootDragEnd(e)}>
-          <SortableContext items={rootDocs.map((d) => String(d.id))} strategy={verticalListSortingStrategy}>
-            <div className="ui-table-wrap">
-              <table className="table">
-                <thead><tr><th>제목</th><th title="내 확인 여부 · 확인한 팀원 수">확인</th><th>코드 · 직군</th><th>상태</th><th>최신 확정</th><th>빌드</th><th>마지막 수정</th><th /></tr></thead>
-                <tbody>{rows.map((d, i) => <Row key={d.id} d={d} depth={0} guides={[]} last={i === rows.length - 1} />)}</tbody>
-              </table>
-            </div>
-          </SortableContext>
-        </DndContext>
+        <div
+          className="ui-table-wrap"
+          onDrop={(e) => {
+            if (!dndEnabled || !hasFiles(e)) return;
+            e.preventDefault();
+            void handleFileDrop(Array.from(e.dataTransfer.files), null);
+          }}
+        >
+          <table className="table">
+            <thead><tr><th>제목</th><th title="내 확인 여부 · 확인한 팀원 수">확인</th><th>코드 · 직군</th><th>상태</th><th>최신 확정</th><th>빌드</th><th>마지막 수정</th><th /></tr></thead>
+            <tbody>{rows.map((d, i) => <Row key={d.id} d={d} depth={0} guides={[]} last={i === rows.length - 1} />)}</tbody>
+          </table>
+        </div>
       )}
       </LibCtx.Provider>
     </div>
@@ -180,16 +438,22 @@ export function DocsPage() {
 // 목록 행·카드는 페이지 밖의 고정 컴포넌트로 둔다 (v0.5.4). 페이지 안에서 정의하면 다시 그릴 때마다 컴포넌트 종류가 바뀌어
 // 모든 행이 다시 만들어지고(확인 체크·접기 한 번에도), 그 사이 목록 스크롤이 맨 위로 튀었다.
 interface LibCtxValue {
-  canEdit: boolean; filtering: boolean; collapsed: Set<number>; toggle: (id: number) => void;
+  canEdit: boolean; filtering: boolean; dndEnabled: boolean; all: DocumentRow[];
+  collapsed: Set<number>; toggle: (id: number) => void;
   children: (pid: number | null) => DocumentRow[]; subtree: (id: number) => number[]; staleMine: (id: number) => boolean;
   pathOf: (d: DocumentRow) => DocumentRow[]; seen: ReturnType<typeof useSeenMap>; linked: Set<number | null>;
   checks: ReturnType<typeof useDocChecks>['data']; create: (parent: DocumentRow | null) => void; openFolder: (id: number | null) => void;
+  draggingId: number | null; dropTarget: DropIndicator | null;
+  setDraggingId: (id: number | null) => void; setDropTarget: (t: DropIndicator | null) => void;
+  clearDrag: () => void;
+  onDocDrop: (sourceId: number | null, targetId: number | null, mode: DocDropMode) => Promise<void>;
+  onFileDrop: (files: File[], targetDoc: DocumentRow | null) => Promise<void>;
 }
 const LibCtx = createContext<LibCtxValue | null>(null);
 const useLib = () => useContext(LibCtx)!;
 
 function KindIcon({ kind }: { kind?: string }) {
-return kind === 'canvas' ? <PenTool size={14} aria-label="캔버스" /> : <FileText size={14} aria-label="마크다운" />;
+  return kind === 'canvas' ? <PenTool size={14} aria-label="캔버스" /> : <FileText size={14} aria-label="마크다운" />;
 }
 
 function KindOrFolder({ d, open }: { d: DocumentRow; open?: boolean }) {
@@ -206,26 +470,108 @@ function PathHint({ d }: { d: DocumentRow }) {
 
 // guides[i]: i번째 상위 단계의 세로선을 이 행에서도 이어 그릴지 (그 단계에 아래 형제가 남아 있으면 true)
 function Row({ d, depth, guides, last }: { d: DocumentRow; depth: number; guides: boolean[]; last: boolean }) {
-  const { canEdit, filtering, collapsed, toggle, children, subtree, staleMine, seen, linked, checks, create } = useLib();
+  const {
+    canEdit, filtering, dndEnabled, all, collapsed, toggle, children, subtree, staleMine, seen, linked, checks, create,
+    draggingId, dropTarget, setDraggingId, setDropTarget, clearDrag, onDocDrop, onFileDrop,
+  } = useLib();
   const mark = recentMarkFor(d.created_at, d.updated_at, seenAtOf(seen, 'document', d.id));
-  const draggable = depth === 0 && d.parent_id === null;
-  const sortable = useSortable({ id: String(d.id), disabled: !canEdit || Boolean(filtering) || !draggable });
-  const style = depth === 0 ? { transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition } : undefined;
   const kids = filtering ? [] : children(d.id);
   const open = kids.length > 0 && !collapsed.has(d.id);
+  const isRowOver = dropTarget?.kind === 'row' && dropTarget.id === d.id;
+  const rowDropMode = isRowOver ? dropTarget.mode : null;
+
+  const computeMode = (e: DragEvent<HTMLTableRowElement>): DocDropMode => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return 'into';
+    return resolveDropIntent((e.clientY - rect.top) / rect.height);
+  };
+
+  const onDragStart = (e: DragEvent<HTMLTableRowElement>) => {
+    if (!dndEnabled) return;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(DOC_DND_MIME, String(d.id));
+    e.dataTransfer.setData('text/plain', d.title);
+    setDraggingId(d.id);
+  };
+
+  const onDragOver = (e: DragEvent<HTMLTableRowElement>) => {
+    if (!dndEnabled) return;
+    if (hasFiles(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isRowOver || dropTarget.mode !== 'into' || !dropTarget.files) {
+        setDropTarget({ kind: 'row', id: d.id, mode: 'into', files: true });
+      }
+      return;
+    }
+    const sourceId = readDraggedDocId(e, draggingId);
+    if (sourceId === null) return;
+    const mode = computeMode(e);
+    const plan = planDocDrop(all, sourceId, d.id, mode);
+    if (plan.kind === 'noop') {
+      e.dataTransfer.dropEffect = 'none';
+      if (isRowOver) setDropTarget(null);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (!isRowOver || dropTarget.mode !== mode || dropTarget.files) {
+      setDropTarget({ kind: 'row', id: d.id, mode });
+    }
+  };
+
+  const onDragLeave = (e: DragEvent<HTMLTableRowElement>) => {
+    if (isRowOver && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDropTarget(null);
+    }
+  };
+
+  const onDrop = (e: DragEvent<HTMLTableRowElement>) => {
+    if (!dndEnabled) return;
+    if (hasFiles(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void onFileDrop(Array.from(e.dataTransfer.files), d);
+      return;
+    }
+    const sourceId = readDraggedDocId(e, draggingId);
+    if (sourceId === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mode = isRowOver ? dropTarget.mode : computeMode(e);
+    void onDocDrop(sourceId, d.id, mode);
+  };
+
+  const rowClass = [
+    depth > 0 && 'b-tree-child',
+    staleMine(d.id) && 'v054-row-stale',
+    draggingId === d.id && 'b-dragging',
+    rowDropMode === 'into' && 'b-drop-into',
+    rowDropMode === 'before' && 'b-drop-before',
+    rowDropMode === 'after' && 'b-drop-after',
+  ].filter(Boolean).join(' ') || undefined;
+
   return (
     <>
-      <tr ref={depth === 0 ? sortable.setNodeRef : undefined} style={style} className={[depth > 0 && 'b-tree-child', staleMine(d.id) && 'v054-row-stale'].filter(Boolean).join(' ') || undefined}>
+      <tr
+        draggable={dndEnabled}
+        onDragStart={onDragStart}
+        onDragEnd={clearDrag}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        className={rowClass}
+      >
         <td className="b-tree-cell">
           <span className="b-tree-line">
-            {/* 끌기 손잡이 자리를 하위 행에도 두어 안내선이 상위의 화살표 아래에서 내려오게 맞춘다 */}
-            {canEdit && !filtering && !draggable && <span className="b-tree-handle-space" aria-hidden />}
             {guides.map((g, i) => <span key={i} className={`b-tree-guide${g ? ' on' : ''}`} aria-hidden />)}
             {depth > 0 && <span className={`b-tree-elbow${last ? ' last' : ''}`} aria-hidden />}
-            {canEdit && !filtering && draggable && (
-              <button type="button" className="b-drag-handle" aria-label={`${d.title} 순서 이동`} {...sortable.attributes} {...sortable.listeners}>
+            {dndEnabled && (
+              <span className="b-drag-handle" aria-label={`${d.title} 끌어서 이동`} title="끌어서 순서 변경 또는 폴더 안으로 이동">
                 <GripVertical size={14} />
-              </button>
+              </span>
             )}
             {kids.length > 0
               ? <button type="button" className="b-tree-toggle" aria-expanded={open} aria-label={`${d.title} 하위 ${open ? '접기' : '펼치기'}`} onClick={() => toggle(d.id)}>
@@ -239,6 +585,7 @@ function Row({ d, depth, guides, last }: { d: DocumentRow; depth: number; guides
             {d.is_ai_author && <Badge tone="info">AI</Badge>}
             {mark && <span className={`mark m-${mark}`}>{mark}</span>}
             {!d.deleted_at && <FavoriteButton docId={d.id} title={d.title} />}
+            {rowDropMode === 'into' && <span className="b-drop-hint">{dropTarget?.files ? '여기에 파일 추가' : '하위로 이동'}</span>}
           </span>
         </td>
         <td className="v053-check-col"><DocCheckToggle docId={d.id} title={d.title} map={checks} tree={d.deleted_at ? undefined : subtree(d.id)} /></td>
@@ -255,8 +602,60 @@ function Row({ d, depth, guides, last }: { d: DocumentRow; depth: number; guides
 }
 
 function DocCard({ d }: { d: DocumentRow }) {
-  const { filtering, children, subtree, staleMine, checks, openFolder } = useLib();
+  const {
+    filtering, dndEnabled, all, children, subtree, staleMine, checks, openFolder,
+    draggingId, dropTarget, setDraggingId, setDropTarget, clearDrag, onDocDrop, onFileDrop,
+  } = useLib();
   const n = filtering ? 0 : children(d.id).length;
+  const isOver = dropTarget?.kind === 'row' && dropTarget.id === d.id && dropTarget.mode === 'into';
+
+  const dragProps = dndEnabled ? {
+    draggable: true,
+    onDragStart: (e: DragEvent<HTMLDivElement>) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData(DOC_DND_MIME, String(d.id));
+      e.dataTransfer.setData('text/plain', d.title);
+      setDraggingId(d.id);
+    },
+    onDragEnd: clearDrag,
+    onDragOver: (e: DragEvent<HTMLDivElement>) => {
+      if (hasFiles(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        if (!isOver || !dropTarget.files) setDropTarget({ kind: 'row', id: d.id, mode: 'into', files: true });
+        return;
+      }
+      const sourceId = readDraggedDocId(e, draggingId);
+      if (sourceId === null) return;
+      if (!canReparent(all, sourceId, d.id)) {
+        e.dataTransfer.dropEffect = 'none';
+        if (isOver) setDropTarget(null);
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      if (!isOver || dropTarget.files) setDropTarget({ kind: 'row', id: d.id, mode: 'into' });
+    },
+    onDragLeave: (e: DragEvent<HTMLDivElement>) => {
+      if (isOver && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+    },
+    onDrop: (e: DragEvent<HTMLDivElement>) => {
+      if (hasFiles(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        void onFileDrop(Array.from(e.dataTransfer.files), d);
+        return;
+      }
+      const sourceId = readDraggedDocId(e, draggingId);
+      if (sourceId === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void onDocDrop(sourceId, d.id, 'into');
+    },
+  } : {};
+
   const head: ReactNode = (
     <div className="b-build-card-head">
       <span className="row gap">{n ? <Folder size={14} className="b-tree-folder" aria-hidden /> : <KindIcon kind={d.kind} />}<span className="muted small">DOC-{d.id} · {DISCIPLINE[d.discipline]}</span></span>
@@ -268,30 +667,41 @@ function DocCard({ d }: { d: DocumentRow }) {
       </div>
     </div>
   );
+  const cardStateClass = [
+    staleMine(d.id) && 'v054-card-stale',
+    draggingId === d.id && 'b-dragging',
+    isOver && 'b-drop-into',
+  ].filter(Boolean).join(' ');
+
   if (n) {
     return (
-      <Card className={`b-doc-card b-folder-card${staleMine(d.id) ? ' v054-card-stale' : ''}`}>
-        {head}
-        <button type="button" className="b-folder-open" onClick={() => openFolder(d.id)} aria-label={`${d.title} 폴더 열기, 하위 ${n}개`}>
-          <span className="b-folder-title">{d.title}</span> <span className="muted small">하위 {n}개 ›</span>
-        </button>
-        <div className="row gap" style={{ justifyContent: 'space-between' }}>
-          <Link to={`/docs/${d.id}`} className="small">문서 열기</Link>
-          <span className="muted small">{fmtDateTime(d.updated_at)}</span>
-        </div>
-      </Card>
+      <div {...dragProps}>
+        <Card className={`b-doc-card b-folder-card${cardStateClass ? ` ${cardStateClass}` : ''}`}>
+          {head}
+          <button type="button" className="b-folder-open" onClick={() => openFolder(d.id)} aria-label={`${d.title} 폴더 열기, 하위 ${n}개`}>
+            <span className="b-folder-title">{d.title}</span> <span className="muted small">하위 {n}개 ›</span>
+          </button>
+          {isOver && <span className="b-drop-hint">{dropTarget?.files ? '여기에 파일 추가' : '이 폴더로 이동'}</span>}
+          <div className="row gap" style={{ justifyContent: 'space-between' }}>
+            <Link to={`/docs/${d.id}`} className="small">문서 열기</Link>
+            <span className="muted small">{fmtDateTime(d.updated_at)}</span>
+          </div>
+        </Card>
+      </div>
     );
   }
   return (
-    <Card className={`b-doc-card${staleMine(d.id) ? ' v054-card-stale' : ''}`}>
-      {head}
-      {filtering && <PathHint d={d} />}
-      <Link to={`/docs/${d.id}`} style={{ fontWeight: 700, fontSize: 15 }}>{d.title}</Link>
-      <div className="row gap" style={{ justifyContent: 'space-between' }}>
-        <VersionBadge v={d.latest_version_no} draft />
-        <span className="muted small">{fmtDateTime(d.updated_at)}</span>
-      </div>
-    </Card>
+    <div {...dragProps}>
+      <Card className={`b-doc-card${cardStateClass ? ` ${cardStateClass}` : ''}`}>
+        {head}
+        {filtering && <PathHint d={d} />}
+        <Link to={`/docs/${d.id}`} style={{ fontWeight: 700, fontSize: 15 }}>{d.title}</Link>
+        {isOver && <span className="b-drop-hint">{dropTarget?.files ? '여기에 파일 추가' : '하위로 이동'}</span>}
+        <div className="row gap" style={{ justifyContent: 'space-between' }}>
+          <VersionBadge v={d.latest_version_no} draft />
+          <span className="muted small">{fmtDateTime(d.updated_at)}</span>
+        </div>
+      </Card>
+    </div>
   );
 }
-

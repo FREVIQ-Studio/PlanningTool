@@ -2,13 +2,14 @@
 // 항목을 누르면 원본 화면(기획서·이슈·항목·댓글)으로 이동한다.
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { CalendarClock, CheckSquare } from 'lucide-react';
+import { CalendarClock, CheckSquare, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { useMyWork, type MyWorkKind, type MyWorkRow } from '../lib/queries/v3';
 import { fmtDate } from '../lib/format';
 import type { DashboardCardSpec } from '../lib/types';
+import { dismissDueAlarm, filterActiveDueAlarms, useDismissedDueAlarms } from '../notify/dueAlarm';
 import { ErrorBox, Loading } from '../components/ui';
-import { Badge, Card, EmptyState, Segmented, StatNumber } from '../components/ui/index';
+import { Badge, Card, EmptyState, IconButton, Segmented, StatNumber } from '../components/ui/index';
 
 export function todayIso(now = new Date()) {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -48,22 +49,26 @@ export function groupByDue(rows: MyWorkRow[], today: string): Record<DueGroup, M
 
 export function MyTasksPage() {
   const { profile } = useAuth();
-  const work = useMyWork(profile?.id);
+  const uid = profile?.id;
+  const work = useMyWork(uid);
+  const dismissed = useDismissedDueAlarms(uid);
   const [kind, setKind] = useState<MyWorkKind | 'all'>('all');
-  const rows = useMemo(() => (work.data ?? []).filter((r) => kind === 'all' || r.kind === kind), [work.data, kind]);
-  const groups = useMemo(() => groupByDue(rows, todayIso()), [rows]);
+  const today = todayIso();
+  const active = useMemo(() => filterActiveDueAlarms(work.data ?? [], today, dismissed), [work.data, today, dismissed]);
+  const rows = useMemo(() => active.filter((r) => kind === 'all' || r.kind === kind), [active, kind]);
+  const groups = useMemo(() => groupByDue(rows, today), [rows, today]);
   const counts = useMemo(() => {
     const c: Partial<Record<MyWorkKind, number>> = {};
-    for (const r of work.data ?? []) c[r.kind] = (c[r.kind] ?? 0) + 1;
+    for (const r of active) c[r.kind] = (c[r.kind] ?? 0) + 1;
     return c;
-  }, [work.data]);
+  }, [active]);
   return <div className="page">
     <div className="page-head">
-      <div><h1>내 할 일·검토함</h1><p className="muted small">담당 기획서, 내 이슈, 검토 요청, 열람 확인 요청, 답할 질문을 마감순으로 모았습니다. 누르면 원본 화면으로 갑니다.</p></div>
+      <div><h1>내 할 일·검토함</h1><p className="muted small">담당 기획서, 내 이슈, 검토 요청, 열람 확인 요청, 답할 질문을 마감순으로 모았습니다. 마감일로부터 3일이 지나거나 지운 알람은 자동으로 숨겨집니다.</p></div>
       <div className="actions"><Link to="/issues?assignee=me" className="small">이슈 보드에서 보기</Link></div>
     </div>
     <Segmented label="종류" value={kind} onChange={setKind} options={[
-      { value: 'all', label: `전체 ${work.data?.length ?? 0}` },
+      { value: 'all', label: `전체 ${active.length}` },
       ...(Object.keys(KIND_LABEL) as MyWorkKind[]).map((k) => ({ value: k, label: `${KIND_LABEL[k]} ${counts[k] ?? 0}` })),
     ]} />
     {work.isLoading && <Loading />}
@@ -76,7 +81,10 @@ export function MyTasksPage() {
             <Badge tone={KIND_TONE[r.kind]}>{KIND_LABEL[r.kind]}</Badge>
             <Link to={r.path} className="v040-work-title">{r.title}</Link>
             <span className="muted small v040-work-sub">{r.sub}</span>
-            <DueBadge due={r.due} />
+            <span className="v040-work-end">
+              <DueBadge due={r.due} />
+              <IconButton label={`${r.title} 알람 지우기`} onClick={() => dismissDueAlarm(uid, r)}><X size={14} /></IconButton>
+            </span>
           </li>)}
         </ul>
       </section>))}
@@ -85,9 +93,12 @@ export function MyTasksPage() {
 
 function MyTasksCard() {
   const { profile } = useAuth();
-  const work = useMyWork(profile?.id);
-  const rows = work.data ?? [];
-  const groups = groupByDue(rows, todayIso());
+  const uid = profile?.id;
+  const work = useMyWork(uid);
+  const dismissed = useDismissedDueAlarms(uid);
+  const today = todayIso();
+  const rows = filterActiveDueAlarms(work.data ?? [], today, dismissed);
+  const groups = groupByDue(rows, today);
   const reviews = rows.filter((r) => r.kind === 'review' || r.kind === 'question').length;
   return <Card>
     <div className="page-head">
@@ -101,7 +112,13 @@ function MyTasksCard() {
       {reviews > 0 && <div className="b-stat-row"><span>검토·질문 응답</span><span>{reviews}건</span></div>}
       <ul className="v3-task-list">
         {[...groups.overdue, ...groups.today, ...groups.next, ...groups.none].slice(0, 5).map((r) =>
-          <li key={`${r.kind}:${r.id}`}><Link to={r.path}>{r.title}</Link><DueBadge due={r.due} /></li>)}
+          <li key={`${r.kind}:${r.id}`}>
+            <Link to={r.path}>{r.title}</Link>
+            <span className="v3-task-end">
+              <DueBadge due={r.due} />
+              <IconButton label={`${r.title} 알람 지우기`} onClick={() => dismissDueAlarm(uid, r)}><X size={13} /></IconButton>
+            </span>
+          </li>)}
       </ul>
     </>}
   </Card>;

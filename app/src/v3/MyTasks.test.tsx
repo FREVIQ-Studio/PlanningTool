@@ -1,7 +1,7 @@
 // v0.4.0 #1 통합 "내 할 일·검토함"
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MyWorkRow } from '../lib/queries/v3';
 
 const rows = vi.hoisted(() => ({ value: [] as MyWorkRow[] }));
@@ -10,6 +10,7 @@ vi.mock('../lib/queries/v3', () => ({ useMyWork: () => ({ data: rows.value, isLo
 
 import { MyTasksPage, groupByDue, todayIso } from './MyTasks';
 
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 const row = (p: Partial<MyWorkRow>): MyWorkRow => ({ kind: 'doc', id: 1, title: 't', due: null, path: '/docs/1', sub: '', at: '2026-12-01T00:00:00Z', ...p });
 
@@ -49,5 +50,37 @@ describe('화면', () => {
     rows.value = [];
     render(<MemoryRouter><MyTasksPage /></MemoryRouter>);
     expect(screen.getByText('지금 챙길 일이 없습니다.')).toBeTruthy();
+  });
+  it('마감일로부터 3일 지난 항목은 숨기고, 사용자가 지운 알람은 재렌더 뒤에도 유지되며 새 날짜로 수정하면 다시 보인다', () => {
+    const now = new Date();
+    const shift = (days: number) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+      return todayIso(d);
+    };
+    rows.value = [
+      row({ kind: 'doc', id: 11, title: '이틀 지난 문서', due: shift(-2) }),
+      row({ kind: 'doc', id: 12, title: '사흘 지난 문서', due: shift(-3) }),
+      row({ kind: 'issue', id: 13, title: '오늘 마감 이슈', due: shift(0) }),
+    ];
+    render(<MemoryRouter><MyTasksPage /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: '이틀 지난 문서' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '사흘 지난 문서' })).toBeNull();
+
+    // 사용자가 직접 지우면 즉시 사라지고 다시 마운트해도 뜨지 않는다
+    fireEvent.click(screen.getByRole('button', { name: '이틀 지난 문서 알람 지우기' }));
+    expect(screen.queryByRole('link', { name: '이틀 지난 문서' })).toBeNull();
+    cleanup();
+    render(<MemoryRouter><MyTasksPage /></MemoryRouter>);
+    expect(screen.queryByRole('link', { name: '이틀 지난 문서' })).toBeNull();
+    expect(screen.getByRole('link', { name: '오늘 마감 이슈' })).toBeTruthy();
+
+    // 나중에 새 미래 마감일로 바꾸면 다시 알람 대상에 나타난다
+    cleanup();
+    rows.value = [
+      row({ kind: 'doc', id: 11, title: '이틀 지난 문서', due: shift(5) }),
+      row({ kind: 'issue', id: 13, title: '오늘 마감 이슈', due: shift(0) }),
+    ];
+    render(<MemoryRouter><MyTasksPage /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: '이틀 지난 문서' })).toBeTruthy();
   });
 });
